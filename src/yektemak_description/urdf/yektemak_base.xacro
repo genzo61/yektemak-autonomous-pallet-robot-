@@ -3,15 +3,15 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!-- Temel gövde ölçüleri metre cinsindedir. -->
-  <xacro:property name="base_length" value="0.80"/>
-  <xacro:property name="base_width" value="0.38"/>
-  <xacro:property name="base_height" value="0.10"/>
+  <xacro:property name="base_length" value="${P['body']['length']}"/>
+  <xacro:property name="base_width" value="${P['body']['width']}"/>
+  <xacro:property name="base_height" value="${P['body']['height']}"/>
 
   <!-- Gövdenin yerden yüksekliği -->
-  <xacro:property name="base_ground_clearance" value="0.04"/>
+  <xacro:property name="base_ground_clearance" value="${P['body']['ground_clearance']}"/>
 
   <!-- Yaklaşık gövde kütlesi -->
-  <xacro:property name="base_mass" value="80.0"/>
+  <xacro:property name="base_mass" value="${P['body']['mass']}"/>
 
   <!-- Zemindeki referans noktası -->
   <link name="base_footprint"/>

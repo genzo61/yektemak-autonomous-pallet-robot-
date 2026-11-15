@@ -10,8 +10,8 @@
     tarama duzleminin ustunde kalir.
   -->
 
-  <xacro:property name="corner_x" value="${base_length / 2.0 + 0.07}"/>
-  <xacro:property name="corner_y" value="0.17"/>
+  <xacro:property name="corner_x" value="${base_length / 2.0 + P['lidar']['x_offset']}"/>
+  <xacro:property name="corner_y" value="${P['lidar']['corner_y']}"/>
   <xacro:property name="corner_fov" value="2.356194"/>  <!-- +-135 derece -->
 
   <xacro:macro name="corner_lidar" params="name x y yaw">
@@ -61,7 +61,7 @@
             </scan>
             <range>
               <min>0.10</min>
-              <max>25.0</max>
+              <max>${P['lidar']['range_max']}</max>
               <resolution>0.01</resolution>
             </range>
             <noise>

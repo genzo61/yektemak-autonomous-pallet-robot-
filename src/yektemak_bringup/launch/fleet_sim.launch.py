@@ -35,13 +35,15 @@ def generate_launch_description():
         DeclareLaunchArgument("rviz", default_value="true"),
         include("yektemak_gazebo", "factory.launch.py", {"gui": gui}),
     ]
+    # gazebo_ros gzserver.launch.py kendi "profile" argumanini (bos) tanimliyor ve Humble
+    # include'lari kapsamsiz: profil her include'a acikca verilmeli.
     for i, (ns, color, x, y, yaw) in enumerate(ROBOTS):
         pose = {"x": str(x), "y": str(y), "yaw": str(yaw)}
         # Robotlari sirayla ekle (Gazebo ayni anda iki spawn'da zorlanabiliyor)
         actions.append(TimerAction(period=6.0 + 12.0 * i, actions=[
-            include("yektemak_gazebo", "spawn_robot.launch.py", {"ns": ns, "color": color, **pose})]))
+            include("yektemak_gazebo", "spawn_robot.launch.py", {"ns": ns, "color": color, "profile": "small", **pose})]))
         actions.append(TimerAction(period=40.0 + 5.0 * i, actions=[
-            include("yektemak_navigation", "robot_navigation.launch.py", {"ns": ns, **pose})]))
+            include("yektemak_navigation", "robot_navigation.launch.py", {"ns": ns, "profile": "small", **pose})]))
     actions.append(Node(
         condition=IfCondition(rviz), package="rviz2", executable="rviz2", output="screen",
         arguments=["-d", PathJoinSubstitution([FindPackageShare("yektemak_navigation"), "rviz",

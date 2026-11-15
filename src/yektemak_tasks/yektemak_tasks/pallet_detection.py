@@ -28,6 +28,7 @@ class PalletGeometry:
     runner_spacing: float = 0.68     # iki rayin merkezleri arasi (m)
     spacing_tolerance: float = 0.08
     runner_end_to_center: float = 0.55  # ray ucu ile palet merkezi arasi (m)
+    runner_width: float = 0.08
     max_range: float = 3.0
     cluster_gap: float = 0.06
     min_cluster_points: int = 3
@@ -120,7 +121,7 @@ def detect_pallet(ranges: Sequence[float], angle_min: float, angle_increment: fl
             # derinligi icinde nokta varsa bu bir palet agzi degildir.
             ux, uy = (bx - ax) / spacing, (by - ay) / spacing
             lo, hi = (a_hi, b_lo) if a_hi < b_lo else (b_hi, a_lo)
-            half_open = spacing / 2.0 - 0.07
+            half_open = spacing / 2.0 - g.runner_width / 2.0 - 0.03
             gap_ok, n_gap = True, 0
             for i in range(lo + 1, hi):
                 n_gap += 1

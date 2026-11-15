@@ -125,11 +125,49 @@ ros2 launch yektemak_bringup port_demo.launch.py
 # tarayıcıda: http://localhost:8080
 ```
 
+İleri simülasyon modülleri limanda varsayılan olarak açıktır: hareketli iki yaya
+ve bir forklift (`actors:=false` ile kapatılır); yağmur/sis LiDAR modeli; LiDAR odometrisi; RGB kamera ve
+palet fiducial kimliği; REST API; metrikler ve isteğe bağlı rosbag. Ayrıntılı
+kullanım için [Faz 5 modülleri](docs/PHASE5_MODULES.md) belgesine bakın.
+
+Nav2/Gazebo yükü olmadan 10 robotluk filo ve 5 aktif + 5 şarj yedeği politikasını
+çalıştırmak için:
+
+```bash
+ros2 launch yektemak_extensions light_fleet.launch.py
+```
+
 | Argüman | Etkisi |
 |---|---|
 | `robots:=2` | Robot sayısı (1–3). Bilgisayar zorlanırsa azalt |
 | `gui:=false` | Gazebo penceresi kapalı, çok daha hafif |
 | `auto:=true` | Otomatik akış açılışta başlar |
+| `profile:=port_large` | Büyük liman robotu (1.6 × 0.9 m, 350 kg, 1.5 m/s boş / 1.0 m/s yüklü) + 2.4 × 1.4 m iki raylı skid yük. Varsayılan `small` eski demo |
+| `autopilot:=ardupilot` | Her robotta Pixhawk = ArduPilot Rover SITL (EKF3 konum, GUIDED hız, geofence, failsafe). Kurulum: [docs/ARDUPILOT_SITL.md](docs/ARDUPILOT_SITL.md) |
+| `extensions:=false` / `actors:=false` | Faz 5 modülleri / hareketli aktörler kapalı |
+| `rmw:=fastrtps` | DDS seçimi (varsayılan CycloneDDS, aşağıya bakın) |
+
+**Robot profili (tek doğruluk kaynağı).** `src/yektemak_description/config/profiles/{small,port_large}.yaml`
+gövde, teker, lift, LiDAR, footprint, yük, docking, hız ve batarya değerlerini tutar.
+URDF (xacro `profile` argümanı), lift PID'i (`kp = m·w²`, `kd = 2·z·w·m`, w≈26 rad/s, z≈0.65),
+`scan_merger`/`laser_filter` kutuları, docking geometrisi, Nav2 footprint ve hızları,
+palet bağlayıcı toleransı, skid modeli ve liman istasyon yerleşimi
+(`tools/generate_port.py`: istasyon aralığı ≥ yük boyu + yüklü dönüş çapı) bundan türetilir
+(`yektemak_tasks/robot_profile.py`, birim testli). Ölçülen: büyük profilde GATE_1 → YARD_3
+docking hatası −0.5 / +0.2 cm, boş 1.5 m/s, yüklü 1.0 m/s.
+
+**Güvenlik katmanları (liman).** Nav2 `collision_monitor`: kısa durma çokgeni, uzun yavaşlama
+çokgeni (%40) ve dinamik footprint'li (boş/yüklü) `approach` (çarpışmaya 1.2 s kala dur).
+Costmap filtreleri: keepout (kapı boşluğu + rıhtım kenarı) ve hız bölgeleri (istasyon çevresi
+%40, kren altı %50, giriş bölgesi %60). Kapı boşluğu haritada da sanal duvardır. ArduPilot
+modunda ikinci katman çokgen geofence (ihlalde HOLD). Ölçülen: önüne ani kutu çıkınca 1.22 m/s'den
+yavaşlayıp kutuya ~43 cm kala durdu, kutu kalkınca devam etti.
+
+**DDS: CycloneDDS (varsayılan).** Fast DDS ile 3 robotta gzserver içindeki `cmd_vel`
+aboneliği yük altında mesaj almayı bıraktı; eski `planar_move` son docking komutunu (0.02 m/s)
+sonsuza dek uyguladı, yüklü robot dönemedi ve kapıdan sahanın dışına süründü. Aynı senaryo
+CycloneDDS ile sorunsuz. Ayrıca sürüş artık kendi eklentimiz `yektemak_planar_drive`: komut
+0.5 s gelmezse robot durur. Komut satırından izlerken: `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`.
 
 **Ek kurulum:** `sudo apt install -y ros-humble-robot-localization`
 
@@ -222,14 +260,16 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 
 | Paket | İçerik |
 |---|---|
-| `yektemak_description` | URDF/Xacro: gövde, 4 teker, lift (prismatic), ön LiDAR, IMU, ros2_control |
+| `yektemak_description` | URDF/Xacro: gövde, 4 teker, lift (prismatic), LiDAR'lar, IMU, ros2_control; robot profilleri (`config/profiles`) |
 | `yektemak_gazebo` | Depo dünyası, palet ve raf modelleri, simülasyon launch'ı |
-| `yektemak_gazebo_plugins` | Palet bağlayıcı Gazebo plugin'i (C++) |
+| `yektemak_gazebo_plugins` | Palet bağlayıcı ve komut bekçili düzlemsel sürüş (`planar_drive`) Gazebo plugin'leri (C++) |
 | `yektemak_navigation` | LiDAR filtresi, slam_toolbox, Nav2 parametreleri, harita, RViz |
 | `yektemak_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
 | `yektemak_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
 | `yektemak_gnss` | RTK-GNSS alıcı modeli ve simülatörü, WGS84 ↔ UTM dönüşümü |
 | `yektemak_fleet` | Filo yöneticisi, istasyon/filo ayarları, derlenmiş operatör paneli |
+| `yektemak_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
+| `yektemak_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API, 10 robot hafif filo |
 | `dashboard/` | React operatör panelinin kaynak kodu |
 
 Ek olarak `tools/generate_world.py` depo dünyasını, palet ve raf modellerini üretir. Dünyayı değiştirmek istersen ölçüleri bu dosyada düzenleyip çalıştırman yeterli.

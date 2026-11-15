@@ -19,6 +19,7 @@ import math
 import time
 
 import rclpy
+from nav2_msgs.msg import SpeedLimit
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
 
@@ -70,6 +71,12 @@ class RobotAgent(MissionManager):
         self.create_subscription(Bool, "agent/estop", self._on_estop, latched)
         self.create_subscription(Bool, "agent/hold", self._on_hold, latched)
         self.create_subscription(String, "gnss/quality", self._on_gnss, 10)
+        # Costmap SpeedFilter cikisi (port_filters.launch.py); Nav2'ye dogrudan gitmez
+        self.zone_limit = None
+        self.create_subscription(SpeedLimit, "speed_limit_zone", self._on_zone_limit, 10)
+        # Pixhawk (ArduPilot SITL) durumu: mod, arm, EKF; autopilot:=none iken gelmez
+        self.autopilot = None
+        self.create_subscription(String, "autopilot/status", self._on_autopilot, 10)
         self.create_subscription(String, "/fleet/locks", self._on_locks, latched)
         self.status_pub = self.create_publisher(String, "/fleet/robot_status", 10)
         self.result_pub = self.create_publisher(String, "/fleet/task_result", 10)
@@ -89,11 +96,26 @@ class RobotAgent(MissionManager):
             self.stop()
             self.say("ACIL DURDURMA" if self.estop else "Acil durdurma kaldirildi")
 
+    def _on_autopilot(self, msg):
+        try:
+            self.autopilot = json.loads(msg.data)
+        except ValueError:
+            pass
+
     def _on_hold(self, msg):
         self.hold = msg.data
 
-    # RTK kalitesine gore hiz: FIX tam, FLOAT %35, SINGLE %15, yok = dur
-    GNSS_SPEED = {"FIX": 1.0, "FLOAT": 0.35, "SINGLE": 0.15, "NONE": 0.0}
+    # RTK kalitesine gore hiz katsayisi (config: gnss_speed_factors = FIX FLOAT SINGLE NONE)
+    GNSS_MODES = ("FIX", "FLOAT", "SINGLE", "NONE")
+
+    @property
+    def GNSS_SPEED(self):  # noqa: N802
+        if not hasattr(self, "_gnss_speed"):
+            if not self.has_parameter("gnss_speed_factors"):
+                self.declare_parameter("gnss_speed_factors", [1.0, 0.35, 0.15, 0.0])
+            f = list(self.get_parameter("gnss_speed_factors").value)
+            self._gnss_speed = dict(zip(self.GNSS_MODES, f))
+        return self._gnss_speed
 
     def _on_gnss(self, msg):
         try:
@@ -111,7 +133,16 @@ class RobotAgent(MissionManager):
 
     def publish_speed(self, percent):
         eff = percent * self.gnss_factor if self.gnss is not None else percent
+        # Costmap hiz bolgesi (istasyon cevresi, kren alti...): en kucuk sinir gecerli
+        if self.zone_limit is not None:
+            eff = min(eff, self.zone_limit)
         super().publish_speed(max(1.0, eff) if eff < 100 else 100.0)
+
+    def _on_zone_limit(self, msg):
+        z = msg.speed_limit if (msg.percentage and 0.0 < msg.speed_limit < 100.0) else None
+        if z != self.zone_limit:
+            self.zone_limit = z
+            self.publish_speed(self.base_speed)
 
     def _on_locks(self, msg):
         try:
@@ -163,7 +194,7 @@ class RobotAgent(MissionManager):
             "robot": self.name, "state": state, "step": self.step,
             "battery": round(self.battery, 1), "x": round(x, 3), "y": round(y, 3), "yaw": round(yaw, 3),
             "loaded": self.loaded, "pallet": self.pallet, "estop": self.estop, "gnss": self.gnss,
-            "task_id": self.task["id"] if self.task else None})))
+            "autopilot": self.autopilot, "task_id": self.task["id"] if self.task else None})))
 
     def say(self, text):
         self.step = text
@@ -355,7 +386,11 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        node.stop()
+        # launch SIGINT aldiginda rclpy context'i bizden once kapanabilir;
+        # kapanmis publisher'a sifir hiz basmak RCLError uretiyordu.
+        if rclpy.ok():
+            node.stop()
+        node.destroy_node()
         rclpy.try_shutdown()
 
 

@@ -14,6 +14,9 @@ export function useFleet() {
   const [status, setStatus] = useState("baglaniyor");
   const [state, setState] = useState(null);
   const [plans, setPlans] = useState({});
+  const [metrics, setMetrics] = useState(null);
+  const [perception, setPerception] = useState(null);
+  const [lightStatus, setLightStatus] = useState(null);
   const rosRef = useRef(null);
   const cmdRef = useRef(null);
   const planSubs = useRef({});
@@ -49,6 +52,12 @@ export function useFleet() {
           }
         } catch (e) { /* bozuk mesaj */ }
       });
+      const metricTopic = new ROSLIB.Topic({ ros, name: "/fleet/metrics", messageType: "std_msgs/String", throttle_rate: 1000 });
+      metricTopic.subscribe((m) => { try { setMetrics(JSON.parse(m.data)); } catch (_) {} });
+      const perceptionTopic = new ROSLIB.Topic({ ros, name: "/fleet/perception", messageType: "std_msgs/String", throttle_rate: 500 });
+      perceptionTopic.subscribe((m) => { try { setPerception(JSON.parse(m.data)); } catch (_) {} });
+      const lightTopic = new ROSLIB.Topic({ ros, name: "/fleet/light_status", messageType: "std_msgs/String", throttle_rate: 1000 });
+      lightTopic.subscribe((m) => { try { setLightStatus(JSON.parse(m.data)); } catch (_) {} });
     };
     connect();
     return () => { closed = true; clearTimeout(retry); rosRef.current && rosRef.current.close(); };
@@ -57,5 +66,5 @@ export function useFleet() {
   const send = (cmd) => {
     if (cmdRef.current) cmdRef.current.publish({ data: JSON.stringify(cmd) });
   };
-  return { status, state, plans, send };
+  return { status, state, plans, metrics, perception, lightStatus, send };
 }

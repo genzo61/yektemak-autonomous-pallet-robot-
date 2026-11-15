@@ -81,6 +81,7 @@ class Robot:
     estop: bool = False
     tasks_done: int = 0
     gnss: Optional[dict] = None   # RTK durumu (liman senaryosu)
+    autopilot: Optional[dict] = None   # Pixhawk modu / arm / EKF (autopilot:=ardupilot)
 
 
 @dataclass
@@ -237,7 +238,8 @@ class FleetCore:
         if not r:
             return
         was_offline = r.state == "offline"
-        for k in ("state", "step", "battery", "x", "y", "yaw", "loaded", "pallet", "estop", "gnss"):
+        for k in ("state", "step", "battery", "x", "y", "yaw", "loaded", "pallet", "estop", "gnss",
+                  "autopilot"):
             if k in s:
                 setattr(r, k, s[k])
         r.last_seen = self.clock()

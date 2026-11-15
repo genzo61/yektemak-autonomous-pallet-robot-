@@ -28,6 +28,20 @@ function Rtk({ g }) {
   );
 }
 
+function Autopilot({ a }) {
+  if (!a) return null;
+  const healthy = a.connected && a.armed && a.ekf_ok && a.fence;
+  const pos = a.pos_err == null ? "konum bekleniyor" : `hata ${a.pos_err < 0.1 ? (a.pos_err * 100).toFixed(1) + " cm" : a.pos_err.toFixed(2) + " m"}`;
+  return (
+    <div className={`autopilot ${healthy ? "autopilot-ok" : "autopilot-warn"}`} title="ArduPilot Rover SITL durumu">
+      <b>Pixhawk · {a.mode || "—"}</b>
+      <span>{a.connected ? (a.armed ? "ARM" : "DISARM") : "bağlantı yok"}</span>
+      <span>EKF {a.ekf_ok ? "sağlıklı" : "bekleniyor"}</span>
+      <span>{pos}</span>
+    </div>
+  );
+}
+
 function RobotCard({ r, i, task, send, hold }) {
   const color = robotColor(r.name, i);
   return (
@@ -41,6 +55,7 @@ function RobotCard({ r, i, task, send, hold }) {
       <p className="step">{r.state === "offline" ? "Robottan haber alınamıyor" : r.step || "—"}</p>
       <Battery value={r.battery} />
       <Rtk g={r.gnss} />
+      <Autopilot a={r.autopilot} />
       <dl>
         <div><dt>Görev</dt><dd>{task ? `${task.id} · ${task.kind === "transport" ? `${task.pick} → ${task.drop}` : task.target}` : "yok"}</dd></div>
         <div><dt>Yük</dt><dd>{r.loaded ? r.pallet || "palet" : "boş"}</dd></div>
@@ -124,7 +139,7 @@ function TaskList({ tasks, send }) {
 }
 
 export default function App() {
-  const { status, state, plans, send } = useFleet();
+  const { status, state, plans, metrics, perception, lightStatus, send } = useFleet();
   const [selection, setSelection] = useState({ robot: "auto" });
   const tasks = state?.tasks || [];
   const byId = useMemo(() => Object.fromEntries(tasks.map((t) => [t.id, t])), [tasks]);
@@ -159,6 +174,19 @@ export default function App() {
             {state.base_down ? "RTK baz istasyonu KAPALI · aç" : "RTK baz istasyonu açık · kapat"}
           </button>
         )}
+        {state?.scenario === "port" && (
+          <div className="environment-controls">
+            <select value={state?.environment?.weather || "clear"}
+                    onChange={(e) => send({ cmd: "environment", weather: e.target.value })}>
+              <option value="clear">Açık hava</option><option value="rain">Yağmur</option><option value="fog">Sis</option>
+            </select>
+            <button className="btn ghost" onClick={() => send({ cmd: "environment", obstacle: "spawn", x: 2.5, y: 10.0 })}>Test engeli</button>
+            <button className="btn ghost" onClick={() => send({ cmd: "environment", obstacle: "remove" })}>Engeli kaldır</button>
+            <button className="btn ghost" onClick={() => send({ cmd: "environment", actors: !state?.environment?.actors })}>
+              {state?.environment?.actors ? "Aktörleri kapat" : "Aktörleri aç"}
+            </button>
+          </div>
+        )}
         <label className="auto">
           <input type="checkbox" checked={!!state?.auto} disabled={!state}
                  onChange={(e) => send({ cmd: "auto", on: e.target.checked })} />
@@ -191,11 +219,28 @@ export default function App() {
               ))}
             </ul>
           </section>
+          {metrics && <section className="phase5-summary">
+            <h2>Operasyon metrikleri</h2>
+            <div><b>{metrics.completed}</b><span>tamamlanan görev</span></div>
+            <div><b>{metrics.mean_mission_s}s</b><span>ortalama görev</span></div>
+            <div><b>{Object.values(metrics.distance_m || {}).reduce((a, b) => a + b, 0).toFixed(1)}m</b><span>toplam yol</span></div>
+          </section>}
+          {lightStatus && <section className="phase5-summary">
+            <h2>10 robot politikası</h2>
+            <div><b>{lightStatus.active?.length || 0}</b><span>aktif</span></div>
+            <div><b>{lightStatus.charging?.length || 0}</b><span>şarjda</span></div>
+            <div><b>{lightStatus.charge_queue?.length || 0}</b><span>şarj sırasında</span></div>
+          </section>}
         </div>
 
         <aside className="rail">
           <div className="robots">
-            {(state?.robots || []).map((r, i) => <RobotCard key={r.name} r={r} i={i} task={byId[r.task_id]} send={send} hold={state.holds?.[r.name]} />)}
+            {(state?.robots || []).map((r, i) => <div key={r.name}>
+              <RobotCard r={r} i={i} task={byId[r.task_id]} send={send} hold={state.holds?.[r.name]} />
+              {(perception?.detections?.[r.name] || []).length > 0 && <p className="tag-detection">
+                Kamera etiketi: {perception.detections[r.name].map((d) => `${d.id} (${d.range} m)`).join(", ")}
+              </p>}
+            </div>)}
             {!state && <p className="empty">Filo yöneticisine bağlanılamadı. Simülasyon ve <code>fleet.launch.py</code> çalışıyor mu?</p>}
           </div>
           <TaskComposer state={state} selection={selection} setSelection={setSelection} send={send} />

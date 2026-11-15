@@ -1,6 +1,8 @@
 # tools/generate_port.py ile uretildi. Dunya ile ayni olmali.
 scenario: port
 map: port
+world: port
+profile: small
 datum:
   lat: 40.965
   lon: 27.0
@@ -151,3 +153,20 @@ gnss_zones:
   - 49.5
   - 6.5
   cap: SINGLE
+wait_points:
+  inbound:
+  - 10.0
+  - -10.5
+  - -1.5708
+  storage:
+  - 9.0
+  - -1.0
+  - 0.0
+  production:
+  - 38.0
+  - -1.0
+  - 0.0
+  outbound:
+  - 14.0
+  - 11.0
+  - 0.0

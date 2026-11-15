@@ -17,6 +17,18 @@
   <xacro:arg name="body_color" default="Blue"/>
   <xacro:property name="body_color" value="$(arg body_color)"/>
 
+  <!-- Robot profili (tek dogruluk kaynagi) - config/profiles/PROFIL.yaml
+       small = fabrika/depo, port_large = liman -->
+  <xacro:arg name="profile" default="small"/>
+  <xacro:property name="P"
+    value="${xacro.load_yaml('$(find yektemak_description)/config/profiles/$(arg profile).yaml')}"/>
+
+  <!-- Surus eklentisinin dinledigi hiz konusu. autopilot=ardupilot iken SITL
+       koprusu bu konuya yazar, cmd_vel ise Pixhawk SITL e gider. -->
+  <xacro:arg name="drive_topic" default="cmd_vel"/>
+  <!-- Palet kamerasi (Faz 5 algi): sadece extensions acikken; headless gzserver render maliyeti -->
+  <xacro:arg name="camera" default="false"/>
+
   <xacro:include filename="yektemak_materials.xacro"/>
   <xacro:include filename="yektemak_base.xacro"/>
   <xacro:include filename="yektemak_wheels.xacro"/>

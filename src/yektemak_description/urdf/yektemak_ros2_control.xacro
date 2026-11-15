@@ -19,12 +19,16 @@
 
     <joint name="lift_platform_joint">
       <!-- gazebo_ros2_control pos_ onekli parametreleri PID kazanci olarak okur.
-           Kazanclar 6 kg platform + 55 kg yuklu palet icin ayarlandi
-           (dogal frekans ~26 rad/s, sonum orani ~0.65). -->
-      <param name="pos_kp">40000.0</param>
-      <param name="pos_ki">8000.0</param>
-      <param name="pos_kd">2000.0</param>
-      <param name="pos_max_integral_error">3000.0</param>
+           Kazanclar profilden turetilir (platform + yuk kutlesi m icin)
+           kp = m w^2, kd = 2 z w m, ki = ki_ratio kp
+           (robot_profile.lift_pid ile ayni formul). -->
+      <xacro:property name="pid_m" value="${P['lift']['mass'] + P['load']['mass']}"/>
+      <xacro:property name="pid_w" value="${P['lift']['natural_freq']}"/>
+      <xacro:property name="pid_kp" value="${pid_m * pid_w * pid_w}"/>
+      <param name="pos_kp">${pid_kp}</param>
+      <param name="pos_ki">${P['lift']['ki_ratio'] * pid_kp}</param>
+      <param name="pos_kd">${2.0 * P['lift']['damping_ratio'] * pid_w * pid_m}</param>
+      <param name="pos_max_integral_error">${0.075 * pid_kp}</param>
       <command_interface name="position_pid">
         <param name="min">0.0</param>
         <param name="max">${lift_max_height}</param>
