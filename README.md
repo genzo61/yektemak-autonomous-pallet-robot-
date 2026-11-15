@@ -111,6 +111,12 @@ Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğu
 |---|---|
 | ![Robotlar](docs/images/liman_robotlar.jpg) | ![Saha](docs/images/liman_saha.jpg) |
 
+**Pixhawk SITL ile liman (`autopilot:=ardupilot`).** Her robotun kartında RTK durumu ve Pixhawk modu (GUIDED, ARM, EKF sağlığı, konum hatası) görünür.
+
+| Operatör paneli (3 robot, Pixhawk · GUIDED) | Gazebo liman sahası |
+|---|---|
+| ![Pixhawk liman paneli](docs/images/pixhawk_liman_panel.png) | ![Pixhawk liman Gazebo](docs/images/pixhawk_liman_gazebo.png) |
+
 64 × 40 m'lik açık bir liman sahası. Akış şöyle: **giriş kapısı** (GATE, tırdan gelen paletler) → **konteyner sahası** (YARD, iki konteyner bloğunun arasındaki "sokak") → **konteyner doldurma** (CNT, kapısı açık konteynerler) → **rıhtım** (QUAY, kren altında gemiye yükleme). Sahada 3 robot ve 3 şarj istasyonu var.
 
 ```bash
