@@ -1,0 +1,9 @@
+image: port_keepout.pgm
+mode: trinary
+resolution: 0.05
+origin: [-4.0, -20.0, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196
+
+# tools/generate_port.py: keepout maskesi (kapi + rihtim kenari)

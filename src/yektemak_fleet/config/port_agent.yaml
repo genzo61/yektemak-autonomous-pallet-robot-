@@ -1,0 +1,13 @@
+# Liman senaryosu robot ajani ayarlari: 4 kose LiDAR birlesik taramayla docking
+# Robot olculeri, docking, lift, hiz ve batarya degerleri robot profilinden gelir
+# (yektemak_description/config/profiles, launch'ta profile:=...). Burada sadece senaryo ayarlari.
+/**/robot_agent:
+  ros__parameters:
+    use_sim_time: true
+    localizer: map_server          # RTK + EKF, AMCL yok
+    dock_scan_topic: scan_dock     # scan_merger ciktisi, robot merkezinde
+    dock_scan_offset_x: 0.0
+    dock_retries: 2
+    zone_release_distance: 5.0
+    # RTK kalitesine gore hiz katsayisi: FIX, FLOAT, SINGLE, NONE (yuklu yuzde ile carpilir)
+    gnss_speed_factors: [1.0, 0.35, 0.15, 0.0]

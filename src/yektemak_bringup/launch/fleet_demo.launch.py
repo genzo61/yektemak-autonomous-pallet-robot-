@@ -9,7 +9,7 @@
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable, TimerAction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
@@ -25,9 +25,22 @@ def generate_launch_description():
     gui, rviz, auto = (LaunchConfiguration(k) for k in ("gui", "rviz", "auto"))
     return LaunchDescription([
         DeclareLaunchArgument("gui", default_value="true"),
+        # CycloneDDS: Fast DDS yuk altinda gzserver aboneliklerinde mesaj kaybetti (port_demo notu)
+        SetEnvironmentVariable("RMW_IMPLEMENTATION", "rmw_cyclonedds_cpp"),
+        # numpy kullanan Python dugumleri (scan_merger, lidar_odometry...): OpenBLAS is
+        # parcaciklari yuk altinda donerek bekleyip CPU yiyordu.
+        SetEnvironmentVariable("OPENBLAS_NUM_THREADS", "1"),
+        SetEnvironmentVariable("OMP_NUM_THREADS", "1"),
+        # Nav2 dugumleri ayri process: varsayilan 10 otomatik participant yetmez.
+        SetEnvironmentVariable(
+            "CYCLONEDDS_URI",
+            "<CycloneDDS><Domain><Discovery>"
+            "<ParticipantIndex>auto</ParticipantIndex>"
+            "<MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>"
+            "</Discovery></Domain></CycloneDDS>"),
         DeclareLaunchArgument("rviz", default_value="false"),
         DeclareLaunchArgument("auto", default_value="false"),
         include("yektemak_bringup", "fleet_sim.launch.py", {"gui": gui, "rviz": rviz}),
         # Nav2 yiginlari ayaga kalksin, sonra filo (ajanlar Nav2'yi kendileri de bekler)
-        TimerAction(period=50.0, actions=[include("yektemak_fleet", "fleet.launch.py", {"auto": auto})]),
+        TimerAction(period=50.0, actions=[include("yektemak_fleet", "fleet.launch.py", {"auto": auto, "profile": "small"})]),
     ])

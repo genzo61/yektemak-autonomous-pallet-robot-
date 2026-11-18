@@ -54,10 +54,24 @@ class FleetManager(Node):
         cfg = FleetConfig(battery_low=g("battery_low"), battery_ok=g("battery_ok"),
                           auto_process_time=g("auto_process_time"), auto_ship_time=g("auto_ship_time"))
         waits = {z: list(g(f"wait_points.{z}")) for z in ("inbound", "storage", "production", "outbound")}
+        # Uretilmis istasyon dosyasi bekleme noktalarini da tasiyorsa (liman) onlar gecerli
+        waits.update({z: list(v) for z, v in (data.get("wait_points") or {}).items()})
         clock = lambda: self.get_clock().now().nanoseconds * 1e-9  # noqa: E731
         self.core = FleetCore(data["stations"], dict(zip(g("robots"), g("homes"))),
                               data.get("initial_pallets", {}), waits, cfg, clock)
         self.core.auto = bool(g("auto_start"))
+        # Panel icin senaryo bilgisi: hangi harita, bolge adlari/cerceveleri
+        self.meta = {"scenario": data.get("scenario", "factory"), "map": data.get("map", "map"),
+                     "zones": data.get("zones"), "base_down": False,
+                     "has_gnss": bool(data.get("gnss_zones") is not None),
+                     "environment": {"weather": "clear", "actors": True}}
+        # Robot ve yuk olculeri (robot profili, launch'ta verilir): panel cizimleri icin
+        dims = {"robot_length": 0.80, "robot_width": 0.38, "load_length": 1.20, "load_width": 0.80}
+        for k, v in dims.items():
+            self.declare_parameter(k, v)
+        self.declare_parameter("profile", "small")
+        self.meta["dims"] = {k: self.get_parameter(k).value for k in dims}
+        self.meta["profile"] = self.get_parameter("profile").value
 
         latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -68,13 +82,16 @@ class FleetManager(Node):
                            for r in self.core.robots}
         self.hold_pubs = {r: self.create_publisher(Bool, f"/{r}/agent/hold", latched)
                           for r in self.core.robots}
+        self.base_pub = self.create_publisher(Bool, "/gnss/base_station_down", latched)
+        self.environment_pub = self.create_publisher(String, "/environment/weather", latched)
         self.create_subscription(String, "/fleet/command", self.on_command, 20)
         self.create_subscription(String, "/fleet/robot_status", self.on_status, 50)
         self.create_subscription(String, "/fleet/task_result", self.on_result, 20)
         self.create_subscription(String, "/fleet/zone_request", self.on_zone, 50)
         self.gz = self.create_client(SetEntityState, "/gazebo/set_entity_state")
         self.gz_get = self.create_client(GetEntityState, "/gazebo/get_entity_state")
-        self.declare_parameter("expected_world_model", "factory_building")
+        self.declare_parameter("expected_world_model",
+                               "port_yard" if data.get("scenario") == "port" else "factory_building")
         self.world_checked = False
 
         self.create_timer(0.5, self.on_timer)
@@ -130,15 +147,36 @@ class FleetManager(Node):
                     c.robots[r].estop = on
             c.log(f"ACIL DURDURMA {'AKTIF' if on else 'kaldirildi'}: {', '.join(targets)}",
                   "error" if on else "info")
+        elif cmd == "base_station":
+            down = bool(d.get("down", True))
+            self.base_pub.publish(Bool(data=down))
+            self.meta["base_down"] = down
+            c.log("RTK baz istasyonu KAPATILDI: robotlar duzeltme alamayacak (FIX -> FLOAT -> SINGLE)"
+                  if down else "RTK baz istasyonu tekrar acildi", "warn" if down else "info")
         elif cmd == "auto":
             c.auto = bool(d.get("on"))
             c.log(f"Otomatik uretim modu {'ACIK' if c.auto else 'KAPALI'}")
+        elif cmd == "environment":
+            weather = d.get("weather")
+            if weather in ("clear", "rain", "fog"):
+                self.meta["environment"]["weather"] = weather
+                self.environment_pub.publish(String(data=json.dumps({"mode": weather})))
+                c.log(f"Hava kosulu: {weather}", "warn" if weather != "clear" else "info")
+            obstacle = d.get("obstacle")
+            if obstacle in ("spawn", "remove"):
+                c.log("Guvenlik test engeli " + ("olusturuldu" if obstacle == "spawn" else "kaldirildi"))
+            if "actors" in d:
+                self.meta["environment"]["actors"] = bool(d["actors"])
+                c.log("Hareketli aktorler " + ("acildi" if d["actors"] else "kapatildi"))
 
     # ------------------------------------------------------------------ periyodik
     def check_world(self):
         """Gazebo'da fabrika dunyasi gercekten yuklu mu? (Eski bir Gazebo acik kalinca
         robotlar baska dunyaya eklenir; bu durumu panelde acikca goster.)"""
         if self.world_checked or not self.gz_get.service_is_ready():
+            return
+        if not self.get_parameter("expected_world_model").value:
+            self.world_checked = True
             return
         self.world_checked = True
         name = self.get_parameter("expected_world_model").value
@@ -167,7 +205,9 @@ class FleetManager(Node):
         while self.core.sim_actions:
             self.do_sim_action(self.core.sim_actions.pop(0))
         self.publish_locks()
-        self.state_pub.publish(String(data=json.dumps(self.core.snapshot())))
+        snap = self.core.snapshot()
+        snap.update(self.meta)
+        self.state_pub.publish(String(data=json.dumps(snap)))
 
     def publish_locks(self, force=False):
         s = json.dumps(self.core.locks, sort_keys=True)

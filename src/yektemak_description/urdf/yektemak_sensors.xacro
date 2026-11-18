@@ -11,11 +11,12 @@
     scan içinde görünür; bunlar laser_filters ile temizlenir.
   -->
 
-  <xacro:property name="lidar_height_from_ground" value="0.11"/>
-  <xacro:property name="lidar_x" value="${base_length / 2.0 + 0.07}"/>
+  <xacro:property name="lidar_height_from_ground" value="${P['lidar']['height']}"/>
+  <xacro:property name="lidar_x" value="${base_length / 2.0 + P['lidar']['x_offset']}"/>
   <xacro:property name="lidar_radius" value="0.035"/>
   <xacro:property name="lidar_length" value="0.05"/>
 
+  <xacro:if value="${'$(arg lidar_layout)' == 'front_rear'}">
   <!-- LiDAR tutucu braketi (görsel) -->
   <link name="lidar_bracket_link">
     <visual>
@@ -121,6 +122,8 @@
       rpy="0 0 ${pi}"/>
   </joint>
 
+  </xacro:if>
+
   <!-- IMU - gövde merkezinde -->
   <link name="imu_link">
     <visual>
@@ -136,6 +139,16 @@
     <parent link="base_link"/>
     <child link="imu_link"/>
     <origin xyz="0 0 ${base_height / 2.0 + 0.005}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Palet etiketi ve kimlik algisi icin ileri bakan RGB kamera -->
+  <link name="camera_link">
+    <visual><geometry><box size="0.06 0.10 0.06"/></geometry><material name="yektemak_dark"/></visual>
+  </link>
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+    <origin xyz="${base_length / 2.0} 0 ${base_height / 2.0 + 0.12}" rpy="0 0 0"/>
   </joint>
 
 </robot>

@@ -37,6 +37,7 @@
     <material>Gazebo/Red</material>
   </gazebo>
 
+<xacro:if value="${'$(arg lidar_layout)' == 'front_rear'}">
   <gazebo reference="lidar_link">
     <material>Gazebo/FlatBlack</material>
   </gazebo>
@@ -52,25 +53,26 @@
   <gazebo reference="lidar_bracket_link">
     <material>Gazebo/Grey</material>
   </gazebo>
+  </xacro:if>
 
   <!-- ================= Sürüş =================
-       planar_move gövdeyi doğrudan hız komutuyla sürer; 4 tekerli skid-steer
-       temasından çok daha kararlıdır. Navigasyon tarafında vy = 0 tutulur,
-       yani robot diferansiyel sürüşlü gibi davranır (gerçek araca uygun).
+       Gövde doğrudan hız komutuyla sürülür (gazebo_ros_planar_move ile aynı
+       yöntem); 4 tekerli skid-steer temasından çok daha kararlıdır.
+       Navigasyon tarafında vy = 0 tutulur, robot diferansiyel sürüşlü gibi
+       davranır. Kendi eklentimiz yektemak_planar_drive komut bekçisi içerir -
+       komut 0.5 s gelmezse robot durur (gerçek sürücü gibi).
   -->
   <gazebo>
-    <plugin name="${ns}planar_move" filename="libgazebo_ros_planar_move.so">
+    <plugin name="${ns}planar_drive" filename="libyektemak_planar_drive.so">
       <ros>
         <!-- Coklu robotta namespace yerine mutlak topic adlari (sensorlerdeki
              ile ayni sebep - ikinci robotun eklentisi ilk robotun namespace
              inde aciliyor, odometri ve hiz komutlari karisiyor) -->
-        <remapping>cmd_vel:=${'/' + ns if ns else ''}/cmd_vel</remapping>
+        <remapping>cmd_vel:=${'/' + ns if ns else ''}/$(arg drive_topic)</remapping>
         <remapping>odom:=${'/' + ns if ns else ''}/odom</remapping>
       </ros>
-      <!-- Her fizik adiminda (1 kHz) hiz uygulanir; yukluyken devrilmeyi onler -->
-      <update_rate>1000.0</update_rate>
       <publish_rate>50.0</publish_rate>
-      <publish_odom>true</publish_odom>
+      <cmd_timeout>0.5</cmd_timeout>
       <publish_odom_tf>true</publish_odom_tf>
       <odometry_frame>${prefix}odom</odometry_frame>
       <robot_base_frame>${prefix}base_footprint</robot_base_frame>
@@ -103,11 +105,12 @@
       </ros>
       <parent_link>lift_platform_link</parent_link>
       <target_prefix>pallet</target_prefix>
-      <max_xy_distance>0.25</max_xy_distance>
-      <max_yaw_error>0.35</max_yaw_error>
+      <max_xy_distance>${P['dock']['attach_max_xy']}</max_xy_distance>
+      <max_yaw_error>${P['dock']['attach_max_yaw']}</max_yaw_error>
     </plugin>
   </gazebo>
 
+  <xacro:if value="${'$(arg lidar_layout)' == 'front_rear'}">
   <!-- Not - sensor ve eklenti adlari ns ile baslar. Iki robotta ayni ad
        kullanilirsa Gazebo eklentileri karisiyor ve bir robotun LiDAR verisi
        digerinin topicine akiyor. -->
@@ -191,6 +194,8 @@
     </sensor>
   </gazebo>
 
+  </xacro:if>
+
   <!-- ================= IMU ================= -->
   <gazebo reference="imu_link">
     <sensor name="${ns}imu_sensor" type="imu">
@@ -230,5 +235,20 @@
       </plugin>
     </sensor>
   </gazebo>
+
+  <xacro:if value="$(arg camera)">
+    <gazebo reference="camera_link">
+      <sensor name="${ns}pallet_camera" type="camera">
+        <always_on>true</always_on><update_rate>6.0</update_rate><visualize>false</visualize>
+        <camera><horizontal_fov>1.35</horizontal_fov><image><width>320</width><height>180</height><format>R8G8B8</format></image>
+          <clip><near>0.15</near><far>12.0</far></clip></camera>
+        <plugin name="${ns}pallet_camera_plugin" filename="libgazebo_ros_camera.so">
+          <ros><namespace>/${ns}</namespace></ros>
+          <camera_name>camera</camera_name>
+          <frame_name>${prefix}camera_link</frame_name>
+        </plugin>
+      </sensor>
+    </gazebo>
+  </xacro:if>
 
 </robot>

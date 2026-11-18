@@ -12,7 +12,10 @@ const ZONES = [
 
 export default function FactoryMap({ state, plans, selection, onStation }) {
   const [meta, setMeta] = useState(null);
-  useEffect(() => { fetch("map.json").then((r) => r.json()).then(setMeta).catch(() => {}); }, []);
+  const mapName = state?.map || "map";
+  useEffect(() => {
+    fetch(`${mapName}.json`).then((r) => r.json()).then(setMeta).catch(() => {});
+  }, [mapName]);
   if (!meta) return <div className="map-empty">Harita yükleniyor</div>;
 
   const [ox, oy] = meta.origin;
@@ -22,23 +25,31 @@ export default function FactoryMap({ state, plans, selection, onStation }) {
   const Y = (y) => top - y;               // SVG ekseni asagi bakar, harita yukari
   const deg = (yaw) => (-yaw * 180) / Math.PI;
   const locks = state?.locks || {};
+  // Robot ve yuk olculeri robot profilinden (fleet_manager state.dims); eski surum icin varsayilan
+  const dm = state?.dims || { robot_length: 0.8, robot_width: 0.38, load_length: 1.2, load_width: 0.8 };
+  const RL = dm.robot_length, RW = dm.robot_width + 0.12, LL = dm.load_length, LW = dm.load_width;
+  // Senaryo kendi bolgelerini gonderiyorsa (liman) onlari kullan, yoksa fabrika bolgeleri
+  const zones = state?.zones
+    ? Object.entries(state.zones).map(([key, z]) => ({
+        key, label: z.label, cx: z.rect[0], cy: z.rect[1], sx: z.rect[2], sy: z.rect[3] }))
+    : ZONES.map((z) => ({ ...z, label: ZONE_NAME[z.key] }));
   const robots = state?.robots || [];
 
   return (
     <svg className="map" viewBox={`${ox} 0 ${w} ${h}`} role="img" aria-label="Fabrika haritası">
       <rect x={ox} y={0} width={w} height={h} className="map-floor" />
-      {ZONES.map((z) => {
+      {zones.map((z) => {
         const owner = locks[z.key];
         return (
           <g key={z.key} className={`zone zone-${z.key}${owner ? " locked" : ""}`}>
             <rect x={z.cx - z.sx / 2} y={Y(z.cy + z.sy / 2)} width={z.sx} height={z.sy} rx={0.25} />
             {z.key !== "charge" && <text x={z.cx - z.sx / 2 + 0.3} y={Y(z.cy + z.sy / 2) + 0.75} className="zone-label">
-              {ZONE_NAME[z.key]}{owner ? `  ·  ${ROBOT_LABEL(owner)} çalışıyor` : ""}
+              {z.label}{owner ? `  ·  ${ROBOT_LABEL(owner)} çalışıyor` : ""}
             </text>}
           </g>
         );
       })}
-      <image href="map.png" x={ox} y={0} width={w} height={h} preserveAspectRatio="none" />
+      <image href={`${mapName}.png`} x={ox} y={0} width={w} height={h} preserveAspectRatio="none" />
 
       {(state?.stations || []).map((s) => {
         const sel = selection.pick === s.name ? "pick" : selection.drop === s.name ? "drop" : "";
@@ -48,13 +59,13 @@ export default function FactoryMap({ state, plans, selection, onStation }) {
              className={`station st-${s.type} ${s.pallet ? "full" : "empty"} ${s.reserved_by ? "reserved" : ""} ${sel}`}
              onClick={() => clickable && onStation(s)} style={{ cursor: clickable ? "pointer" : "default" }}>
             <title>{`${s.name}${s.pallet ? ` · ${s.pallet}` : " · boş"}${s.reserved_by ? ` · ${s.reserved_by}` : ""}`}</title>
-            <rect x={-0.72} y={-0.52} width={1.44} height={1.04} className="st-frame" />
-            {s.pallet && <rect x={-0.6} y={-0.4} width={1.2} height={0.8} className="st-pallet" />}
+            <rect x={-(LL / 2 + 0.12)} y={-(LW / 2 + 0.12)} width={LL + 0.24} height={LW + 0.24} className="st-frame" />
+            {s.pallet && <rect x={-LL / 2} y={-LW / 2} width={LL} height={LW} className="st-pallet" />}
           </g>
         );
       })}
       {(state?.stations || []).map((s) => (
-        <text key={s.name + "l"} x={s.x} y={Y(s.y) + (s.type === "charge" ? 1.05 : 1.25)} className="st-label">{s.name}</text>
+        <text key={s.name + "l"} x={s.x} y={Y(s.y) + (s.type === "charge" ? 1.05 : LL / 2 + 0.65)} className="st-label">{s.name}</text>
       ))}
 
       {robots.map((r, i) => {
@@ -66,14 +77,14 @@ export default function FactoryMap({ state, plans, selection, onStation }) {
 
       {robots.map((r, i) => (
         <g key={r.name} className={`robot ${r.state}`} transform={`translate(${r.x} ${Y(r.y)}) rotate(${deg(r.yaw)})`}>
-          {state?.holds?.[r.name] && <circle r={0.95} className="robot-hold" />}
-          {r.loaded && <rect x={-0.62} y={-0.42} width={1.24} height={0.84} className="robot-load" />}
-          <rect x={-0.42} y={-0.25} width={0.94} height={0.5} rx={0.08} fill={robotColor(r.name, i)} className="robot-body" />
-          <path d="M 0.62 0 L 0.3 -0.2 L 0.3 0.2 Z" className="robot-nose" />
+          {state?.holds?.[r.name] && <circle r={Math.max(0.95, RL * 0.75)} className="robot-hold" />}
+          {r.loaded && <rect x={-(LL / 2 + 0.02)} y={-(LW / 2 + 0.02)} width={LL + 0.04} height={LW + 0.04} className="robot-load" />}
+          <rect x={-RL / 2} y={-RW / 2} width={RL} height={RW} rx={0.08} fill={robotColor(r.name, i)} className="robot-body" />
+          <path d={`M ${RL / 2 + 0.12} 0 L ${RL / 2 - 0.2} ${-RW * 0.4} L ${RL / 2 - 0.2} ${RW * 0.4} Z`} className="robot-nose" />
         </g>
       ))}
       {robots.map((r) => (
-        <text key={r.name + "t"} x={r.x} y={Y(r.y) - 0.85} className="robot-tag">{ROBOT_LABEL(r.name)}</text>
+        <text key={r.name + "t"} x={r.x} y={Y(r.y) - Math.max(0.85, RL * 0.65)} className="robot-tag">{ROBOT_LABEL(r.name)}</text>
       ))}
     </svg>
   );

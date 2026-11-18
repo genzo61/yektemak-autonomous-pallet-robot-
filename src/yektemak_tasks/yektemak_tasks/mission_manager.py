@@ -33,7 +33,7 @@ from std_srvs.srv import SetBool
 from yektemak_tasks.geometry import (
     clamp, normalize_angle, quaternion_from_yaw, to_local, transform_point,
     yaw_from_quaternion)
-from yektemak_tasks.pallet_detection import average_detections, detect_pallet
+from yektemak_tasks.pallet_detection import PalletGeometry, average_detections, detect_pallet
 
 
 class MissionError(Exception):
@@ -52,6 +52,10 @@ class MissionManager(BasicNavigator):
         p("return_home", True)
         p("predock_distance", 1.8)
         p("lidar_x", 0.47)
+        # Docking taramasi: tek robot / fabrika = on LiDAR (scan_raw, LiDAR 0.47 m onde);
+        # liman = 4 LiDAR birlesik scan_dock (robot merkezinde, ofset 0)
+        p("dock_scan_topic", "scan_raw")
+        p("dock_scan_offset_x", -1.0)   # < 0 ise lidar_x kullanilir
         p("lift_up", 0.17)
         p("lift_release", 0.045)
         p("loaded_speed_percent", 60.0)
@@ -62,6 +66,12 @@ class MissionManager(BasicNavigator):
         p("dock_gate_heading", 0.05)
         p("dock_retries", 2)
         p("undock_distance", 1.15)
+        # Yuk geometrisi (robot profilinden gelir, bkz. robot_profile.agent_params)
+        p("runner_spacing", 0.68)
+        p("runner_end_to_center", 0.55)
+        p("runner_width", 0.08)
+        p("spacing_tolerance", 0.08)
+        p("dock_max_range", 3.0)
 
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.home = list(g("home"))
@@ -73,7 +83,14 @@ class MissionManager(BasicNavigator):
         self.cfg = {n: g(n) for n in (
             "return_home", "predock_distance", "lidar_x", "lift_up", "lift_release",
             "loaded_speed_percent", "footprint_empty", "footprint_loaded", "dock_speed",
-            "dock_gate_lateral", "dock_gate_heading", "dock_retries", "undock_distance")}
+            "dock_gate_lateral", "dock_gate_heading", "dock_retries", "undock_distance",
+            "runner_end_to_center")}
+        self.pallet_geometry = PalletGeometry(
+            runner_spacing=g("runner_spacing"), spacing_tolerance=g("spacing_tolerance"),
+            runner_end_to_center=g("runner_end_to_center"), runner_width=g("runner_width"),
+            max_range=g("dock_max_range"))
+        off = g("dock_scan_offset_x")
+        self.cfg["dock_offset"] = self.cfg["lidar_x"] if off < 0 else off
 
         self.odom = None
         self.scan = None
@@ -81,7 +98,7 @@ class MissionManager(BasicNavigator):
         self.lift_pos = 0.0
 
         self.create_subscription(Odometry, "odom", self._on_odom, 20)
-        self.create_subscription(LaserScan, "scan_raw", self._on_scan, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, g("dock_scan_topic"), self._on_scan, qos_profile_sensor_data)
         self.create_subscription(JointState, "joint_states", self._on_joints, 20)
         self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", self._on_amcl, 10)
         self.create_subscription(String, "mission/request", self._on_request, 10)
@@ -193,6 +210,10 @@ class MissionManager(BasicNavigator):
             pub.publish(poly)
 
     def set_speed(self, percent):
+        self.base_speed = percent
+        self.publish_speed(percent)
+
+    def publish_speed(self, percent):
         msg = SpeedLimit()
         msg.percentage = True
         msg.speed_limit = float(percent) if percent < 100 else 0.0  # 0 = limitsiz
@@ -206,13 +227,18 @@ class MissionManager(BasicNavigator):
     def move_lift(self, height, timeout=8.0):
         msg = Float64MultiArray(data=[float(height)])
         end = self.sim_now() + timeout
+        settled = None
         while self.sim_now() < end:
             end += self.guard() or 0.0      # acil durdurmada gecen sure sayilmaz
             self.lift_pub.publish(msg)
             self.spin_for(0.1)
+            # Hedefi gecmek yetmez: 0.5 s boyunca 1 cm icinde kalmali (asim/salinim olmasin)
             if abs(self.lift_pos - height) < 0.01:
-                self.spin_for(0.5)
-                return
+                settled = settled or self.sim_now()
+                if self.sim_now() - settled >= 0.5:
+                    return
+            else:
+                settled = None
         raise MissionError(f"Lift {height:.3f} m yuksekligine ulasamadi (su an {self.lift_pos:.3f})")
 
     def attach(self, on):
@@ -237,7 +263,7 @@ class MissionManager(BasicNavigator):
     def detect(self, expected_yaw_odom):
         s = self.scan
         return detect_pallet(list(s.ranges), s.angle_min, s.angle_increment, s.range_min,
-                             expected_yaw=normalize_angle(expected_yaw_odom - self.odom[2]))
+                             geometry=self.pallet_geometry, expected_yaw=normalize_angle(expected_yaw_odom - self.odom[2]))
 
     def measure_pallet(self, expected_yaw_odom, samples=8):
         """Paleti birkac scan ile olcer; odom cercevesinde (x, y, yaw) dondurur."""
@@ -255,7 +281,7 @@ class MissionManager(BasicNavigator):
             return None
         d = average_detections(dets)
         # LiDAR cercevesi -> base_footprint -> odom
-        ox, oy = transform_point(self.odom, d.x + self.cfg["lidar_x"], d.y)
+        ox, oy = transform_point(self.odom, d.x + self.cfg["dock_offset"], d.y)
         return ox, oy, normalize_angle(self.odom[2] + d.yaw)
 
     def leave_pallet_backwards(self):
@@ -268,7 +294,7 @@ class MissionManager(BasicNavigator):
         except MissionError:
             pass
         self.say("Hata sonrasi paletin altindan duz geri cikiliyor")
-        self.drive_straight(-(self.cfg["lidar_x"] + 0.55 + 0.55), 0.10)
+        self.drive_straight(-(self.cfg["lidar_x"] + 2.0 * self.cfg["runner_end_to_center"]), 0.10)
         self.under_pallet = False
 
     def drive_straight(self, distance, speed=0.12):
@@ -308,8 +334,9 @@ class MissionManager(BasicNavigator):
         """Palet ekseni boyunca cizgi takip. False = hizalama kapisinda takildi."""
         tx, ty, tyaw = target
         lidar_x = self.cfg["lidar_x"]
-        refine_until = -(lidar_x + 0.55 + 0.30)   # LiDAR ray uclarina 30 cm kalana kadar olcum
-        gate = -(lidar_x + 0.55 + 0.05)           # LiDAR ray uclarina 5 cm kala kapi
+        half = self.cfg["runner_end_to_center"]
+        refine_until = -(lidar_x + half + 0.30)   # LiDAR ray uclarina 30 cm kalana kadar olcum
+        gate = -(lidar_x + half + 0.05)           # LiDAR ray uclarina 5 cm kala kapi
         last_refine = 0.0
         while True:
             rclpy.spin_once(self, timeout_sec=0.02)
@@ -320,11 +347,11 @@ class MissionManager(BasicNavigator):
             heading_err = normalize_angle(ryaw - tyaw)
 
             # Uzaktayken hedefi yeni olcumlerle hafifce guncelle
-            if px < refine_until and time.time() - last_refine > 0.4:
-                last_refine = time.time()
+            if px < refine_until and self.sim_now() - last_refine > 0.4:
+                last_refine = self.sim_now()
                 d = self.detect(tyaw)
                 if d is not None:
-                    nx, ny = transform_point(self.odom, d.x + lidar_x, d.y)
+                    nx, ny = transform_point(self.odom, d.x + self.cfg["dock_offset"], d.y)
                     nyaw = normalize_angle(ryaw + d.yaw)
                     if math.hypot(nx - tx, ny - ty) < 0.15:
                         k = 0.3

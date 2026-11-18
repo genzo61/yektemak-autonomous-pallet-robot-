@@ -7,7 +7,7 @@ export const robotColor = (n, i = 0) => ROBOT_COLOR[n] || ["#2f6bff", "#f28c1b",
 export const ROBOT_LABEL = (n) => n.replace(/^robot/, "Robot ");
 export const STATE_TEXT = {
   idle: "Boşta", busy: "Görevde", charging: "Şarjda", estop: "Acil durdurma",
-  error: "Hata", offline: "Bağlantı yok",
+  error: "Hata", offline: "Bağlantı yok", reserve: "Yedek",
 };
 export const TASK_STATE = {
   queued: "Sırada", assigned: "Atandı", running: "Yürütülüyor", done: "Tamamlandı",

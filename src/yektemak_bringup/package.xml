@@ -14,6 +14,7 @@
   <exec_depend>yektemak_description</exec_depend>
   <exec_depend>yektemak_navigation</exec_depend>
   <exec_depend>yektemak_tasks</exec_depend>
+  <exec_depend>yektemak_extensions</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>teleop_twist_keyboard</exec_depend>
   <test_depend>ament_lint_auto</test_depend>
