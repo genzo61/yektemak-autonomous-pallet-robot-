@@ -16,7 +16,8 @@ Sorumluluklar
 """
 
 import dataclasses
-import itertools
+import functools
+import json
 import math
 import time
 from dataclasses import asdict, dataclass, field
@@ -47,6 +48,21 @@ REJECT_STATUS = {
 # Gorev hata kodlari (serbest metin yerine)
 FAILURE_CODES = ("PICK_FAILED", "DROP_FAILED", "NAV_FAILED", "CANCELLED_BY_OPERATOR",
                  "CANCELLED_BY_ERP", "ROBOT_LOST", "FLEET_RESTART", "UNKNOWN")
+
+
+def _uow(fn):
+    """Unit of work: en distaki cagrinin sonunda degisenler store'a tek transaction'da yazilir.
+    Store yoksa sadece gecici listeler temizlenir (bellek modu)."""
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        self._depth += 1
+        try:
+            return fn(self, *args, **kwargs)
+        finally:
+            self._depth -= 1
+            if self._depth == 0:
+                self._flush()
+    return wrapper
 
 
 @dataclass
@@ -172,22 +188,35 @@ class FleetCore:
     def __init__(self, stations: Dict[str, dict], robots: Dict[str, str],
                  initial_pallets: Dict[str, str], wait_points: Dict[str, list],
                  config: FleetConfig = FleetConfig(), clock=time.time, wall_clock=time.time,
-                 capacities: Optional[Dict[str, float]] = None, mode: str = "manual"):
+                 capacities: Optional[Dict[str, float]] = None, mode: str = "manual",
+                 store=None, resume_dispatch_on_restore: bool = False, resume_timeout: float = 60.0):
+        # Kalicilik (opsiyonel): store yoksa bugunku gibi bellekte calisir
+        self.store = store
+        self._depth = 0
+        self._touched_tasks = set()
+        self._saved = {}                # (tur, id) -> son yazilan JSON (degisiklik tespiti)
+        self._new_logs: List[dict] = []
+        self.resume_timeout = resume_timeout
+        self._resume: Dict[str, float] = {}   # geri yuklenen yarim gorev -> son bekleme zamani
+        self._restore_t = math.inf            # geri yukleme ani (sim); oncesinde hic robot "gorulmedi"
         self.clock = clock              # sim zamani (ROS saati): zaman asimlari, bekleme sureleri
         self.wall_clock = wall_clock    # duvar saati: ERP teslim saatleri (deadline)
         self.cfg = config
         self.stations = {n: Station(n, s["x"], s["y"], s["yaw"], s["type"]) for n, s in stations.items()}
         self.pallets: Dict[str, Pallet] = {}
-        for st, pallet in initial_pallets.items():
-            self.pallets[pallet] = Pallet(pallet)
-            self._put_pallet(pallet, st)
+        # Yaml'daki ilk paletler sadece ilk acilista (kalici kayit bossa) gecerli
+        if store is None or store.is_empty():
+            for st, pallet in initial_pallets.items():
+                if st in self.stations:
+                    self.pallets[pallet] = Pallet(pallet)
+                    self._put_pallet(pallet, st)
         self.robots = {n: Robot(n, home, payload_kg=(capacities or {}).get(n))
                        for n, home in robots.items()}
         self.wait_points = wait_points
         self.tasks: Dict[str, Task] = {}
         self.order: List[str] = []
         self.by_ref: Dict[str, str] = {}    # external_ref -> gorev id
-        self._ids = itertools.count(1)
+        self._next_id = 1
         self.locks: Dict[str, Optional[str]] = {z: None for z in set(ZONE_OF_TYPE.values())}
         self.lock_queue: Dict[str, List[str]] = {z: [] for z in self.locks}
         if mode not in MODES:
@@ -199,18 +228,31 @@ class FleetCore:
         self.events: List[dict] = []
         self.domain_events: List[dict] = []   # ERP olaylari (order.*, pallet.moved, alarm.*)
         self.alarms: Dict[int, Alarm] = {}
-        self._alarm_ids = itertools.count(1)
+        self._next_alarm = 1
         self.outbox: List[tuple] = []   # (robot, message dict) agent'a gidecekler
         self.agent_cmds: List[tuple] = []  # (robot, {"cmd": "cancel", "id": ...}) agent/cancel
         self.sim_actions: List[dict] = []  # Gazebo'ya yapilacaklar (palet tasima vb.)
         self.holds: Dict[str, dict] = {}   # bekletilen robot -> {"by": robot, "since": t}
         self.hold_changes: List[tuple] = []  # (robot, True/False) ajanlara gidecek
         self.cooldown: Dict[tuple, float] = {}
+        self.estop_state: Dict[str, bool] = {}   # komut edilen e-stop (kalici, restart kaldirmaz)
+        self.estop_changes: List[tuple] = []     # (robot, True/False) ajanlara (latched) gidecek
+        self.dispatch_enabled = True
+        self.dispatch_paused_reason: Optional[str] = None
+        self.restored = False
+        if store is not None:
+            if store.is_empty():
+                self._flush(initial=True)
+            else:
+                self._restore(store.load(), resume_dispatch_on_restore)
 
     # ------------------------------------------------------------------ olaylar
     def log(self, text, level="info", robot=None):
-        self.events.append({"t": round(self.clock(), 1), "text": text, "level": level, "robot": robot})
+        e = {"t": round(self.clock(), 1), "text": text, "level": level, "robot": robot}
+        self.events.append(e)
         self.events = self.events[-80:]
+        if self.store is not None:
+            self._new_logs.append(e)
 
     def _emit(self, type_, **data):
         """ERP'ye gidecek alan olayi. Zarf/teslim katmani (events.py) disarida."""
@@ -232,14 +274,17 @@ class FleetCore:
                    failure_code=t.failure_code, message=t.message)
 
     # ------------------------------------------------------------------ alarmlar
+    @_uow
     def raise_alarm(self, kind, message, level="error", robot=None, pallet_id=None, task_id=None):
-        a = Alarm(next(self._alarm_ids), kind, message, level, robot, pallet_id, task_id,
+        a = Alarm(self._next_alarm, kind, message, level, robot, pallet_id, task_id,
                   created=self.clock())
+        self._next_alarm += 1
         self.alarms[a.id] = a
         self.log(f"ALARM: {message}", level, robot=robot)
         self._emit("alarm.raised", alarm=asdict(a))
         return a
 
+    @_uow
     def resolve_alarm(self, alarm_id, resolution="", by=None):
         a = self.alarms.get(alarm_id)
         if not a:
@@ -296,6 +341,7 @@ class FleetCore:
         t, rej = self.create_order(pick, drop, robot=robot, source=source)
         return t, (rej.message if rej else None)
 
+    @_uow
     def create_order(self, pick, drop, robot=None, source="operator", external_ref=None,
                      priority=PRIORITY_DEFAULT, deadline=None, pallet=None, metadata=None,
                      request_hash=None):
@@ -309,7 +355,7 @@ class FleetCore:
         for k in ("sku", "lot", "weight_kg"):
             if pallet and pallet.get(k) is not None:
                 setattr(self.pallets[pallet_id], k, pallet[k])
-        t = Task(f"T{next(self._ids)}", "transport", pick=pick, drop=drop,
+        t = Task(self._new_task_id(), "transport", pick=pick, drop=drop,
                  requested_robot=robot or None, created=self.clock(), source=source,
                  external_ref=external_ref, priority=int(priority), deadline=deadline,
                  pallet_id=pallet_id, metadata=dict(metadata or {}), request_hash=request_hash)
@@ -324,10 +370,11 @@ class FleetCore:
         self._order_event("order.accepted", t)
         return t, None
 
+    @_uow
     def create_goto(self, robot, target, source="operator"):
         if robot not in self.robots or target not in self.stations:
             return None, "bilinmeyen robot/istasyon"
-        t = Task(f"T{next(self._ids)}", "goto", target=target, requested_robot=robot,
+        t = Task(self._new_task_id(), "goto", target=target, requested_robot=robot,
                  created=self.clock(), source=source)
         self.tasks[t.id] = t
         self.order.append(t.id)
@@ -390,12 +437,45 @@ class FleetCore:
             w = pallet.get("weight_kg")
             if w is not None and (isinstance(w, bool) or not isinstance(w, (int, float)) or w < 0):
                 return Rejection("INVALID_FIELD", "agirlik gecersiz", "pallet.weight_kg")
-        if external_ref and external_ref in self.by_ref:
+        existing = self.find_ref(external_ref) if external_ref else None
+        if existing:
             return Rejection("DUPLICATE_EXTERNAL_REF", f"{external_ref} zaten var", "external_ref",
-                             {"existing_order_id": self.by_ref[external_ref]})
+                             {"existing_order_id": existing})
         return self.check_transport(pick, drop, robot, pallet)
 
+    def find_ref(self, external_ref):
+        """external_ref -> gorev id (bellekte yoksa kalici kayitta)."""
+        tid = self.by_ref.get(external_ref)
+        if tid is None and self.store is not None:
+            row = self.store.task_by_ref(external_ref)
+            tid = row["id"] if row else None
+        return tid
+
+    # ------------------------------------------------------------------ e-stop / dispatch
+    @_uow
+    def set_estop(self, robot, on, by=None):
+        """robot: ad ya da 'all'. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz."""
+        targets = list(self.robots) if robot in (None, "all") else [robot]
+        if any(r not in self.robots for r in targets):
+            return Rejection("UNKNOWN_ROBOT", f"bilinmeyen robot: {robot}", "robot")
+        on = bool(on)
+        for r in targets:
+            self.estop_state[r] = on
+            self.robots[r].estop = on
+            self.estop_changes.append((r, on))
+        self.log(f"ACIL DURDURMA {'AKTIF' if on else 'kaldirildi'}: {', '.join(targets)}"
+                 + (f" ({by})" if by else ""), "error" if on else "info")
+        return None
+
+    @_uow
+    def set_dispatch(self, on, by=None):
+        self.dispatch_enabled = bool(on)
+        self.dispatch_paused_reason = None if on else "operator"
+        self.log(f"Gorev atama {'BASLATILDI' if on else 'DURAKLATILDI'}" + (f" ({by})" if by else ""),
+                 "info" if on else "warn")
+
     # ------------------------------------------------------------------ mod
+    @_uow
     def set_mode(self, mode):
         if mode not in MODES:
             return f"gecersiz mod: {mode}"
@@ -404,6 +484,7 @@ class FleetCore:
         self.log(f"Calisma modu: {mode}")
         return None
 
+    @_uow
     def set_auto(self, on):
         """Operator otomatik uretim anahtari. erp modunda acilamaz, auto modunda kapanamaz."""
         on = bool(on)
@@ -422,6 +503,7 @@ class FleetCore:
         _, rej = self.cancel_order(task_id, by)
         return rej.message if rej else None
 
+    @_uow
     def cancel_order(self, task_id, by="operator"):
         """Siradaki gorev hemen iptal; calisan goreve ajana guvenli iptal mesaji gider
         (durum 'cancelling', sonuc ajandan gelince kapanir). by: operator | erp."""
@@ -445,6 +527,7 @@ class FleetCore:
                      robot=t.robot)
         return t, None
 
+    @_uow
     def relocate_pallet(self, pallet_id, station, by=None, note=""):
         """Operator paleti elle istasyona koydugunu bildirir (kurtarma)."""
         p = self.pallets.get(pallet_id)
@@ -477,8 +560,15 @@ class FleetCore:
                 self.resolve_alarm(a.id, f"palet {station} istasyonuna kaydedildi", by)
         return p, None
 
+    def _new_task_id(self):
+        tid = f"T{self._next_id}"
+        self._next_id += 1
+        return tid
+
     def _close(self, t, state, msg=""):
         t.state, t.message, t.finished = state, msg, self.clock()
+        self._touched_tasks.add(t.id)
+        self._resume.pop(t.id, None)
         for name in (t.pick, t.drop):
             if name and self.stations[name].reserved_by == t.id:
                 self.stations[name].reserved_by = None
@@ -512,9 +602,12 @@ class FleetCore:
                 self.log(f"{t.id} teslim saati gecti, one alindi", "warn")
         return [t for _, t in queued]
 
+    @_uow
     def dispatch(self):
         """Siradaki gorevleri uygun robotlara ata. Atanan (robot, gorev) listesi doner."""
         out = []
+        if not self.dispatch_enabled:
+            return out
         for t in self.queued_in_dispatch_order():
             if t.kind == "goto":
                 r = self.robots[t.requested_robot]
@@ -552,6 +645,7 @@ class FleetCore:
         return r.name, t.id
 
     # ------------------------------------------------------------------ ajan mesajlari
+    @_uow
     def on_robot_status(self, s: dict):
         r = self.robots.get(s.get("robot"))
         if not r:
@@ -561,9 +655,12 @@ class FleetCore:
                   "autopilot"):
             if k in s:
                 setattr(r, k, s[k])
+        if self.estop_state.get(r.name):
+            r.estop = True     # komut edilen e-stop ajan bildirimiyle kalkmaz
         r.last_seen = self.clock()
         if was_offline:
             self.log(f"{r.name} baglandi", robot=r.name)
+        self._reconcile_status(r, s)
         t = self.tasks.get(r.task_id or "")
         if t and t.state in ("assigned", "running"):
             t.state, t.step = "running", s.get("step", t.step)
@@ -592,6 +689,7 @@ class FleetCore:
             return "NAV_FAILED"
         return "DROP_FAILED" if picked else "PICK_FAILED"
 
+    @_uow
     def on_task_result(self, res: dict):
         t = self.tasks.get(res.get("id"))
         if not t or t.state in FINAL_STATES:
@@ -655,6 +753,7 @@ class FleetCore:
                     self.log(f"{zone} bolgesi {self.locks[zone]} robotuna verildi", robot=self.locks[zone])
 
     # ------------------------------------------------------------------ periyodik
+    @_uow
     def tick(self):
         now = self.clock()
         for r in self.robots.values():
@@ -664,9 +763,10 @@ class FleetCore:
                 for z, owner in self.locks.items():
                     if owner == r.name:
                         self.zone_request(r.name, z, "release")
+        self._expire_resume(now)
         self._battery_policy()
         self._traffic()
-        if self.auto and self.mode != "erp":
+        if self.auto and self.mode != "erp" and self.dispatch_enabled:
             self._auto_production()
         return self.dispatch()
 
@@ -758,6 +858,219 @@ class FleetCore:
             if full and free:
                 self.create_transport(full[0].name, free[0].name, source="auto")
                 return
+
+    # ------------------------------------------------------------------ kalicilik
+    MEMORY_TASKS_MAX = 1000     # store varken bellekte tutulan en fazla gorev (bitenler budanir)
+
+    def _meta(self):
+        return {"next_task_id": self._next_id, "next_alarm_id": self._next_alarm,
+                "stats": dict(self.stats), "mode": self.mode, "auto": self.auto,
+                "estop": dict(self.estop_state)}
+
+    def _changed(self, kind, key, data, ignore=()):
+        fp = json.dumps({k: v for k, v in data.items() if k not in ignore}, sort_keys=True, default=str)
+        if self._saved.get((kind, key)) == fp:
+            return None
+        return fp
+
+    def _flush(self, initial=False):
+        events, self.domain_events = self.domain_events, []
+        if self.store is None:
+            self._touched_tasks.clear()
+            self.domain_events = events[-200:]   # bellek modu: son olaylar teshis/test icin
+            return
+        saved = {}
+        tasks = []
+        ids = self._touched_tasks | {t.id for t in self.tasks.values() if t.state in OPEN_STATES}
+        for tid in ids:
+            t = self.tasks.get(tid)
+            if t is None:
+                continue
+            d = asdict(t)
+            fp = self._changed("t", tid, d, ignore=("step",))
+            if fp:
+                tasks.append(d)
+                saved[("t", tid)] = fp
+        pallets, alarms = [], []
+        for p in self.pallets.values():
+            d = asdict(p)
+            fp = self._changed("p", p.id, d)
+            if fp:
+                pallets.append(d)
+                saved[("p", p.id)] = fp
+        for a in self.alarms.values():
+            d = asdict(a)
+            fp = self._changed("a", a.id, d)
+            if fp:
+                alarms.append(d)
+                saved[("a", a.id)] = fp
+        meta = self._meta()
+        fp = self._changed("m", "meta", meta)
+        batch_meta = {}
+        if fp:
+            batch_meta = dict(meta)
+            saved[("m", "meta")] = fp
+        if initial:
+            batch_meta["initialized"] = self.wall_clock()
+        batch = {"now": self.wall_clock(), "tasks": tasks, "pallets": pallets, "alarms": alarms,
+                 "meta": batch_meta, "log": self._new_logs, "events": events}
+        if not (tasks or pallets or alarms or batch_meta or self._new_logs or events):
+            return
+        try:
+            self.store.commit(batch)
+        except Exception:
+            # Yazilamadi: olaylar kaybolmasin, bir sonraki flush'ta tekrar denenir
+            self.domain_events = events + self.domain_events
+            raise
+        self._saved.update(saved)
+        self._touched_tasks.clear()
+        self._new_logs = []
+        self._prune_memory()
+
+    def _prune_memory(self):
+        if len(self.tasks) <= self.MEMORY_TASKS_MAX:
+            return
+        drop = [tid for tid in self.order if self.tasks[tid].state in FINAL_STATES]
+        drop = drop[:len(self.tasks) - self.MEMORY_TASKS_MAX // 2]
+        for tid in drop:
+            t = self.tasks.pop(tid)
+            self._saved.pop(("t", tid), None)
+            if t.external_ref:
+                self.by_ref.pop(t.external_ref, None)
+        dropped = set(drop)
+        self.order = [tid for tid in self.order if tid not in dropped]
+
+    def _restore(self, data, resume_dispatch):
+        """Kalici veriden geri yukleme. Yarim kalan (assigned/running/cancelling) gorevler
+        robota bagli kalir; ajan resume_timeout icinde ayni gorevi bildirirse devam eder,
+        aksi halde FLEET_RESTART/ROBOT_LOST ile kapanir (bkz. _reconcile_status)."""
+        self._depth += 1       # geri yukleme bitene kadar yazma yok
+        try:
+            m = data["meta"]
+            self._next_id = int(m.get("next_task_id", 1))
+            self._next_alarm = int(m.get("next_alarm_id", 1))
+            self.stats.update(m.get("stats", {}))
+            db_mode = m.get("mode")
+            if db_mode in MODES and db_mode != self.mode:
+                self.log(f"Calisma modu kalici kayittan: {db_mode} (parametre: {self.mode})", "warn")
+                self.mode = db_mode
+            self.auto = (self.mode == "auto") or (self.mode == "manual" and bool(m.get("auto")))
+            self.estop_state = {r: bool(v) for r, v in (m.get("estop") or {}).items() if r in self.robots}
+            for r, on in self.estop_state.items():
+                self.robots[r].estop = on
+                self.estop_changes.append((r, on))
+            # Paletler: tek dogru kaynak defter; istasyonlar ondan kurulur
+            for st in self.stations.values():
+                st.pallet = None
+            self.pallets = {}
+            pfields = {f.name for f in dataclasses.fields(Pallet)}
+            lost = []
+            for d in data["pallets"]:
+                p = Pallet(**{k: v for k, v in d.items() if k in pfields})
+                self.pallets[p.id] = p
+                if p.location.startswith("station:"):
+                    st = self.stations.get(p.location.split(":", 1)[1])
+                    if st and not st.pallet:
+                        st.pallet, st.since = p.id, self.clock()
+                    else:
+                        p.location = "unknown"
+                        lost.append(p.id)
+            # Gorevler
+            tfields = {f.name for f in dataclasses.fields(Task)}
+            for d in data["tasks"]:
+                t = Task(**{k: v for k, v in d.items() if k in tfields})
+                self.tasks[t.id] = t
+                self.order.append(t.id)
+                if t.external_ref:
+                    self.by_ref[t.external_ref] = t.id
+            self._restore_t = self.clock()
+            n_open = 0
+            for t in [t for t in self.tasks.values() if t.state in OPEN_STATES]:
+                n_open += 1
+                if t.kind == "transport":
+                    for name in (t.pick, t.drop):
+                        if name in self.stations:
+                            self.stations[name].reserved_by = t.id
+                if t.state != "queued":
+                    r = self.robots.get(t.robot)
+                    if r:
+                        r.task_id = t.id
+                        self._resume[t.id] = self.clock() + self.resume_timeout
+                    else:
+                        self._fail_restored(t, None, "ROBOT_LOST")
+            afields = {f.name for f in dataclasses.fields(Alarm)}
+            for d in data["alarms"]:
+                a = Alarm(**{k: v for k, v in d.items() if k in afields})
+                self.alarms[a.id] = a
+            self.events = list(data.get("log", []))[-80:]
+            for pid in lost:
+                self.raise_alarm("pallet_unknown", f"{pid} paletinin istasyonu artik yok, konum bilinmiyor",
+                                 level="warn", pallet_id=pid)
+            self.restored = True
+            if not resume_dispatch:
+                self.dispatch_enabled = False
+                self.dispatch_paused_reason = "restore"
+            self.log(f"Kalici veriden geri yuklendi: {n_open} acik gorev, {len(self.pallets)} palet"
+                     + ("" if resume_dispatch else "; gorev atama operator onayina kadar DURAKLATILDI"),
+                     "warn")
+        finally:
+            self._depth -= 1
+        self._flush()
+
+    def _reconcile_status(self, r, s):
+        """Ajan durum mesajini yarim kalan gorevlerle karsilastir."""
+        lr = s.get("last_result")
+        if isinstance(lr, dict) and lr.get("id"):
+            t = self.tasks.get(lr["id"])
+            if t and t.robot == r.name and t.state in OPEN_STATES and t.state != "queued":
+                self.on_task_result(lr)    # filo kapaliyken biten gorevin sonucu
+        if "task_id" not in s:
+            return   # eski ajan: zaman asimi beklenir
+        for tid in [tid for tid in self._resume if self.tasks[tid].robot == r.name]:
+            t = self.tasks[tid]
+            if s.get("task_id") == tid:
+                del self._resume[tid]
+                self.log(f"{tid}: {r.name} gorevi surduruyor, devam", robot=r.name)
+            else:
+                self._fail_restored(t, r, "FLEET_RESTART")
+
+    def _expire_resume(self, now):
+        for tid, deadline in list(self._resume.items()):
+            if now < deadline:
+                continue
+            t = self.tasks[tid]
+            r = self.robots.get(t.robot)
+            seen = r is not None and r.last_seen >= self._restore_t
+            self._fail_restored(t, r, "FLEET_RESTART" if seen else "ROBOT_LOST")
+
+    def _fail_restored(self, t, r, code):
+        """Yeniden baslatmada dogrulanamayan gorevi kapat, paleti en guvenli yere koy."""
+        seen = r is not None and r.last_seen >= self._restore_t
+        alarm = None
+        if t.kind == "transport" and t.pallet_id:
+            on_robot = f"robot:{t.robot}"
+            if seen and r.loaded:
+                self._move_pallet(t.pallet_id, on_robot, reason="restore", t=t)
+                t.picked = True
+                alarm = "pallet_recovery"
+            elif t.picked and seen:
+                self._move_pallet(t.pallet_id, "unknown", reason="restore", t=t)
+                alarm = "pallet_unknown"
+            elif t.picked:
+                alarm = "pallet_recovery"     # robot kayip, palet robotta kabul edilir
+        t.failure_code = code
+        msg = ("filo yeniden baslatildi, gorev durumu dogrulanamadi" if code == "FLEET_RESTART"
+               else "robot yeniden baslatmadan sonra baglanmadi")
+        self._close(t, "failed", msg)
+        if t.kind == "transport":
+            self.stats["failed"] += 1
+        if r is not None:
+            self.agent_cmds.append((r.name, {"cmd": "cancel", "id": t.id}))   # hala calisiyorsa dursun
+        self.log(f"{t.id} BASARISIZ [{code}]: {msg}", "error", robot=t.robot)
+        self._order_event("order.failed", t)
+        if alarm:
+            self.raise_alarm(alarm, f"{t.pallet_id} paleti icin kurtarma gerekli ({t.id}, {code})",
+                             robot=t.robot, pallet_id=t.pallet_id, task_id=t.id)
 
     # ------------------------------------------------------------------ durum
     def snapshot(self):
