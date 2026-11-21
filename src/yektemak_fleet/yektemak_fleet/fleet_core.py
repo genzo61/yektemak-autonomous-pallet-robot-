@@ -15,6 +15,7 @@ Sorumluluklar
 * Batarya: dusuk bataryali robota gorev verilmez, sarja gonderilir.
 """
 
+import contextlib
 import dataclasses
 import functools
 import json
@@ -122,6 +123,10 @@ class Task:
     failure_code: Optional[str] = None
     metadata: dict = field(default_factory=dict)
     request_hash: Optional[str] = None     # ayni siparisin tekrarini tanimak icin
+    # Duvar saati damgalari (ERP/API icin; created/started/finished sim zamanidir)
+    created_at: Optional[float] = None
+    started_at: Optional[float] = None
+    finished_at: Optional[float] = None
 
 
 @dataclass
@@ -132,6 +137,7 @@ class Pallet:
     weight_kg: Optional[float] = None
     location: str = "unknown"   # "station:<ad>" | "robot:<ad>" | "unknown"
     since: float = 0.0
+    updated_at: Optional[float] = None   # duvar saati
 
 
 @dataclass
@@ -148,6 +154,8 @@ class Alarm:
     resolution: Optional[str] = None
     by: Optional[str] = None
     subject: Optional[str] = None   # genel konu anahtari (ornek: webhook abonesi adi)
+    created_at: Optional[float] = None    # duvar saati
+    resolved_at: Optional[float] = None
 
 
 @dataclass
@@ -197,6 +205,7 @@ class FleetCore:
         self._touched_tasks = set()
         self._saved = {}                # (tur, id) -> son yazilan JSON (degisiklik tespiti)
         self._new_logs: List[dict] = []
+        self._staged: Dict[str, list] = {}
         self.resume_timeout = resume_timeout
         self._resume: Dict[str, float] = {}   # geri yuklenen yarim gorev -> son bekleme zamani
         self._restore_t = math.inf            # geri yukleme ani (sim); oncesinde hic robot "gorulmedi"
@@ -279,7 +288,7 @@ class FleetCore:
     def raise_alarm(self, kind, message, level="error", robot=None, pallet_id=None, task_id=None,
                     subject=None):
         a = Alarm(self._next_alarm, kind, message, level, robot, pallet_id, task_id,
-                  created=self.clock(), subject=subject)
+                  created=self.clock(), subject=subject, created_at=self.wall_clock())
         self._next_alarm += 1
         self.alarms[a.id] = a
         self.log(f"ALARM: {message}", level, robot=robot)
@@ -294,6 +303,7 @@ class FleetCore:
         if a.resolved is not None:
             return a, Rejection("ALARM_RESOLVED", "alarm zaten cozulmus")
         a.resolved, a.resolution, a.by = self.clock(), resolution or "onaylandi", by
+        a.resolved_at = self.wall_clock()
         self.log(f"Alarm {a.id} cozuldu: {a.resolution}" + (f" ({by})" if by else ""), robot=a.robot)
         self._emit("alarm.resolved", alarm=asdict(a))
         return a, None
@@ -323,7 +333,7 @@ class FleetCore:
         if to.startswith("station:"):
             self._put_pallet(pallet_id, to.split(":", 1)[1])
         else:
-            p.location, p.since = to, self.clock()
+            p.location, p.since, p.updated_at = to, self.clock(), self.wall_clock()
         if frm != to:
             self._emit("pallet.moved", pallet=self.pallet_info(pallet_id), reason=reason,
                        order_id=t.id if t else None, external_ref=t.external_ref if t else None,
@@ -337,7 +347,7 @@ class FleetCore:
         p = self.pallets.setdefault(pallet_id, Pallet(pallet_id))
         s = self.stations[station]
         s.pallet, s.since = pallet_id, self.clock()
-        p.location, p.since = f"station:{station}", self.clock()
+        p.location, p.since, p.updated_at = f"station:{station}", self.clock(), self.wall_clock()
 
     def pallet_weight(self, pallet_id):
         p = self.pallets.get(pallet_id or "")
@@ -368,6 +378,7 @@ class FleetCore:
                 setattr(self.pallets[pallet_id], k, pallet[k])
         t = Task(self._new_task_id(), "transport", pick=pick, drop=drop,
                  requested_robot=robot or None, created=self.clock(), source=source,
+                 created_at=self.wall_clock(),
                  external_ref=external_ref, priority=int(priority), deadline=deadline,
                  pallet_id=pallet_id, metadata=dict(metadata or {}), request_hash=request_hash)
         self.stations[pick].reserved_by = t.id
@@ -386,7 +397,7 @@ class FleetCore:
         if robot not in self.robots or target not in self.stations:
             return None, "bilinmeyen robot/istasyon"
         t = Task(self._new_task_id(), "goto", target=target, requested_robot=robot,
-                 created=self.clock(), source=source)
+                 created=self.clock(), source=source, created_at=self.wall_clock())
         self.tasks[t.id] = t
         self.order.append(t.id)
         self.log(f"{t.id}: {robot} -> {target}")
@@ -453,6 +464,21 @@ class FleetCore:
             return Rejection("DUPLICATE_EXTERNAL_REF", f"{external_ref} zaten var", "external_ref",
                              {"existing_order_id": existing})
         return self.check_transport(pick, drop, robot, pallet)
+
+    @contextlib.contextmanager
+    def transaction(self):
+        """Birden fazla cagriyi tek yazima topla (ornek: siparis + idempotency kaydi)."""
+        self._depth += 1
+        try:
+            yield self
+        finally:
+            self._depth -= 1
+            if self._depth == 0:
+                self._flush()
+
+    def stage(self, table, row):
+        """Core'a ait olmayan bir satiri (idempotency) siradaki commit'e ekle."""
+        self._staged.setdefault(table, []).append(row)
 
     def find_ref(self, external_ref):
         """external_ref -> gorev id (bellekte yoksa kalici kayitta)."""
@@ -577,7 +603,7 @@ class FleetCore:
         return tid
 
     def _close(self, t, state, msg=""):
-        t.state, t.message, t.finished = state, msg, self.clock()
+        t.state, t.message, t.finished, t.finished_at = state, msg, self.clock(), self.wall_clock()
         self._touched_tasks.add(t.id)
         self._resume.pop(t.id, None)
         for name in (t.pick, t.drop):
@@ -637,7 +663,7 @@ class FleetCore:
         return out
 
     def _assign(self, t, r):
-        t.robot, t.state, t.started = r.name, "assigned", self.clock()
+        t.robot, t.state, t.started, t.started_at = r.name, "assigned", self.clock(), self.wall_clock()
         r.task_id = t.id
         msg = {"id": t.id, "kind": t.kind}
         if t.kind == "transport":
@@ -886,6 +912,7 @@ class FleetCore:
 
     def _flush(self, initial=False):
         events, self.domain_events = self.domain_events, []
+        staged, self._staged = self._staged, {}
         if self.store is None:
             self._touched_tasks.clear()
             self.domain_events = events[-200:]   # bellek modu: son olaylar teshis/test icin
@@ -924,14 +951,16 @@ class FleetCore:
         if initial:
             batch_meta["initialized"] = self.wall_clock()
         batch = {"now": self.wall_clock(), "tasks": tasks, "pallets": pallets, "alarms": alarms,
-                 "meta": batch_meta, "log": self._new_logs, "events": events}
-        if not (tasks or pallets or alarms or batch_meta or self._new_logs or events):
+                 "meta": batch_meta, "log": self._new_logs, "events": events, **staged}
+        if not (tasks or pallets or alarms or batch_meta or self._new_logs or events or staged):
             return
         try:
             self.store.commit(batch)
         except Exception:
             # Yazilamadi: olaylar kaybolmasin, bir sonraki flush'ta tekrar denenir
             self.domain_events = events + self.domain_events
+            for k, rows in staged.items():
+                self._staged.setdefault(k, [])[:0] = rows
             raise
         self._saved.update(saved)
         self._touched_tasks.clear()

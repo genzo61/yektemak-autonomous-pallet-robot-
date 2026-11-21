@@ -33,3 +33,10 @@ Makefile
 
 
 CLAUDE.md
+# Faz 6: gizli anahtarlar ve yerel veri asla repoya girmez
+api_keys*.yaml
+webhooks*.yaml
+*.local.yaml
+*.db
+*.db-wal
+*.db-shm
