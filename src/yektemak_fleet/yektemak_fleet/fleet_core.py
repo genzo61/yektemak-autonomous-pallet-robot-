@@ -41,7 +41,12 @@ REJECT_STATUS = {
     "NOT_PALLET_STATION": 422, "UNKNOWN_ROBOT": 422, "INVALID_FIELD": 422,
     "PICK_EMPTY": 409, "DROP_OCCUPIED": 409, "STATION_RESERVED": 409, "PALLET_MISMATCH": 409,
     "OVERWEIGHT": 409, "DUPLICATE_EXTERNAL_REF": 409, "MODE_CONFLICT": 409,
+    "ORDER_FINISHED": 409, "ROBOT_STILL_LOADED": 409, "ALARM_RESOLVED": 409, "NOT_FOUND": 404,
 }
+
+# Gorev hata kodlari (serbest metin yerine)
+FAILURE_CODES = ("PICK_FAILED", "DROP_FAILED", "NAV_FAILED", "CANCELLED_BY_OPERATOR",
+                 "CANCELLED_BY_ERP", "ROBOT_LOST", "FLEET_RESTART", "UNKNOWN")
 
 
 @dataclass
@@ -114,6 +119,21 @@ class Pallet:
 
 
 @dataclass
+class Alarm:
+    id: int
+    kind: str                  # pallet_recovery | pallet_unknown | webhook_dead
+    message: str
+    level: str = "error"
+    robot: Optional[str] = None
+    pallet_id: Optional[str] = None
+    task_id: Optional[str] = None
+    created: float = 0.0
+    resolved: Optional[float] = None
+    resolution: Optional[str] = None
+    by: Optional[str] = None
+
+
+@dataclass
 class Robot:
     name: str
     home: str
@@ -175,9 +195,13 @@ class FleetCore:
         self.mode = mode
         self.auto = mode == "auto"
         self._overdue_warned = set()
-        self.stats = {"done": 0, "failed": 0, "shipped": 0, "delivered": 0}
+        self.stats = {"done": 0, "failed": 0, "shipped": 0, "delivered": 0, "cancelled": 0}
         self.events: List[dict] = []
+        self.domain_events: List[dict] = []   # ERP olaylari (order.*, pallet.moved, alarm.*)
+        self.alarms: Dict[int, Alarm] = {}
+        self._alarm_ids = itertools.count(1)
         self.outbox: List[tuple] = []   # (robot, message dict) agent'a gidecekler
+        self.agent_cmds: List[tuple] = []  # (robot, {"cmd": "cancel", "id": ...}) agent/cancel
         self.sim_actions: List[dict] = []  # Gazebo'ya yapilacaklar (palet tasima vb.)
         self.holds: Dict[str, dict] = {}   # bekletilen robot -> {"by": robot, "since": t}
         self.hold_changes: List[tuple] = []  # (robot, True/False) ajanlara gidecek
@@ -188,7 +212,70 @@ class FleetCore:
         self.events.append({"t": round(self.clock(), 1), "text": text, "level": level, "robot": robot})
         self.events = self.events[-80:]
 
+    def _emit(self, type_, **data):
+        """ERP'ye gidecek alan olayi. Zarf/teslim katmani (events.py) disarida."""
+        self.domain_events.append({"type": type_, "sim_t": round(self.clock(), 3),
+                                   "occurred_at": self.wall_clock(), "data": data})
+
+    def pallet_info(self, pallet_id):
+        p = self.pallets.get(pallet_id or "")
+        if not p:
+            return {"id": pallet_id}
+        return {"id": p.id, "sku": p.sku, "lot": p.lot, "weight_kg": p.weight_kg}
+
+    def _order_event(self, type_, t):
+        if t.kind != "transport":
+            return
+        self._emit(type_, order_id=t.id, external_ref=t.external_ref, source=t.source,
+                   state=t.state, robot=t.robot, pallet=self.pallet_info(t.pallet_id),
+                   **{"from": f"station:{t.pick}", "to": f"station:{t.drop}"},
+                   failure_code=t.failure_code, message=t.message)
+
+    # ------------------------------------------------------------------ alarmlar
+    def raise_alarm(self, kind, message, level="error", robot=None, pallet_id=None, task_id=None):
+        a = Alarm(next(self._alarm_ids), kind, message, level, robot, pallet_id, task_id,
+                  created=self.clock())
+        self.alarms[a.id] = a
+        self.log(f"ALARM: {message}", level, robot=robot)
+        self._emit("alarm.raised", alarm=asdict(a))
+        return a
+
+    def resolve_alarm(self, alarm_id, resolution="", by=None):
+        a = self.alarms.get(alarm_id)
+        if not a:
+            return None, Rejection("NOT_FOUND", f"alarm yok: {alarm_id}")
+        if a.resolved is not None:
+            return a, Rejection("ALARM_RESOLVED", "alarm zaten cozulmus")
+        a.resolved, a.resolution, a.by = self.clock(), resolution or "onaylandi", by
+        self.log(f"Alarm {a.id} cozuldu: {a.resolution}" + (f" ({by})" if by else ""), robot=a.robot)
+        self._emit("alarm.resolved", alarm=asdict(a))
+        return a, None
+
+    def open_alarms(self):
+        return [a for a in self.alarms.values() if a.resolved is None]
+
     # ------------------------------------------------------------------ paletler
+    def _move_pallet(self, pallet_id, to, reason="order", t=None):
+        """Palet defterinde konum degisikligi + pallet.moved olayi.
+        to: "station:<ad>" | "robot:<ad>" | "unknown"."""
+        p = self.pallets.setdefault(pallet_id, Pallet(pallet_id))
+        frm = p.location
+        if frm.startswith("station:"):
+            st = self.stations.get(frm.split(":", 1)[1])
+            if st and st.pallet == pallet_id:
+                st.pallet = None
+        if to.startswith("station:"):
+            self._put_pallet(pallet_id, to.split(":", 1)[1])
+        else:
+            p.location, p.since = to, self.clock()
+        if frm != to:
+            self._emit("pallet.moved", pallet=self.pallet_info(pallet_id), reason=reason,
+                       order_id=t.id if t else None, external_ref=t.external_ref if t else None,
+                       **{"from": frm, "to": to})
+
+    def robot_pallets(self, robot):
+        return [p for p in self.pallets.values() if p.location == f"robot:{robot}"]
+
     def _put_pallet(self, pallet_id, station):
         """Paleti istasyona koy (istasyon ve palet defteri birlikte guncellenir)."""
         p = self.pallets.setdefault(pallet_id, Pallet(pallet_id))
@@ -234,6 +321,7 @@ class FleetCore:
             self.by_ref[external_ref] = t.id
         self.log(f"{t.id} olusturuldu: {pick} -> {drop}" + (f" ({robot})" if robot else "")
                  + (f" [{external_ref}]" if external_ref else ""))
+        self._order_event("order.accepted", t)
         return t, None
 
     def create_goto(self, robot, target, source="operator"):
@@ -329,12 +417,65 @@ class FleetCore:
         self.log(f"Otomatik uretim modu {'ACIK' if on else 'KAPALI'}")
         return None
 
-    def cancel(self, task_id):
+    def cancel(self, task_id, by="operator"):
+        """Eski arayuz: hata metni ya da None."""
+        _, rej = self.cancel_order(task_id, by)
+        return rej.message if rej else None
+
+    def cancel_order(self, task_id, by="operator"):
+        """Siradaki gorev hemen iptal; calisan goreve ajana guvenli iptal mesaji gider
+        (durum 'cancelling', sonuc ajandan gelince kapanir). by: operator | erp."""
         t = self.tasks.get(task_id)
-        if not t or t.state not in ("queued",):
-            return "sadece siradaki (baslamamis) gorevler iptal edilebilir"
-        self._close(t, "cancelled", "Operator iptal etti")
-        return None
+        if not t:
+            return None, Rejection("NOT_FOUND", f"gorev yok: {task_id}")
+        if t.state in FINAL_STATES:
+            return t, Rejection("ORDER_FINISHED", f"{t.id} zaten bitti ({t.state})")
+        code = "CANCELLED_BY_ERP" if by == "erp" else "CANCELLED_BY_OPERATOR"
+        who = "ERP" if by == "erp" else "Operator"
+        if t.state == "queued":
+            t.failure_code = code
+            self._close(t, "cancelled", f"{who} iptal etti")
+            self.stats["cancelled"] += 1
+            self.log(f"{t.id} iptal edildi ({who})")
+            self._order_event("order.cancelled", t)
+        elif t.state in ("assigned", "running"):
+            t.state, t.failure_code = "cancelling", code
+            self.agent_cmds.append((t.robot, {"cmd": "cancel", "id": t.id}))
+            self.log(f"{t.id} iptal isteniyor ({who}), {t.robot} guvenli noktada duracak", "warn",
+                     robot=t.robot)
+        return t, None
+
+    def relocate_pallet(self, pallet_id, station, by=None, note=""):
+        """Operator paleti elle istasyona koydugunu bildirir (kurtarma)."""
+        p = self.pallets.get(pallet_id)
+        if not p:
+            return None, Rejection("NOT_FOUND", f"palet yok: {pallet_id}")
+        if station not in self.stations:
+            return None, Rejection("UNKNOWN_STATION", f"bilinmeyen istasyon: {station}", "station")
+        st = self.stations[station]
+        if st.type == "charge":
+            return None, Rejection("NOT_PALLET_STATION", "sarj istasyonu palet istasyonu degil", "station")
+        if st.pallet and st.pallet != pallet_id:
+            return None, Rejection("DROP_OCCUPIED", f"{station} istasyonu dolu ({st.pallet})", "station")
+        if st.reserved_by:
+            return None, Rejection("STATION_RESERVED", "istasyon bir goreve ayrilmis", "station",
+                                   {"task_id": st.reserved_by})
+        busy = [t for t in self._open_tasks() if t.pallet_id == pallet_id]
+        if busy:
+            return None, Rejection("STATION_RESERVED", "palet acik bir goreve bagli", None,
+                                   {"task_id": busy[0].id})
+        if p.location.startswith("robot:"):
+            r = self.robots.get(p.location.split(":", 1)[1])
+            if r and r.loaded:
+                return None, Rejection("ROBOT_STILL_LOADED",
+                                       f"{r.name} hala yuklu bildiriyor; once paleti indirin")
+        self._move_pallet(pallet_id, f"station:{station}", reason="manual")
+        self.log(f"{pallet_id} elle {station} istasyonuna kaydedildi" + (f" ({by})" if by else "")
+                 + (f": {note}" if note else ""))
+        for a in self.open_alarms():
+            if a.pallet_id == pallet_id and a.kind in ("pallet_recovery", "pallet_unknown"):
+                self.resolve_alarm(a.id, f"palet {station} istasyonuna kaydedildi", by)
+        return p, None
 
     def _close(self, t, state, msg=""):
         t.state, t.message, t.finished = state, msg, self.clock()
@@ -346,7 +487,9 @@ class FleetCore:
 
     # ------------------------------------------------------------------ atama
     def robot_available(self, r: Robot):
+        """Tasima gorevi alabilir mi? Palet tutan (kurtarma bekleyen) robot alamaz."""
         return (r.state in ("idle", "charging") and not r.task_id and not r.estop
+                and not r.loaded and not self.robot_pallets(r.name)
                 and (r.battery >= self.cfg.battery_ok if r.state == "charging"
                      else r.battery >= self.cfg.battery_low))
 
@@ -405,6 +548,7 @@ class FleetCore:
             msg.update(target=s.name, pose=[s.x, s.y, s.yaw])
         self.outbox.append((r.name, msg))
         self.log(f"{t.id} -> {r.name} atandi", robot=r.name)
+        self._order_event("order.assigned", t)
         return r.name, t.id
 
     # ------------------------------------------------------------------ ajan mesajlari
@@ -423,30 +567,71 @@ class FleetCore:
         t = self.tasks.get(r.task_id or "")
         if t and t.state in ("assigned", "running"):
             t.state, t.step = "running", s.get("step", t.step)
+        # Palet alindi ani: gorevdeki robot yuklu bildirdi
+        if (t and t.kind == "transport" and t.state in ("running", "cancelling")
+                and not t.picked and s.get("loaded") is True):
+            self._mark_picked(t, s.get("pallet"))
+
+    def _mark_picked(self, t, pallet=None):
+        t.picked = True
+        pid = t.pallet_id or pallet or self.stations[t.pick].pallet
+        t.pallet_id = pid
+        sp = self.stations[t.pick]
+        if sp.pallet == pid:
+            sp.pallet = None
+        if pid:
+            self._move_pallet(pid, f"robot:{t.robot}", reason="order", t=t)
+        self._order_event("order.picked", t)
+
+    @staticmethod
+    def _failure_code(t, res, picked):
+        code = res.get("code")
+        if code in FAILURE_CODES:
+            return code
+        if t.kind == "goto":
+            return "NAV_FAILED"
+        return "DROP_FAILED" if picked else "PICK_FAILED"
 
     def on_task_result(self, res: dict):
         t = self.tasks.get(res.get("id"))
-        if not t or t.state in ("done", "failed", "cancelled"):
-            return
+        if not t or t.state in FINAL_STATES:
+            return   # bilinmeyen ya da zaten kapanmis: tekrar gelen sonuc yok sayilir
         r = self.robots.get(t.robot)
         ok = bool(res.get("ok"))
-        if t.kind == "transport":
-            sp, sd = self.stations[t.pick], self.stations[t.drop]
-            if ok:
-                pid = res.get("pallet") or sp.pallet or t.pallet_id
-                sp.pallet = None
-                self._put_pallet(pid, sd.name)
+        msg = res.get("message", "")
+        if t.kind == "transport" and (res.get("picked") or ok) and not t.picked:
+            self._mark_picked(t, res.get("pallet"))   # alindi durumu kacirildiysa
+        if ok:
+            if t.state == "cancelling":
+                self.log(f"{t.id} iptal gec kaldi, gorev zaten tamamlanmisti", "warn", robot=t.robot)
+            t.failure_code = None
+            if t.kind == "transport":
+                pid = t.pallet_id or res.get("pallet")
+                if pid:
+                    self._move_pallet(pid, f"station:{t.drop}", reason="order", t=t)
                 self.stats["done"] += 1
                 if r:
                     r.tasks_done += 1
-            elif res.get("picked"):
-                # Palet alindi ama birakilamadi: palet robotta, istasyon bilgisini temizle
-                sp.pallet = None
-        if not ok and t.kind == "transport":
-            self.stats["failed"] += 1
-        self._close(t, "done" if ok else "failed", res.get("message", ""))
-        self.log(f"{t.id} {'tamamlandi' if ok else 'BASARISIZ: ' + res.get('message', '')}",
-                 "info" if ok else "error", robot=t.robot)
+            self._close(t, "done", msg)
+            self.log(f"{t.id} tamamlandi", robot=t.robot)
+            self._order_event("order.delivered", t)
+            return
+        cancelled = bool(res.get("cancelled")) or t.state == "cancelling"
+        if cancelled:
+            t.failure_code = t.failure_code or "CANCELLED_BY_OPERATOR"
+        else:
+            t.failure_code = self._failure_code(t, res, t.picked)
+        if t.kind == "transport":
+            self.stats["cancelled" if cancelled else "failed"] += 1
+        self._close(t, "cancelled" if cancelled else "failed", msg)
+        self.log(f"{t.id} {'iptal edildi' if cancelled else 'BASARISIZ'} [{t.failure_code}]"
+                 + (f": {msg}" if msg else ""), "warn" if cancelled else "error", robot=t.robot)
+        self._order_event("order.cancelled" if cancelled else "order.failed", t)
+        if t.kind == "transport" and t.picked and t.pallet_id:
+            # Palet robotta kaldi: operator kurtarmali (relocate) ya da robot bosaltilmali
+            self.raise_alarm("pallet_recovery",
+                             f"{t.pallet_id} paleti {t.robot} uzerinde kaldi ({t.id}), kurtarma gerekli",
+                             robot=t.robot, pallet_id=t.pallet_id, task_id=t.id)
 
     # ------------------------------------------------------------------ bolge kilitleri
     def zone_request(self, robot, zone, op):
@@ -534,7 +719,7 @@ class FleetCore:
                 self.create_goto(r.name, r.home, source="system")
 
     def _open_tasks(self):
-        return [t for t in self.tasks.values() if t.state in ("queued", "assigned", "running")]
+        return [t for t in self.tasks.values() if t.state in OPEN_STATES]
 
     def _free(self, kind):
         return [s for s in self.stations.values()
@@ -558,7 +743,7 @@ class FleetCore:
                 self.log(f"Tir {s.name} istasyonundan {pid} paletini sevk etti, "
                          f"{dst.name} istasyonuna yeni mal geldi")
                 s.pallet = None
-                self._put_pallet(pid, dst.name)
+                self._move_pallet(pid, f"station:{dst.name}", reason="auto_ship")
                 self.stats["shipped"] += 1
         busy_robots = len(self._open_tasks())
         usable = sum(1 for r in self.robots.values() if r.state != "offline" and not r.estop)
