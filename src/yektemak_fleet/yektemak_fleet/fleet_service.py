@@ -50,6 +50,7 @@ class FleetService:
         self.idempotency_ttl = idempotency_ttl
         self._idem_mem = {}          # store yoksa (bellek modu)
         self.after_estop = None      # ROS kabugu: e-stop'u zamanlayiciyi beklemeden yayinla
+        self.sim_hook = None         # ROS kabugu: simulasyon komutlari (baz istasyonu, hava, engel)
 
     @property
     def site(self):
@@ -120,11 +121,13 @@ class FleetService:
             return st, None
         return name, None
 
-    def _parse_order(self, body):
+    def _parse_order(self, body, require_ref=True):
         if not isinstance(body, dict):
             return None, error(422, "INVALID_FIELD", "govde JSON nesnesi olmali")
         ref = body.get("external_ref")
-        if not isinstance(ref, str) or not ref.strip() or len(ref) > MAX_REF:
+        if not require_ref and ref is None:
+            pass
+        elif not isinstance(ref, str) or not ref.strip() or len(ref) > MAX_REF:
             return None, error(422, "INVALID_FIELD", f"external_ref zorunlu (1-{MAX_REF} karakter)",
                                "external_ref")
         pick, err = self._station_arg(body, "pick")
@@ -267,7 +270,134 @@ class FleetService:
             self.sender.wake()
         return (202 if t.state == "cancelling" else 200), view, {}
 
+    def create_operator_order(self, principal, body):
+        """Panelden elle siparis: external_ref istege bagli, kaynak 'operator' (auto modunda da acik)."""
+        parsed, err = self._parse_order(body, require_ref=False)
+        if err:
+            return err
+        with self.lock:
+            t, rej = self.core.create_order(
+                parsed["pick"], parsed["drop"], robot=parsed["robot"], source="operator",
+                external_ref=parsed["external_ref"], priority=parsed["priority"],
+                deadline=parsed["deadline"], pallet=parsed["pallet"],
+                metadata=dict(parsed["metadata"], created_by=principal.name),
+                request_hash=request_hash(body))
+            if rej:
+                return rejection(rej)
+            payload = self.order_view(t)
+        if self.sender:
+            self.sender.wake()
+        return 201, payload, {"Location": f"/api/v2/orders/{t.id}"}
+
+    def order_timeline(self, order_id):
+        """Siparisin olaylari (kabul -> atandi -> alindi -> teslim / hata / iptal) zaman sirasiyla."""
+        with self.lock:
+            if self._task(order_id) is None:
+                return error(404, "NOT_FOUND", f"siparis yok: {order_id}")
+            if self.store is None:
+                return 200, {"items": []}, {}
+            rows = self.store.events_for_order(order_id)
+        items = [build_envelope(r, self.site, self.locations.erp_of) for r in rows]
+        return 200, {"items": items}, {}
+
+    def analytics(self, hours=24):
+        """Son N saat: saatlik verim, robot kullanimi, ortalama sure, hata kodu dagilimi."""
+        hours = max(1, min(int(hours), 24 * 14))
+        now = self.core.wall_clock()
+        since = now - hours * 3600
+        with self.lock:
+            if self.store is not None:
+                tasks = self.store.tasks_updated_since(since)
+            else:
+                tasks = [asdict(t) for t in self.core.tasks.values()]
+            robots = list(self.core.robots)
+        tasks = [t for t in tasks if t.get("kind") == "transport" and (t.get("finished_at") or 0) >= since]
+        start_hour = int(since // 3600) * 3600
+        buckets = {start_hour + i * 3600: 0 for i in range(hours + 1)}
+        durations, failures, per_robot = [], {}, {r: {"done": 0, "busy_s": 0.0} for r in robots}
+        for t in tasks:
+            fin = t["finished_at"]
+            if t["state"] == "done":
+                h = int(fin // 3600) * 3600
+                if h in buckets:
+                    buckets[h] += 1
+                if t.get("created_at"):
+                    durations.append(fin - t["created_at"])
+            elif t.get("failure_code"):
+                failures[t["failure_code"]] = failures.get(t["failure_code"], 0) + 1
+            r = per_robot.get(t.get("robot"))
+            if r is not None:
+                if t["state"] == "done":
+                    r["done"] += 1
+                if t.get("started_at"):
+                    r["busy_s"] += max(0.0, fin - max(t["started_at"], since))
+        window = now - since
+        durations.sort()
+        pct = lambda p: durations[min(len(durations) - 1, int(p * len(durations)))] if durations else None  # noqa: E731
+        return 200, {
+            "hours": hours, "since": iso(since), "until": iso(now),
+            "throughput": [{"hour": iso(h), "done": n} for h, n in sorted(buckets.items())],
+            "done": sum(buckets.values()),
+            "failed": sum(1 for t in tasks if t["state"] == "failed"),
+            "cancelled": sum(1 for t in tasks if t["state"] == "cancelled"),
+            "duration_s": {"mean": round(sum(durations) / len(durations), 1) if durations else None,
+                           "p50": round(pct(0.5), 1) if durations else None,
+                           "p90": round(pct(0.9), 1) if durations else None},
+            "failure_codes": dict(sorted(failures.items(), key=lambda kv: -kv[1])),
+            "robots": [{"name": n, "done": v["done"],
+                        "utilization": round(min(1.0, v["busy_s"] / window), 3) if window else 0.0}
+                       for n, v in per_robot.items()],
+        }, {}
+
     # ------------------------------------------------------------------ envanter / filo
+    def goto(self, principal, robot, body):
+        """Robotu istasyona (bos: kendi sarj istasyonuna) gonder."""
+        target = (body or {}).get("target")
+        with self.lock:
+            r = self.core.robots.get(robot)
+            if r is None:
+                return error(404, "NOT_FOUND", f"robot yok: {robot}")
+            target = target or r.home
+            if target not in self.core.stations:
+                return error(422, "UNKNOWN_STATION", f"bilinmeyen istasyon: {target}", "target")
+            t, err = self.core.create_goto(robot, target)
+            if err:
+                return error(422, "INVALID_FIELD", err)
+            self.core.log(f"{robot} -> {target} gonderildi ({principal.name})", robot=robot)
+            return 201, {"id": t.id, "robot": robot, "target": target, "state": t.state}, {}
+
+    def sim(self, principal, kind, body):
+        """Simulasyon kontrolleri: baz istasyonu (RTK) ve ortam (hava, test engeli, aktorler)."""
+        if self.sim_hook is None:
+            return error(409, "SIM_UNAVAILABLE", "simulasyon kontrolleri bu kurulumda yok")
+        body = body or {}
+        if kind == "base_station":
+            if not isinstance(body.get("down"), bool):
+                return error(422, "INVALID_FIELD", "down (true/false) zorunlu", "down")
+            cmd = {"cmd": "base_station", "down": body["down"]}
+        else:
+            cmd = {"cmd": "environment"}
+            if "weather" in body:
+                if body["weather"] not in ("clear", "rain", "fog"):
+                    return error(422, "INVALID_FIELD", "weather: clear | rain | fog", "weather")
+                cmd["weather"] = body["weather"]
+            if "obstacle" in body:
+                if body["obstacle"] not in ("spawn", "remove"):
+                    return error(422, "INVALID_FIELD", "obstacle: spawn | remove", "obstacle")
+                cmd["obstacle"] = body["obstacle"]
+                for k in ("x", "y"):
+                    if isinstance(body.get(k), (int, float)) and not isinstance(body.get(k), bool):
+                        cmd[k] = float(body[k])
+            if "actors" in body:
+                if not isinstance(body["actors"], bool):
+                    return error(422, "INVALID_FIELD", "actors (true/false)", "actors")
+                cmd["actors"] = body["actors"]
+            if len(cmd) == 1:
+                return error(422, "INVALID_FIELD", "weather, obstacle ya da actors gerekli")
+        with self.lock:
+            self.sim_hook(cmd)
+        return 200, {"ok": True, "command": cmd}, {}
+
     def robots(self):
         with self.lock:
             items = [{k: v for k, v in asdict(r).items()} for r in self.core.robots.values()]

@@ -16,7 +16,7 @@ Başsız (headless) Gazebo testinde iki palet görevinin ölçülen sonuçları 
 
 ## Filo yönetimi (2 robot + operatör paneli)
 
-![Operatör paneli](docs/images/panel_otomatik.jpg)
+![Operatör paneli](docs/images/panel_v2_genel_bakis.png)
 
 36 × 24 m'lik bir fabrikada iki robot, merkezi bir filo yöneticisi ve tarayıcıda çalışan bir React operatör paneli var. Malzeme akışı şöyle: **mal kabul** (IN, tırdan gelen paletler) → **depo** (ST) → **üretim hattı** (PL) → **sevkiyat** (OUT). Ayrıca her robotun bir şarj istasyonu (CH) var.
 
@@ -41,10 +41,21 @@ ros2 launch yektemak_bringup fleet_demo.launch.py
 
 Robotlar ve Nav2 yaklaşık bir dakikada ayağa kalkar. Panelde iki robot kartı "Hazır" olunca görev verebilirsin.
 
+**Panel girişi.** Panel kullanıcı adı ve parolayla açılır. Parola sadece PBKDF2 özeti olarak git dışında saklanır; oturum HttpOnly çerezde tutulur. İlk kullanıcıyı oluştur:
+
+```bash
+python3 tools/add_user.py ali admin        # roller: erp | operator | admin
+```
+
 **Panelden neler yapılır?**
-- Haritada önce paletli bir istasyona, sonra boş bir istasyona tıkla ve **Görevi oluştur** de. Robot seçmezsen filo, palete en yakın boştaki robotu seçer.
+- **Genel bakış:** KPI şeridi (aktif sipariş, saatlik palet, filo kullanımı, açık alarm) ve yakınlaştırılabilir canlı harita var. Robotlar yön oku ve durum gifiyle çizilir; bölge kilitleri ve trafik beklemeleri de haritada görünür. Bir robota dokununca ayrıntısı açılır.
+- **Siparişler:** Siparişler filtrelenebilir. Her siparişin zaman çizelgesi vardır (kabul → atandı → alındı → teslim). Siparişler onaylı olarak iptal edilebilir, elle de sipariş verilebilir.
+- **Alarm merkezi:** Palet robotta kalırsa kurtarma sihirbazı çalışır: robot boşaltılır, paletin konduğu istasyon seçilir, kayıt onaylanır.
+- **Diğer ekranlar:** robotlar (RTK, Pixhawk, kapasite), envanter (ERP kodları, CSV), entegrasyon sağlığı (yalnız admin: webhook, dead olaylar) ve analitik.
+- **Her ekranda:** onaylı **ACİL DURDUR**, e-stop / "atama duraklatıldı" / "veri bayat" bantları, TR/EN dil seçimi, koyu/açık tema, tablet düzeni.
+- Haritada önce paletli bir istasyona, sonra boş bir istasyona dokunursan sipariş formu açılır. Robot seçmezsen filo, palete en yakın boştaki robotu seçer.
 - **Otomatik üretim** açıkken filo akışı kendisi yürütür: mal kabulden depoya, depodan üretime, üretimden sevkiyata. Üretim hattındaki palet 45 sn "işlenir". Sevkiyattaki palet 30 sn sonra tırla gider, mal kabule yeni palet olarak geri gelir. Böylece demo sonsuz döngüde çalışır.
-- Robot kartındaki **Durdur** o robotu, üst şeritteki **ACİL DURDUR** bütün filoyu durdurur. Kaldırınca robotlar kaldıkları yerden devam eder.
+- Robot kartındaki **Durdur** o robotu, üst çubuktaki **ACİL DURDUR** bütün filoyu durdurur (ikisi de onay ister). Kaldırınca robotlar kaldıkları yerden devam eder. Acil durdurma kalıcıdır: filo yeniden başlasa bile sürer.
 - Bataryası %30'un altına düşen robota görev verilmez, şarja gider. %80'e gelince tekrar görev alır. Batarya simüle ediliyor: yol aldıkça, yüklüyken daha hızlı düşer.
 
 **Nasıl çalışıyor?**
@@ -54,7 +65,7 @@ Robotlar ve Nav2 yaklaşık bir dakikada ayağa kalkar. Panelde iki robot kartı
 | `yektemak_fleet/fleet_core.py` | Görev kuyruğu, robot seçimi, bölge kilitleri, palet takibi, batarya politikası, otomatik üretim (ROS'tan bağımsız, birim testli) |
 | `yektemak_fleet/fleet_manager.py` | Çekirdeği ROS'a bağlar, `/fleet/state` ile durumu saniyede 2 kez yayınlar |
 | `yektemak_tasks/robot_agent.py` | Her robotta bir tane: filodan görev alır, Nav2 + LiDAR docking ile yapar, durumunu ve bataryasını bildirir |
-| `dashboard/` | React + roslib operatör paneli, rosbridge (port 9090) ile konuşur |
+| `dashboard/` | React operatör paneli (v2): canlı durumu rosbridge'den okur, bütün komutları oturumlu REST API v2 ile gönderir (`dashboard_server` aynı kökenden aktarır) |
 
 **Bölge kilitleri (trafik yönetimi).** Mal kabul, depo, üretim ve sevkiyat sıraları birer bölgedir. Bir robot bir bölgede palet alırken ya da bırakırken diğer robot o bölgeye girmez: ana koridordaki bekleme noktasında sırasını bekler (panelde bölge kesikli çizgiyle "Robot X çalışıyor" diye görünür). Robot bölgeden 4 m uzaklaşınca kilit sıradaki robota geçer. Bu, dar istasyon sıralarında iki robotun karşı karşıya gelip kilitlenmesini önler. Ana koridorda ise robotlar birbirini LiDAR ile görüp Nav2 ile kaçar.
 
@@ -71,8 +82,10 @@ ros2 topic echo /fleet/state
 cd dashboard
 npm install
 npm run dev          # geliştirme: http://localhost:5173 (simülasyon açıkken)
+npm test             # Vitest bileşen testleri
 npm run build        # derleme src/yektemak_fleet/web klasörüne yazılır
 cd .. && colcon build --packages-select yektemak_fleet   # derledikten sonra MUTLAKA
+# "can't copy .../web/assets/...js" hatası alırsan: rm -rf build/yektemak_fleet install/yektemak_fleet
 ```
 
 Derlenmiş panel repoda hazır geliyor, yani sadece kullanmak için Node.js gerekmez.

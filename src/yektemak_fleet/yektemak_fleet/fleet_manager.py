@@ -43,7 +43,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
 
 from yektemak_fleet.api_v2 import make_server
-from yektemak_fleet.auth import load_api_keys
+from yektemak_fleet.auth import Sessions, load_api_keys, load_users
 from yektemak_fleet.events import WebhookSender, load_events_config, make_mqtt_transport
 from yektemak_fleet.fleet_core import FleetConfig, FleetCore
 from yektemak_fleet.fleet_service import FleetService
@@ -84,6 +84,8 @@ class FleetManager(Node):
         self.declare_parameter("cors_origins", "")             # virgulle ayrilmis izinli origin'ler
         self.declare_parameter("api_keys_file", "")            # bos: YEKTEMAK_API_KEYS_FILE / varsayilan
         self.declare_parameter("events_file", "")              # bos: ~/.config/yektemak/webhooks.yaml
+        self.declare_parameter("users_file", "")               # panel kullanicilari (bos: varsayilan)
+        self.declare_parameter("cookie_secure", False)         # HTTPS arkasinda true
 
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         data = yaml.safe_load(open(g("stations_file")))
@@ -110,6 +112,7 @@ class FleetManager(Node):
         self.svc = FleetService(self.core, self.locations)
         self.lock = self.svc.lock
         self.svc.after_estop = self.flush_estop
+        self.svc.sim_hook = self._command     # panel: baz istasyonu / hava / engel / aktorler
         # Panel icin senaryo bilgisi: hangi harita, bolge adlari/cerceveleri
         self.meta = {"scenario": data.get("scenario", "factory"), "map": data.get("map", "map"),
                      "zones": data.get("zones"), "base_down": False,
@@ -200,14 +203,18 @@ class FleetManager(Node):
             return None
         try:
             keys = load_api_keys(g("api_keys_file") or None)
+            users = load_users(g("users_file") or None)
+            sessions = Sessions(self.core.store)
             origins = [o.strip() for o in g("cors_origins").split(",") if o.strip()]
-            api = make_server(self.svc, keys, g("api_host"), g("api_port"), origins, log=self._thread_log)
+            api = make_server(self.svc, keys, g("api_host"), g("api_port"), origins, log=self._thread_log,
+                              users=users, sessions=sessions, cookie_secure=bool(g("cookie_secure")))
         except Exception as e:   # noqa: BLE001 (API acilamasa da filo calismaya devam eder)
             self.get_logger().error(f"API v2 KAPALI: {e}")
             return None
         api.start()
         host, port = api.server_address[:2]
-        self.get_logger().info(f"Filo REST API v2: http://{host}:{port}/api/v2 ({len(keys)} anahtar)")
+        self.get_logger().info(f"Filo REST API v2: http://{host}:{port}/api/v2 ({len(keys)} anahtar, "
+                               f"{len(users)} panel kullanicisi)")
         return api
 
     def _thread_log(self, text, level="info"):

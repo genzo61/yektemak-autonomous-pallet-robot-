@@ -46,6 +46,12 @@ MIGRATIONS = [
                          last_error TEXT, sent_at REAL);
     CREATE INDEX outbox_sub ON outbox(subscriber, status, event_seq);
     """,
+    # v2: operator paneli oturumlari (token'in SHA-256 ozeti)
+    """
+    CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user TEXT NOT NULL, role TEXT NOT NULL,
+                           created REAL NOT NULL, last_seen REAL NOT NULL, expires REAL NOT NULL);
+    CREATE INDEX sessions_expires ON sessions(expires);
+    """,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -171,6 +177,17 @@ class FleetStore:
         args.append(limit)
         return [dict(r) for r in self.conn.execute(q, args)]
 
+    def events_for_order(self, order_id):
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(
+                "SELECT * FROM events WHERE json_extract(payload, '$.data.order_id') = ? ORDER BY seq",
+                (order_id,))]
+
+    def tasks_updated_since(self, since):
+        with self.lock:
+            return [json.loads(r[0]) for r in self.conn.execute(
+                "SELECT data FROM tasks WHERE updated >= ?", (since,))]
+
     def last_event_seq(self):
         return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
 
@@ -232,6 +249,26 @@ class FleetStore:
             self.conn.execute("DELETE FROM log WHERE seq <= (SELECT MAX(seq) FROM log) - ?", (LOG_KEEP,))
             if now is not None:
                 self.conn.execute("DELETE FROM idempotency WHERE created < ?", (now - idempotency_ttl,))
+
+    # ------------------------------------------------------------------ oturumlar
+    def session_put(self, rec):
+        with self.lock:
+            self.conn.execute("DELETE FROM sessions WHERE expires < ?", (rec["created"],))
+            self.conn.execute("INSERT OR REPLACE INTO sessions(token_hash,user,role,created,last_seen,expires) "
+                              "VALUES(:token_hash,:user,:role,:created,:last_seen,:expires)", rec)
+
+    def session_get(self, token_hash):
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM sessions WHERE token_hash=?", (token_hash,)).fetchone()
+        return dict(row) if row else None
+
+    def session_touch(self, token_hash, now):
+        with self.lock:
+            self.conn.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, token_hash))
+
+    def session_delete(self, token_hash):
+        with self.lock:
+            self.conn.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
 
     # ------------------------------------------------------------------ idempotency
     def get_idempotency(self, principal, key):

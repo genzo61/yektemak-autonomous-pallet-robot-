@@ -1,0 +1,78 @@
+/* Tasarim degiskenleri. Koyu tema (kontrol odasi) varsayilan, acik tema [data-theme="light"]. */
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Liberation Sans", Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+
+  --bg: #0b0f14;
+  --surface: #121821;
+  --surface-2: #19212c;
+  --surface-3: #222c39;
+  --border: #2a3542;
+  --border-strong: #3a4757;
+  --text: #e7edf3;
+  --text-dim: #9fb0c0;
+  --text-faint: #6f8193;
+  --focus: #7cc4ff;
+
+  --accent: #3d8bfd;
+  --accent-ink: #ffffff;
+  --ok: #2fbf71;
+  --warn: #f5a524;
+  --err: #f04545;
+  --info: #22b8cf;
+
+  /* robot/gorev durumlari: her zaman ikon + metinle birlikte kullanilir */
+  --st-busy: #3d8bfd;
+  --st-idle: #8b9bab;
+  --st-charging: #22b8cf;
+  --st-estop: #f04545;
+  --st-offline: #5d6b79;
+  --st-reserve: #a78bfa;
+
+  /* harita */
+  --map-floor: #0f141b;
+  --map-grid: #1a222c;
+  --zone-inbound: #2fbf71;
+  --zone-storage: #3d8bfd;
+  --zone-production: #f59f00;
+  --zone-outbound: #b07cf0;
+  --zone-charge: #e6c229;
+  --pallet: #b07a45;
+  --pallet-edge: #7a5128;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  --touch: 44px;
+  --nav-w: 92px;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --surface-2: #f5f7fa;
+  --surface-3: #e7ebf1;
+  --border: #d5dbe3;
+  --border-strong: #b8c1cc;
+  --text: #17202b;
+  --text-dim: #4d5b6a;
+  --text-faint: #7a8796;
+  --focus: #0b63ce;
+  --accent: #1f6fe5;
+  --ok: #178a4f;
+  --warn: #b86e00;
+  --err: #c92a2a;
+  --info: #0b8295;
+  --st-busy: #1f6fe5;
+  --st-idle: #66727f;
+  --st-charging: #0b8295;
+  --st-estop: #c92a2a;
+  --st-offline: #9aa5b1;
+  --st-reserve: #7048e8;
+  --map-floor: #f7f8fa;
+  --map-grid: #e9edf2;
+  --zone-charge: #c9a400;
+  --shadow: 0 8px 30px rgba(20, 30, 45, 0.18);
+  color-scheme: light;
+}
