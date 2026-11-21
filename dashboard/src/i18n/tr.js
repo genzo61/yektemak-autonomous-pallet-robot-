@@ -138,6 +138,7 @@ export default {
   "an.title": "Analitik", "an.window": "Zaman aralığı", "an.h": "{n} saat", "an.throughput": "Saatlik verim (tamamlanan sipariş)",
   "an.utilization": "Robot kullanım oranı", "an.duration": "Görev süresi (kabulden teslime)", "an.failures": "Hata kodu dağılımı",
   "an.done": "tamamlanan", "an.failed": "başarısız", "an.cancelled": "iptal", "an.mean": "ortalama", "an.p50": "medyan",
+  "an.sec": "{n} sn", "an.min": "{n} dk",
   "an.p90": "%90", "an.no_failures": "Bu aralıkta hata yok.", "an.table": "Veri tablosu", "an.hour": "Saat", "an.count": "Adet",
 
   "err.UNAUTHORIZED": "Oturum süresi doldu, tekrar giriş yapın.", "err.FORBIDDEN": "Bu işlem için yetkiniz yok.",

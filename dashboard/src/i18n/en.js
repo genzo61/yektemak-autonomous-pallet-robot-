@@ -138,6 +138,7 @@ export default {
   "an.title": "Analytics", "an.window": "Time range", "an.h": "{n} hours", "an.throughput": "Hourly throughput (completed orders)",
   "an.utilization": "Robot utilization", "an.duration": "Order duration (accepted to delivered)", "an.failures": "Failure codes",
   "an.done": "completed", "an.failed": "failed", "an.cancelled": "cancelled", "an.mean": "mean", "an.p50": "median",
+  "an.sec": "{n} s", "an.min": "{n} min",
   "an.p90": "p90", "an.no_failures": "No failures in this range.", "an.table": "Data table", "an.hour": "Hour", "an.count": "Count",
 
   "err.UNAUTHORIZED": "Session expired, please sign in again.", "err.FORBIDDEN": "You are not allowed to do this.",
