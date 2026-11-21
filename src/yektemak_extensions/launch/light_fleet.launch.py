@@ -23,6 +23,8 @@ def generate_launch_description():
         DeclareLaunchArgument("mode", default_value="manual", description="manual | auto | erp"),
         DeclareLaunchArgument("api_port", default_value="8091"),
         DeclareLaunchArgument("resume_dispatch_on_restore", default_value="false"),
+        DeclareLaunchArgument("events_file", default_value="",
+                              description="Webhook/MQTT ayarlari (bos: ~/.config/yektemak/webhooks.yaml)"),
         Node(package="yektemak_fleet", executable="fleet_manager", name="fleet_manager",
              output="screen", parameters=[cfg, {"use_sim_time": False, "stations_file": stations,
                                                  "robots": ROBOTS, "homes": HOMES,
@@ -30,6 +32,7 @@ def generate_launch_description():
                                                  "db_path": lc("db_path"), "fresh_db": lc("fresh_db"),
                                                  "mode": lc("mode"), "api_port": lc("api_port"),
                                                  "resume_dispatch_on_restore": lc("resume_dispatch_on_restore"),
+                                                 "events_file": lc("events_file"),
                                                  "erp_locations_file": os.path.join(
                                                      fleet, "config", "port_erp_locations.yaml")}]),
         Node(package="yektemak_extensions", executable="light_fleet", name="light_fleet",
