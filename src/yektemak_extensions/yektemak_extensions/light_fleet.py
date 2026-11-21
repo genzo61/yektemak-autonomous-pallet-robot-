@@ -46,6 +46,8 @@ class LightFleet(Node):
                                  "stage": 0, "loaded": False, "pallet": None}
             self.create_subscription(String, f"/{name}/agent/task",
                                      lambda m, n=name: self.on_task(n, m), 10)
+            self.create_subscription(String, f"/{name}/agent/cancel",
+                                     lambda m, n=name: self.on_cancel(n, m), 10)
         self.status = self.create_publisher(String, "/fleet/robot_status", 50)
         self.result = self.create_publisher(String, "/fleet/task_result", 20)
         self.policy_pub = self.create_publisher(String, "/fleet/light_status", 10)
@@ -65,6 +67,21 @@ class LightFleet(Node):
                                                         "message": "yedek robot sarj alaninda"})))
             return
         r["task"], r["stage"], r["state"] = task, 0, "busy"
+
+    def on_cancel(self, name, msg):
+        """Guvenli iptal: robot oldugu yerde durur. Yukluyse sonucu picked=True bildirir ve
+        (kinematik simde) paleti operator elle indirmis kabul edilir; filo kurtarma alarmi acar."""
+        try:
+            tid = json.loads(msg.data).get("id")
+        except (ValueError, TypeError, AttributeError):
+            return
+        r = self.robots[name]
+        if not r["task"] or r["task"]["id"] != tid:
+            return
+        self.result.publish(String(data=json.dumps({
+            "id": tid, "ok": False, "cancelled": True, "picked": r["loaded"], "pallet": r["pallet"],
+            "message": "operator iptal etti", "robot": name})))
+        r["task"], r["loaded"], r["pallet"], r["state"] = None, False, None, "idle"
 
     def target(self, r):
         task = r["task"]
@@ -142,6 +159,7 @@ class LightFleet(Node):
                 "robot": r["name"], "state": r["state"], "step": self.step_text(r),
                 "battery": round(r["battery"], 2), "x": r["x"], "y": r["y"], "yaw": r["yaw"],
                 "loaded": r["loaded"], "pallet": r["pallet"], "estop": False,
+                "task_id": r["task"]["id"] if r["task"] else None,
             })))
 
 

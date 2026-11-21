@@ -1,0 +1,15 @@
+# Istasyon <-> ERP lokasyon kodu eslemesi (liman: port ve port_large ayni istasyon adlari).
+site: PORT01
+locations:
+  GATE_1: PRT-GATE-01
+  GATE_2: PRT-GATE-02
+  GATE_3: PRT-GATE-03
+  YARD_1: PRT-YARD-01
+  YARD_2: PRT-YARD-02
+  YARD_3: PRT-YARD-03
+  YARD_4: PRT-YARD-04
+  CNT_1: PRT-CNT-01
+  CNT_2: PRT-CNT-02
+  QUAY_1: PRT-QUAY-01
+  QUAY_2: PRT-QUAY-02
+  QUAY_3: PRT-QUAY-03

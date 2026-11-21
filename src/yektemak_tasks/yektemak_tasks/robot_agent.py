@@ -8,6 +8,7 @@ alir, MissionManager'in docking / lift / Nav2 yeteneklerini kullanarak yapar.
 Konular:
   agent/task            (abone, String JSON)  filodan gelen gorev
   agent/estop           (abone, Bool)         acil durdurma
+  agent/cancel          (abone, String JSON)  {"cmd": "cancel", "id": ...} guvenli iptal
   /fleet/locks          (abone, String JSON)  bolge kilit tablosu
   /fleet/robot_status   (yayin, 2 Hz)         durum, konum (map), batarya
   /fleet/task_result    (yayin)               gorev sonucu
@@ -61,6 +62,8 @@ class RobotAgent(MissionManager):
         self.returning = False
         self.idle_since = None
         self.under_pallet = False
+        self.cancel_id = None      # iptal istenen calisan gorev
+        self.last_result = None    # (zaman, sonuc): filo yeniden baslarsa tekrar bildirilir
         self.gnss = None           # RTK durumu (liman senaryosu); None = GNSS yok
         self.base_speed = 100.0
         self.gnss_factor = 1.0
@@ -68,6 +71,7 @@ class RobotAgent(MissionManager):
         latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, "agent/task", self._on_task, 10)
+        self.create_subscription(String, "agent/cancel", self._on_cancel, 10)
         self.create_subscription(Bool, "agent/estop", self._on_estop, latched)
         self.create_subscription(Bool, "agent/hold", self._on_hold, latched)
         self.create_subscription(String, "gnss/quality", self._on_gnss, 10)
@@ -89,6 +93,31 @@ class RobotAgent(MissionManager):
             self.pending.append(json.loads(msg.data))
         except ValueError:
             pass
+
+    def _on_cancel(self, msg):
+        try:
+            tid = json.loads(msg.data).get("id")
+        except (ValueError, AttributeError):
+            return
+        waiting = [t for t in self.pending if t.get("id") == tid]
+        if waiting:
+            # Henuz baslamamis: kuyruktan cikar, hareket yok
+            self.pending = [t for t in self.pending if t.get("id") != tid]
+            self.publish_result({"id": tid, "ok": False, "cancelled": True, "picked": False,
+                                 "message": "baslamadan iptal edildi"})
+        elif self.task and self.task.get("id") == tid:
+            self.cancel_id = tid
+            self.say(f"Gorev {tid}: iptal istendi, guvenli noktada durulacak")
+
+    def check_cancel(self):
+        """Guvenli iptal noktasi (navigasyon tick'i ve adim aralari)."""
+        if self.cancel_id and self.task and self.cancel_id == self.task.get("id"):
+            raise MissionError("operator iptal etti")
+
+    def publish_result(self, res):
+        res["robot"] = self.name
+        self.last_result = (time.time(), res)
+        self.result_pub.publish(String(data=json.dumps(res)))
 
     def _on_estop(self, msg):
         if msg.data != self.estop:
@@ -194,7 +223,10 @@ class RobotAgent(MissionManager):
             "robot": self.name, "state": state, "step": self.step,
             "battery": round(self.battery, 1), "x": round(x, 3), "y": round(y, 3), "yaw": round(yaw, 3),
             "loaded": self.loaded, "pallet": self.pallet, "estop": self.estop, "gnss": self.gnss,
-            "autopilot": self.autopilot, "task_id": self.task["id"] if self.task else None})))
+            "autopilot": self.autopilot, "task_id": self.task["id"] if self.task else None,
+            # Son sonuc 30 s tekrarlanir: filo o sirada yeniden basladiysa kaybolmasin
+            "last_result": self.last_result[1] if self.last_result and now - self.last_result[0] < 30.0
+            else None})))
 
     def say(self, text):
         self.step = text
@@ -235,6 +267,9 @@ class RobotAgent(MissionManager):
         if self.returning and self.pending:
             self.cancelTask()
             raise MissionError("yeni gorev geldi")
+        if self.cancel_id and self.task and self.cancel_id == self.task.get("id"):
+            self.cancelTask()
+            self.check_cancel()
 
     # ------------------------------------------------------------------ bolge kilitleri
     def zone_msg(self, zone, op):
@@ -252,6 +287,7 @@ class RobotAgent(MissionManager):
                 self.navigate(*wait_pose, f"{zone} bekleme")
             last = 0.0
             while self.locks.get(zone) != self.name and rclpy.ok():
+                self.check_cancel()
                 if time.time() - last > 2.0:
                     self.zone_msg(zone, "acquire")
                     last = time.time()
@@ -286,8 +322,10 @@ class RobotAgent(MissionManager):
             self.acquire_zone(t.get("pick_zone"), (px, py), t.get("pick_wait"))
             self.navigate(*self.predock(t["pick_pose"]), f"{t['pick']} hazirlik")
             self.spin_for(1.0)
+            self.check_cancel()
             self.say(f"{t['pick']}: palet olculuyor")
             self.dock(self.map_yaw_to_odom(pyaw))
+            self.check_cancel()        # palet altinda, lift asagida: geri cikilir
             self.say(f"{t['pick']}: lift kalkiyor")
             self.move_lift(self.cfg["lift_up"])
             pallet = self.attach(True)
@@ -297,9 +335,11 @@ class RobotAgent(MissionManager):
             self.clearAllCostmaps()
             self.finish_zone(t.get("pick_zone"))
 
+            self.check_cancel()
             dx, dy, dyaw = t["drop_pose"]
             self.acquire_zone(t.get("drop_zone"), (dx, dy), t.get("drop_wait"))
             self.navigate(dx, dy, dyaw, f"{t['drop']} birakma ({pallet or 'palet'})")
+            self.check_cancel()
             self.say(f"{t['drop']}: palet indiriliyor")
             self.move_lift(self.cfg["lift_release"])
             self.attach(False)
@@ -325,15 +365,19 @@ class RobotAgent(MissionManager):
                         pass
             for z in (t.get("pick_zone"), t.get("drop_zone")):
                 self.finish_zone(z)
-            return {"ok": False, "picked": picked, "pallet": pallet, "message": str(e)}
+            cancelled = bool(self.cancel_id and self.cancel_id == t.get("id"))
+            return {"ok": False, "picked": picked, "pallet": pallet, "message": str(e),
+                    "cancelled": cancelled}
 
     def do_goto(self, t):
         try:
             self.set_loaded(self.loaded)
+            self.check_cancel()
             self.navigate(*t["pose"], t.get("target", "hedef"))
             return {"ok": True, "message": "ulasildi"}
         except MissionError as e:
-            return {"ok": False, "message": str(e)}
+            cancelled = bool(self.cancel_id and self.cancel_id == t.get("id"))
+            return {"ok": False, "message": str(e), "cancelled": cancelled}
 
     def run(self):
         x, y, yaw = self.home
@@ -355,7 +399,8 @@ class RobotAgent(MissionManager):
                 # icin park alanina don (bolge kilidi robot uzaklasinca birakilir).
                 if self.under_pallet:
                     self.leave_pallet_backwards()
-                if (not at_home and self.idle_since is not None
+                # Palet uzerindeyken (kurtarma bekleniyor) kendiliginden park alanina donulmez
+                if (not at_home and not self.loaded and self.idle_since is not None
                         and self.sim_now() - self.idle_since > 3.0):
                     self.returning, self.idle_since = True, None
                     self.step = "Park alanina donuyor"
@@ -371,9 +416,8 @@ class RobotAgent(MissionManager):
             self.say(f"Gorev {t['id']} basladi")
             res = self.do_transport(t) if t.get("kind") == "transport" else self.do_goto(t)
             res["id"] = t["id"]
-            res["robot"] = self.name
-            self.result_pub.publish(String(data=json.dumps(res)))
-            self.task, self.state = None, "idle"
+            self.publish_result(res)
+            self.task, self.state, self.cancel_id = None, "idle", None
             self.idle_since = self.sim_now()
             self.say(f"Gorev {t['id']} {'tamamlandi' if res['ok'] else 'basarisiz: ' + res['message']}")
 

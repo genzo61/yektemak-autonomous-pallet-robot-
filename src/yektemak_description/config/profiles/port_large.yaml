@@ -4,6 +4,9 @@
 # + her yanda 10 cm.
 name: port_large
 
+# Anma tasima kapasitesi (kg). Filo yoneticisi bu degeri asan paleti bu robota atamaz.
+payload_kg: 2000
+
 body:
   length: 1.60
   width: 0.90

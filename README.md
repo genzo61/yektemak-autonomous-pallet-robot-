@@ -16,7 +16,7 @@ Başsız (headless) Gazebo testinde iki palet görevinin ölçülen sonuçları 
 
 ## Filo yönetimi (2 robot + operatör paneli)
 
-![Operatör paneli](docs/images/panel_otomatik.jpg)
+![Operatör paneli](docs/images/panel_v2_genel_bakis.png)
 
 36 × 24 m'lik bir fabrikada iki robot, merkezi bir filo yöneticisi ve tarayıcıda çalışan bir React operatör paneli var. Malzeme akışı şöyle: **mal kabul** (IN, tırdan gelen paletler) → **depo** (ST) → **üretim hattı** (PL) → **sevkiyat** (OUT). Ayrıca her robotun bir şarj istasyonu (CH) var.
 
@@ -41,10 +41,21 @@ ros2 launch yektemak_bringup fleet_demo.launch.py
 
 Robotlar ve Nav2 yaklaşık bir dakikada ayağa kalkar. Panelde iki robot kartı "Hazır" olunca görev verebilirsin.
 
+**Panel girişi.** Panel kullanıcı adı ve parolayla açılır. Parola sadece PBKDF2 özeti olarak git dışında saklanır; oturum HttpOnly çerezde tutulur. İlk kullanıcıyı oluştur:
+
+```bash
+python3 tools/add_user.py ali admin        # roller: erp | operator | admin
+```
+
 **Panelden neler yapılır?**
-- Haritada önce paletli bir istasyona, sonra boş bir istasyona tıkla ve **Görevi oluştur** de. Robot seçmezsen filo, palete en yakın boştaki robotu seçer.
+- **Genel bakış:** KPI şeridi (aktif sipariş, saatlik palet, filo kullanımı, açık alarm) ve yakınlaştırılabilir canlı harita var. Robotlar yön oku ve durum gifiyle çizilir; bölge kilitleri ve trafik beklemeleri de haritada görünür. Bir robota dokununca ayrıntısı açılır.
+- **Siparişler:** Siparişler filtrelenebilir. Her siparişin zaman çizelgesi vardır (kabul → atandı → alındı → teslim). Siparişler onaylı olarak iptal edilebilir, elle de sipariş verilebilir.
+- **Alarm merkezi:** Palet robotta kalırsa kurtarma sihirbazı çalışır: robot boşaltılır, paletin konduğu istasyon seçilir, kayıt onaylanır.
+- **Diğer ekranlar:** robotlar (RTK, Pixhawk, kapasite), envanter (ERP kodları, CSV), entegrasyon sağlığı (yalnız admin: webhook, dead olaylar) ve analitik.
+- **Her ekranda:** onaylı **ACİL DURDUR**, e-stop / "atama duraklatıldı" / "veri bayat" bantları, TR/EN dil seçimi, koyu/açık tema, tablet düzeni.
+- Haritada önce paletli bir istasyona, sonra boş bir istasyona dokunursan sipariş formu açılır. Robot seçmezsen filo, palete en yakın boştaki robotu seçer.
 - **Otomatik üretim** açıkken filo akışı kendisi yürütür: mal kabulden depoya, depodan üretime, üretimden sevkiyata. Üretim hattındaki palet 45 sn "işlenir". Sevkiyattaki palet 30 sn sonra tırla gider, mal kabule yeni palet olarak geri gelir. Böylece demo sonsuz döngüde çalışır.
-- Robot kartındaki **Durdur** o robotu, üst şeritteki **ACİL DURDUR** bütün filoyu durdurur. Kaldırınca robotlar kaldıkları yerden devam eder.
+- Robot kartındaki **Durdur** o robotu, üst çubuktaki **ACİL DURDUR** bütün filoyu durdurur (ikisi de onay ister). Kaldırınca robotlar kaldıkları yerden devam eder. Acil durdurma kalıcıdır: filo yeniden başlasa bile sürer.
 - Bataryası %30'un altına düşen robota görev verilmez, şarja gider. %80'e gelince tekrar görev alır. Batarya simüle ediliyor: yol aldıkça, yüklüyken daha hızlı düşer.
 
 **Nasıl çalışıyor?**
@@ -54,7 +65,7 @@ Robotlar ve Nav2 yaklaşık bir dakikada ayağa kalkar. Panelde iki robot kartı
 | `yektemak_fleet/fleet_core.py` | Görev kuyruğu, robot seçimi, bölge kilitleri, palet takibi, batarya politikası, otomatik üretim (ROS'tan bağımsız, birim testli) |
 | `yektemak_fleet/fleet_manager.py` | Çekirdeği ROS'a bağlar, `/fleet/state` ile durumu saniyede 2 kez yayınlar |
 | `yektemak_tasks/robot_agent.py` | Her robotta bir tane: filodan görev alır, Nav2 + LiDAR docking ile yapar, durumunu ve bataryasını bildirir |
-| `dashboard/` | React + roslib operatör paneli, rosbridge (port 9090) ile konuşur |
+| `dashboard/` | React operatör paneli (v2): canlı durumu rosbridge'den okur, bütün komutları oturumlu REST API v2 ile gönderir (`dashboard_server` aynı kökenden aktarır) |
 
 **Bölge kilitleri (trafik yönetimi).** Mal kabul, depo, üretim ve sevkiyat sıraları birer bölgedir. Bir robot bir bölgede palet alırken ya da bırakırken diğer robot o bölgeye girmez: ana koridordaki bekleme noktasında sırasını bekler (panelde bölge kesikli çizgiyle "Robot X çalışıyor" diye görünür). Robot bölgeden 4 m uzaklaşınca kilit sıradaki robota geçer. Bu, dar istasyon sıralarında iki robotun karşı karşıya gelip kilitlenmesini önler. Ana koridorda ise robotlar birbirini LiDAR ile görüp Nav2 ile kaçar.
 
@@ -71,8 +82,10 @@ ros2 topic echo /fleet/state
 cd dashboard
 npm install
 npm run dev          # geliştirme: http://localhost:5173 (simülasyon açıkken)
+npm test             # Vitest bileşen testleri
 npm run build        # derleme src/yektemak_fleet/web klasörüne yazılır
 cd .. && colcon build --packages-select yektemak_fleet   # derledikten sonra MUTLAKA
+# "can't copy .../web/assets/...js" hatası alırsan: rm -rf build/yektemak_fleet install/yektemak_fleet
 ```
 
 Derlenmiş panel repoda hazır geliyor, yani sadece kullanmak için Node.js gerekmez.
@@ -190,6 +203,37 @@ Testte ölçülen konum hatası FIX'te yaklaşık **2.5 cm**, FLOAT'ta yaklaşı
 
 **Liman sahasını değiştirmek:** `tools/generate_port.py` dosyasını düzenleyip çalıştır. Dünya, harita (dünya geometrisinden), istasyonlar, bölgeler, GNSS gölge bölgeleri ve panel haritası birlikte üretilir.
 
+## ERP entegrasyonu (Faz 6)
+
+Filo yöneticisi ERP/WMS sistemleriyle kimlik doğrulamalı bir REST API üzerinden konuşur. Bu API
+(**v2**, varsayılan `127.0.0.1:8091`) fleet_manager sürecinin içinde çalışır.
+
+- **Siparişler:** Doğrulama senkron yapılır. Geçerli sipariş `201` ve görev ID'si alır; geçersiz olan
+  hemen `409/422` ve kodlu bir red sebebi alır. `Idempotency-Key` ve `external_ref` aynı siparişin iki
+  görev açmasını engeller.
+- **Olaylar:** Sipariş ve palet hareketleri imzalı webhook ile ERP'ye bildirilir (HMAC-SHA256, sıralı,
+  tekrar denemeli). Kaçırılan olaylar `GET /events` ile çekilir; MQTT yayını isteğe bağlıdır.
+- **Kalıcı veri:** Görevler, palet konumları, ID sayacı, e-stop ve alarmlar sqlite'ta tutulur, yeniden
+  başlatmada korunur. Yeniden başlatmadan sonra görev atama, operatör onay verene kadar duraklatılmış
+  başlar.
+- **Palet takibi:** Bırakma başarısız olursa palet robotta görünür ve operatör için kurtarma alarmı
+  açılır. Çalışan görev güvenli bir noktada iptal edilebilir.
+- **Lokasyon eşleme:** İstasyon ↔ ERP lokasyon kodu eşlemesi `config/*erp_locations.yaml`
+  dosyalarındadır.
+- **Roller:** `erp` < `operator` < `admin`. API anahtarları repoya girmez (`tools/gen_api_key.py`).
+
+```bash
+python3 tools/gen_api_key.py sap erp      # çıkan satırı ~/.config/yektemak/api_keys.yaml'a ekle
+ros2 launch yektemak_extensions light_fleet.launch.py mode:=erp
+curl -s -X POST http://127.0.0.1:8091/api/v2/orders -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: SO-1-v1" \
+  -d '{"external_ref": "SO-1", "pick_location": "PRT-GATE-01", "drop_location": "PRT-YARD-03"}'
+python3 tools/mock_erp.py --orders 20     # Mock ERP: sipariş + webhook + stok mutabakatı
+```
+
+Kurulum, curl örnekleri, webhook doğrulama ve Mock ERP: [docs/PHASE6_ERP.md](docs/PHASE6_ERP.md).
+Tasarım: [docs/PLAN_PHASE6.md](docs/PLAN_PHASE6.md). API sözleşmesi: [docs/api/openapi_v2.yaml](docs/api/openapi_v2.yaml).
+
 ## Kurulum (Ubuntu 22.04 + ROS 2 Humble)
 
 ```bash
@@ -267,10 +311,12 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `yektemak_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
 | `yektemak_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
 | `yektemak_gnss` | RTK-GNSS alıcı modeli ve simülatörü, WGS84 ↔ UTM dönüşümü |
-| `yektemak_fleet` | Filo yöneticisi, istasyon/filo ayarları, derlenmiş operatör paneli |
+| `yektemak_fleet` | Filo yöneticisi, istasyon/filo ayarları, derlenmiş operatör paneli; Faz 6: sqlite kalıcılık, ERP REST API v2, webhook/MQTT olayları, ERP lokasyon eşlemesi |
 | `yektemak_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
-| `yektemak_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API, 10 robot hafif filo |
+| `yektemak_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |
 | `dashboard/` | React operatör panelinin kaynak kodu |
+
+`tools/mock_erp.py` Mock ERP'dir; `tools/gen_api_key.py` API anahtarı üretir.
 
 Ek olarak `tools/generate_world.py` depo dünyasını, palet ve raf modellerini üretir. Dünyayı değiştirmek istersen ölçüleri bu dosyada düzenleyip çalıştırman yeterli.
 

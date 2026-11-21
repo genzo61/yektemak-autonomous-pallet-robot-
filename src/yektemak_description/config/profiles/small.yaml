@@ -4,6 +4,9 @@
 # (yektemak_tasks/robot_profile.py).
 name: small
 
+# Anma tasima kapasitesi (kg). Filo yoneticisi bu degeri asan paleti bu robota atamaz.
+payload_kg: 500
+
 body:
   length: 0.80
   width: 0.38
