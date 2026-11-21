@@ -1,0 +1,767 @@
+openapi: 3.0.3
+info:
+  title: Yektemak Filo API v2
+  version: 2.0.0-draft
+  description: |
+    ERP/WMS entegrasyonu icin senkron, kimlik dogrulamali filo API'si (Faz 6 taslagi).
+
+    * Butun uclar (`/healthz` haric) `Authorization: Bearer <api-key>` ister.
+    * Roller hiyerarsiktir: `erp` < `operator` < `admin`. Anahtarsiz istek 401, yetersiz rol 403 alir.
+    * Hata govdesi her zaman `Error` semasindadir; `error.code` makine tarafindan okunur,
+      `error.message` operator icin Turkce aciklamadir.
+    * Olaylar webhook ile itilir (bkz. `x-webhooks`), ayrica `GET /events` ile cekilebilir.
+    * Zamanlar ISO 8601 UTC (`2026-11-21T14:30:00Z`).
+servers:
+  - url: http://127.0.0.1:8091/api/v2
+    description: Varsayilan (yalniz yerel). Disariya TLS'li reverse proxy ile acilir.
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: orders
+  - name: inventory
+  - name: fleet
+  - name: events
+  - name: operator
+  - name: admin
+  - name: health
+
+paths:
+  /orders:
+    post:
+      tags: [orders]
+      summary: Tasima siparisi olustur (senkron dogrulama)
+      description: |
+        Rol: erp+. Dogrulama, istasyon rezervasyonu ve kayit tek kritik bolgede yapilir.
+
+        Idempotency:
+        * Ayni `Idempotency-Key` + ayni govde -> saklanan cevap aynen doner (`Idempotent-Replayed: true`).
+        * Ayni `Idempotency-Key` + farkli govde -> 409 `IDEMPOTENCY_KEY_REUSED`.
+        * Anahtar yokken ayni `external_ref` + ayni govde -> 200 + mevcut siparis (`Idempotent-Replayed: true`);
+          farkli govde -> 409 `DUPLICATE_EXTERNAL_REF`.
+
+        Faz 6'da zincirli siparis desteklenmez: pick istasyonunda o anda palet yoksa 409 `PICK_EMPTY`.
+        Filo `mode=auto` iken 409 `MODE_CONFLICT`.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderCreate'}
+            example:
+              external_ref: SO-2026-000123
+              pick: IN_1
+              drop_location: PRT-ST-03
+              priority: 7
+              deadline: '2026-11-21T14:30:00Z'
+              pallet: {id: pallet_1, sku: SKU-42, lot: L2026-11, weight_kg: 640}
+              metadata: {erp_line: 10}
+      responses:
+        '201':
+          description: Siparis olusturuldu
+          headers:
+            Location: {schema: {type: string}, description: '/api/v2/orders/{id}'}
+            Idempotent-Replayed: {$ref: '#/components/headers/IdempotentReplayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '200':
+          description: Anahtarsiz tekrar (ayni external_ref + ayni govde); mevcut siparis
+          headers:
+            Idempotent-Replayed: {$ref: '#/components/headers/IdempotentReplayed'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+    get:
+      tags: [orders]
+      summary: Siparisleri listele
+      description: Rol erp+. Yeniden eskiye siralanir; `after` ile sayfalanir.
+      parameters:
+        - {name: external_ref, in: query, schema: {type: string}}
+        - {name: state, in: query, schema: {$ref: '#/components/schemas/OrderState'}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: after, in: query, schema: {type: string}, description: Onceki sayfanin `next` degeri}
+      responses:
+        '200':
+          description: Liste
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Order'}}
+                  next: {type: string, nullable: true}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /orders/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}, example: T57}
+    get:
+      tags: [orders]
+      summary: Siparis durumu
+      responses:
+        '200':
+          description: Siparis
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [orders]
+      summary: Siparisi iptal et
+      description: |
+        Rol erp+. Siradaki siparis hemen `cancelled` olur (200). Calisan siparise robota guvenli iptal
+        mesaji gider, durum `cancelling` (202); sonuc `order.cancelled` olayi ile bildirilir. Palet robottaysa
+        robotta kalir ve `pallet_recovery` alarmi acilir. Bitmis siparis 409 `ORDER_FINISHED`.
+      responses:
+        '200':
+          description: Iptal edildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '202':
+          description: Iptal robota iletildi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /robots:
+    get:
+      tags: [fleet]
+      summary: Robot durumlari
+      responses:
+        '200':
+          description: Robotlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Robot'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /stations:
+    get:
+      tags: [inventory]
+      summary: Istasyonlar ve ERP lokasyon kodlari
+      responses:
+        '200':
+          description: Istasyonlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Station'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /pallets:
+    get:
+      tags: [inventory]
+      summary: Paletler ve konumlari
+      parameters:
+        - name: location
+          in: query
+          schema: {type: string}
+          description: '`station:<ad>`, `robot:<ad>`, `unknown` ya da ERP lokasyon kodu'
+      responses:
+        '200':
+          description: Paletler
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Pallet'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /pallets/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [inventory]
+      summary: Palet
+      responses:
+        '200':
+          description: Palet
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Pallet'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /pallets/{id}/relocate:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [operator]
+      summary: Paleti elle yeniden konumlandir (kurtarma)
+      description: |
+        Rol operator+. Operator paleti elle istasyona biraktigini bildirir. Ilgili `pallet_recovery`
+        alarmi cozulur, `pallet.moved` (reason=manual) yayinlanir. Robot hala yuklu bildiriyorsa
+        409 `ROBOT_STILL_LOADED`; istasyon doluysa 409 `DROP_OCCUPIED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                station: {type: string}
+                location: {type: string, description: ERP lokasyon kodu (station yerine)}
+                note: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: Palet tasindi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Pallet'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+
+  /alarms:
+    get:
+      tags: [operator]
+      summary: Alarmlar
+      parameters:
+        - {name: state, in: query, schema: {type: string, enum: [open, resolved, all], default: open}}
+      responses:
+        '200':
+          description: Alarmlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Alarm'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /alarms/{id}/resolve:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    post:
+      tags: [operator]
+      summary: Alarmi coz/onayla
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resolution: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: Cozuldu
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Alarm'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /estop:
+    post:
+      tags: [operator]
+      summary: Acil durdurma (robot bazli ya da tum filo)
+      description: Rol operator+. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: ['on']
+              properties:
+                robot: {type: string, default: all}
+                'on': {type: boolean}
+      responses:
+        '200':
+          description: Uygulandi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  estop: {type: object, additionalProperties: {type: boolean}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+
+  /events:
+    get:
+      tags: [events]
+      summary: Olaylari cek (webhook'a ek, mutabakat ve bosluk doldurma)
+      parameters:
+        - {name: after_seq, in: query, schema: {type: integer, default: 0}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 200}}
+        - {name: type, in: query, schema: {type: string}, description: 'Ornek: order.delivered'}
+      responses:
+        '200':
+          description: seq sirasinda olaylar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Event'}}
+                  last_seq: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /admin/dispatch:
+    post:
+      tags: [operator]
+      summary: Gorev atamayi baslat/duraklat
+      description: |
+        Rol operator+. Kalici veriden geri yuklemeden sonra atama duraklatilmis baslar
+        (`resume_dispatch_on_restore=false`); operator bu uc ya da panelden onaylar.
+        Otomatik uretim de bu onaya baglidir.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: ['on']
+              properties:
+                'on': {type: boolean}
+      responses:
+        '200':
+          description: Uygulandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FleetControl'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/mode:
+    post:
+      tags: [admin]
+      summary: Calisma modu (manual | auto | erp)
+      description: |
+        Rol admin. `erp` modunda otomatik uretim calismaz; `auto` modunda `POST /orders` 409 `MODE_CONFLICT`
+        doner; `manual` bugunku davranistir.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: {$ref: '#/components/schemas/FleetMode'}
+      responses:
+        '200':
+          description: Uygulandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FleetControl'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+
+  /admin/auto:
+    post:
+      tags: [admin]
+      summary: Otomatik uretim bayragi (sadece manual modda)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: ['on']
+              properties:
+                'on': {type: boolean}
+      responses:
+        '200':
+          description: Uygulandi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FleetControl'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/outbox:
+    get:
+      tags: [admin]
+      summary: Webhook outbox durumu
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [pending, sent, dead]}}
+        - {name: limit, in: query, schema: {type: integer, default: 100, maximum: 1000}}
+      responses:
+        '200':
+          description: Outbox satirlari ve abone ozetleri
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subscribers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        pending: {type: integer}
+                        dead: {type: integer}
+                        last_sent_seq: {type: integer}
+                        last_error: {type: string, nullable: true}
+                  items: {type: array, items: {$ref: '#/components/schemas/OutboxItem'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/outbox/{id}/retry:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    post:
+      tags: [admin]
+      summary: Dead olayi yeniden kuyruga al
+      responses:
+        '200':
+          description: Kuyruga alindi
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OutboxItem'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /healthz:
+    get:
+      tags: [health]
+      summary: Saglik (anahtarsiz, ic detay yok)
+      security: []
+      responses:
+        '200':
+          description: Calisiyor
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  db: {type: boolean}
+                  version: {type: string}
+
+x-webhooks:
+  fleetEvent:
+    post:
+      summary: Filo olayi (aboneye POST)
+      description: |
+        En az bir kez teslim edilir; alici `X-Yektemak-Delivery` (= olay id) ile tekillestirir.
+        Abone basina `seq` sirasi korunur; bir olay `max_attempts` sonra `dead` olursa atlanir ve
+        `webhook_dead` alarmi acilir. Alici `seq` boslugunu `GET /events?after_seq=` ile doldurur.
+
+        Imza: `X-Yektemak-Signature: sha256=<hex(HMAC_SHA256(secret, "<timestamp>.<ham govde>"))>`.
+        Alici zaman damgasini +/-300 s pencerede kontrol eder ve sabit zamanli karsilastirma yapar.
+        2xx basari sayilir; 408/429/5xx ve ag hatalari ustel bekleme ile tekrar denenir; diger 4xx kalici hatadir.
+      parameters:
+        - {name: X-Yektemak-Event, in: header, required: true, schema: {type: string}, example: order.delivered}
+        - {name: X-Yektemak-Delivery, in: header, required: true, schema: {type: string}}
+        - {name: X-Yektemak-Timestamp, in: header, required: true, schema: {type: integer}, description: Unix saniye}
+        - {name: X-Yektemak-Signature, in: header, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Event'}
+      responses:
+        '2XX': {description: Alindi}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: API anahtari; sunucuda yalniz SHA-256 ozeti saklanir. Rol anahtara baglidir.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Istemci tarafindan uretilen benzersiz deger (8-128 karakter). Anahtar sahibine gore ad alanlidir, 7 gun saklanir.
+      schema: {type: string, minLength: 8, maxLength: 128}
+
+  headers:
+    IdempotentReplayed:
+      description: Cevap onceki bir istegin tekrari ise `true`
+      schema: {type: string, enum: ['true']}
+
+  responses:
+    Unauthorized:
+      description: Anahtar yok ya da gecersiz
+      headers:
+        WWW-Authenticate: {schema: {type: string}, example: Bearer}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: {code: UNAUTHORIZED, message: Gecerli API anahtari gerekli}}
+    Forbidden:
+      description: Rol yetersiz
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: {code: FORBIDDEN, message: Bu islem icin operator rolu gerekli}}
+    NotFound:
+      description: Bulunamadi
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: Durum cakismasi
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            error: {code: DUPLICATE_EXTERNAL_REF, message: Bu external_ref ile farkli bir siparis var,
+                    field: external_ref, details: {existing_order_id: T41}}
+    Unprocessable:
+      description: Gecersiz alan
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: {code: UNKNOWN_STATION, message: 'Bilinmeyen istasyon: IN_9', field: pick}}
+    TooLarge:
+      description: Govde 64 KB'tan buyuk
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {$ref: '#/components/schemas/ErrorCode'}
+            message: {type: string}
+            field: {type: string, nullable: true}
+            details: {type: object, additionalProperties: true}
+
+    ErrorCode:
+      type: string
+      description: |
+        422: UNKNOWN_STATION, UNKNOWN_LOCATION, SAME_STATION, NOT_PALLET_STATION, UNKNOWN_ROBOT, INVALID_FIELD, INVALID_JSON.
+        409: PICK_EMPTY, DROP_OCCUPIED, STATION_RESERVED, PALLET_MISMATCH, OVERWEIGHT, DUPLICATE_EXTERNAL_REF,
+        IDEMPOTENCY_KEY_REUSED, ORDER_FINISHED, MODE_CONFLICT, ROBOT_STILL_LOADED, ALARM_RESOLVED.
+        Diger: UNAUTHORIZED (401), FORBIDDEN (403), NOT_FOUND (404), PAYLOAD_TOO_LARGE (413).
+      enum: [UNKNOWN_STATION, UNKNOWN_LOCATION, SAME_STATION, NOT_PALLET_STATION, UNKNOWN_ROBOT,
+             INVALID_FIELD, INVALID_JSON, PICK_EMPTY, DROP_OCCUPIED, STATION_RESERVED, PALLET_MISMATCH,
+             OVERWEIGHT, DUPLICATE_EXTERNAL_REF, IDEMPOTENCY_KEY_REUSED, ORDER_FINISHED, MODE_CONFLICT,
+             ROBOT_STILL_LOADED, ALARM_RESOLVED, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, PAYLOAD_TOO_LARGE]
+
+    FailureCode:
+      type: string
+      enum: [PICK_FAILED, DROP_FAILED, NAV_FAILED, CANCELLED_BY_OPERATOR, CANCELLED_BY_ERP,
+             ROBOT_LOST, FLEET_RESTART, UNKNOWN]
+
+    OrderState:
+      type: string
+      enum: [queued, assigned, running, cancelling, done, failed, cancelled]
+
+    FleetMode:
+      type: string
+      enum: [manual, auto, erp]
+
+    FleetControl:
+      type: object
+      properties:
+        mode: {$ref: '#/components/schemas/FleetMode'}
+        auto: {type: boolean}
+        dispatch_enabled: {type: boolean}
+        dispatch_paused_reason: {type: string, nullable: true, example: restore}
+
+    PalletInfo:
+      type: object
+      properties:
+        id: {type: string, maxLength: 64}
+        sku: {type: string, maxLength: 64}
+        lot: {type: string, maxLength: 64}
+        weight_kg: {type: number, minimum: 0, maximum: 100000}
+
+    LocationRef:
+      type: object
+      properties:
+        kind: {type: string, enum: [station, robot, unknown]}
+        station: {type: string, nullable: true}
+        robot: {type: string, nullable: true}
+        erp_location: {type: string, nullable: true}
+
+    OrderCreate:
+      type: object
+      required: [external_ref]
+      description: '`pick` veya `pick_location`, `drop` veya `drop_location` zorunlu; ikisi birden verilip celisirse 422.'
+      properties:
+        external_ref: {type: string, minLength: 1, maxLength: 64}
+        pick: {type: string, description: Istasyon adi}
+        pick_location: {type: string, description: ERP lokasyon kodu}
+        drop: {type: string}
+        drop_location: {type: string}
+        priority: {type: integer, minimum: 0, maximum: 9, default: 5, description: 9 en acil}
+        deadline: {type: string, format: date-time, nullable: true, description: Duvar saati (UTC)}
+        pallet: {$ref: '#/components/schemas/PalletInfo'}
+        robot: {type: string, nullable: true, description: Belirli robot istegi (bos = otomatik)}
+        metadata: {type: object, additionalProperties: true, description: En fazla 2 KB, aynen geri doner}
+
+    Order:
+      type: object
+      properties:
+        id: {type: string, example: T57}
+        external_ref: {type: string, nullable: true}
+        source: {type: string, enum: [erp, operator, auto, system]}
+        state: {$ref: '#/components/schemas/OrderState'}
+        picked: {type: boolean}
+        priority: {type: integer}
+        deadline: {type: string, format: date-time, nullable: true}
+        robot: {type: string, nullable: true}
+        pick: {$ref: '#/components/schemas/LocationRef'}
+        drop: {$ref: '#/components/schemas/LocationRef'}
+        pallet:
+          allOf:
+            - $ref: '#/components/schemas/PalletInfo'
+            - type: object
+              properties:
+                location: {$ref: '#/components/schemas/LocationRef'}
+        failure_code: {allOf: [{$ref: '#/components/schemas/FailureCode'}], nullable: true}
+        message: {type: string}
+        metadata: {type: object, additionalProperties: true}
+        created: {type: string, format: date-time}
+        started: {type: string, format: date-time, nullable: true}
+        finished: {type: string, format: date-time, nullable: true}
+
+    Robot:
+      type: object
+      properties:
+        name: {type: string}
+        state: {type: string, enum: [offline, idle, busy, charging, estop, error, reserve]}
+        step: {type: string}
+        task_id: {type: string, nullable: true}
+        battery: {type: number}
+        x: {type: number}
+        y: {type: number}
+        yaw: {type: number}
+        loaded: {type: boolean}
+        pallet: {type: string, nullable: true}
+        estop: {type: boolean}
+        payload_kg: {type: number, nullable: true}
+        tasks_done: {type: integer}
+        gnss: {type: object, nullable: true, additionalProperties: true}
+        autopilot: {type: object, nullable: true, additionalProperties: true}
+
+    Station:
+      type: object
+      properties:
+        name: {type: string}
+        erp_location: {type: string, nullable: true}
+        type: {type: string, enum: [charge, inbound, storage, production, outbound]}
+        zone: {type: string, nullable: true}
+        x: {type: number}
+        y: {type: number}
+        yaw: {type: number}
+        pallet: {type: string, nullable: true}
+        reserved_by: {type: string, nullable: true}
+
+    Pallet:
+      allOf:
+        - $ref: '#/components/schemas/PalletInfo'
+        - type: object
+          properties:
+            location: {$ref: '#/components/schemas/LocationRef'}
+            since: {type: string, format: date-time}
+
+    Alarm:
+      type: object
+      properties:
+        id: {type: integer}
+        kind: {type: string, enum: [pallet_recovery, pallet_unknown, webhook_dead]}
+        level: {type: string, enum: [warn, error]}
+        robot: {type: string, nullable: true}
+        pallet_id: {type: string, nullable: true}
+        task_id: {type: string, nullable: true}
+        message: {type: string}
+        created: {type: string, format: date-time}
+        resolved: {type: string, format: date-time, nullable: true}
+        resolution: {type: string, nullable: true}
+        by: {type: string, nullable: true}
+
+    Event:
+      type: object
+      required: [id, seq, type, spec, occurred_at, data]
+      properties:
+        id: {type: string, example: evt_8f2c1d}
+        seq: {type: integer, description: Site icinde monoton artan}
+        type:
+          type: string
+          enum: [order.accepted, order.assigned, order.picked, order.delivered, order.failed,
+                 order.cancelled, pallet.moved, alarm.raised, alarm.resolved]
+        spec: {type: string, example: '1.0'}
+        occurred_at: {type: string, format: date-time}
+        sim_t: {type: number, nullable: true, description: Simulasyon zamani (varsa)}
+        site: {type: string, example: PORT01}
+        source: {type: string, example: yektemak-fleet}
+        data:
+          oneOf:
+            - $ref: '#/components/schemas/OrderEventData'
+            - $ref: '#/components/schemas/PalletMovedData'
+            - $ref: '#/components/schemas/AlarmEventData'
+
+    OrderEventData:
+      type: object
+      properties:
+        order_id: {type: string}
+        external_ref: {type: string, nullable: true}
+        state: {$ref: '#/components/schemas/OrderState'}
+        robot: {type: string, nullable: true}
+        pallet: {$ref: '#/components/schemas/PalletInfo'}
+        from: {$ref: '#/components/schemas/LocationRef'}
+        to: {$ref: '#/components/schemas/LocationRef'}
+        failure_code: {allOf: [{$ref: '#/components/schemas/FailureCode'}], nullable: true}
+        message: {type: string}
+
+    PalletMovedData:
+      type: object
+      properties:
+        pallet: {$ref: '#/components/schemas/PalletInfo'}
+        from: {$ref: '#/components/schemas/LocationRef'}
+        to: {$ref: '#/components/schemas/LocationRef'}
+        reason: {type: string, enum: [order, manual, auto_ship, restore]}
+        order_id: {type: string, nullable: true}
+        external_ref: {type: string, nullable: true}
+
+    AlarmEventData:
+      type: object
+      properties:
+        alarm: {$ref: '#/components/schemas/Alarm'}
+
+    OutboxItem:
+      type: object
+      properties:
+        id: {type: integer}
+        event_seq: {type: integer}
+        event_type: {type: string}
+        subscriber: {type: string}
+        status: {type: string, enum: [pending, sent, dead]}
+        attempts: {type: integer}
+        next_attempt_at: {type: string, format: date-time, nullable: true}
+        last_error: {type: string, nullable: true}
+        sent_at: {type: string, format: date-time, nullable: true}
