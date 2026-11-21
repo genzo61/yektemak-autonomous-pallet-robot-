@@ -190,6 +190,37 @@ Testte ölçülen konum hatası FIX'te yaklaşık **2.5 cm**, FLOAT'ta yaklaşı
 
 **Liman sahasını değiştirmek:** `tools/generate_port.py` dosyasını düzenleyip çalıştır. Dünya, harita (dünya geometrisinden), istasyonlar, bölgeler, GNSS gölge bölgeleri ve panel haritası birlikte üretilir.
 
+## ERP entegrasyonu (Faz 6)
+
+Filo yöneticisi ERP/WMS sistemleriyle kimlik doğrulamalı bir REST API üzerinden konuşur. Bu API
+(**v2**, varsayılan `127.0.0.1:8091`) fleet_manager sürecinin içinde çalışır.
+
+- **Siparişler:** Doğrulama senkron yapılır. Geçerli sipariş `201` ve görev ID'si alır; geçersiz olan
+  hemen `409/422` ve kodlu bir red sebebi alır. `Idempotency-Key` ve `external_ref` aynı siparişin iki
+  görev açmasını engeller.
+- **Olaylar:** Sipariş ve palet hareketleri imzalı webhook ile ERP'ye bildirilir (HMAC-SHA256, sıralı,
+  tekrar denemeli). Kaçırılan olaylar `GET /events` ile çekilir; MQTT yayını isteğe bağlıdır.
+- **Kalıcı veri:** Görevler, palet konumları, ID sayacı, e-stop ve alarmlar sqlite'ta tutulur, yeniden
+  başlatmada korunur. Yeniden başlatmadan sonra görev atama, operatör onay verene kadar duraklatılmış
+  başlar.
+- **Palet takibi:** Bırakma başarısız olursa palet robotta görünür ve operatör için kurtarma alarmı
+  açılır. Çalışan görev güvenli bir noktada iptal edilebilir.
+- **Lokasyon eşleme:** İstasyon ↔ ERP lokasyon kodu eşlemesi `config/*erp_locations.yaml`
+  dosyalarındadır.
+- **Roller:** `erp` < `operator` < `admin`. API anahtarları repoya girmez (`tools/gen_api_key.py`).
+
+```bash
+python3 tools/gen_api_key.py sap erp      # çıkan satırı ~/.config/yektemak/api_keys.yaml'a ekle
+ros2 launch yektemak_extensions light_fleet.launch.py mode:=erp
+curl -s -X POST http://127.0.0.1:8091/api/v2/orders -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: SO-1-v1" \
+  -d '{"external_ref": "SO-1", "pick_location": "PRT-GATE-01", "drop_location": "PRT-YARD-03"}'
+python3 tools/mock_erp.py --orders 20     # Mock ERP: sipariş + webhook + stok mutabakatı
+```
+
+Kurulum, curl örnekleri, webhook doğrulama ve Mock ERP: [docs/PHASE6_ERP.md](docs/PHASE6_ERP.md).
+Tasarım: [docs/PLAN_PHASE6.md](docs/PLAN_PHASE6.md). API sözleşmesi: [docs/api/openapi_v2.yaml](docs/api/openapi_v2.yaml).
+
 ## Kurulum (Ubuntu 22.04 + ROS 2 Humble)
 
 ```bash
@@ -267,10 +298,12 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `yektemak_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
 | `yektemak_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
 | `yektemak_gnss` | RTK-GNSS alıcı modeli ve simülatörü, WGS84 ↔ UTM dönüşümü |
-| `yektemak_fleet` | Filo yöneticisi, istasyon/filo ayarları, derlenmiş operatör paneli |
+| `yektemak_fleet` | Filo yöneticisi, istasyon/filo ayarları, derlenmiş operatör paneli; Faz 6: sqlite kalıcılık, ERP REST API v2, webhook/MQTT olayları, ERP lokasyon eşlemesi |
 | `yektemak_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
-| `yektemak_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API, 10 robot hafif filo |
+| `yektemak_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |
 | `dashboard/` | React operatör panelinin kaynak kodu |
+
+`tools/mock_erp.py` Mock ERP'dir; `tools/gen_api_key.py` API anahtarı üretir.
 
 Ek olarak `tools/generate_world.py` depo dünyasını, palet ve raf modellerini üretir. Dünyayı değiştirmek istersen ölçüleri bu dosyada düzenleyip çalıştırman yeterli.
 

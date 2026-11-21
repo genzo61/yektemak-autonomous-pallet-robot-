@@ -347,3 +347,23 @@ e-stop/dispatch yayını → Adım 6; (8) → Adım 9 dokümanı.
   201 replay, DELETE, fleet_manager'ı öldürüp başlatınca `GET /orders/{id}` aynı. Gazebo testi gerekirse
   `gui:=false`, 1 robot.
 - Adım 8: E2E testi + `tools/mock_erp.py` CLI ile canlı duman testi.
+
+## Uygulama notları (plandan sapmalar ve netleşenler)
+
+- **Şema:** Görev, palet ve alarm tablolarında sorgulanan alanlar (durum, external_ref, konum…)
+  indeksli sütunlarda; kaydın tamamı bir `data` JSON sütununda. Dataclass'a alan eklemek migration
+  gerektirmez. İstasyon tablosu yok (plandaki gibi).
+- **Duvar saati:** Görev, palet ve alarmlara `*_at` duvar saati alanları eklendi. API ve olaylar ISO
+  zamanı bunlardan üretir; `created/started/finished` sim zamanı olarak kaldı.
+- **Idempotency:** 201 ve 422 cevapları saklanır. 409 durum çakışmaları (`PICK_EMPTY` vb.) geçici
+  olduğu için saklanmaz; aynı anahtarla yeniden denenebilir. Kayıt, siparişle aynı transaction'da
+  yazılır (`core.transaction()` + `core.stage()`).
+- **Webhook alarmı:** Kesinti sırasında her dead olay için alarm açmak döngü yaratırdı (alarm olayı da
+  dead olur). Bu yüzden abone başına tek açık `webhook_dead` alarmı tutulur (`raise_alarm_once`).
+- **Outbox durumu:** Olay filtresine uymayan olaylar `skipped` olarak işaretlenir.
+- **Payload:** small 500 kg, port_large 2000 kg (anma değeri; `check()` simüle palet kütlesinin altında
+  olmamasını doğrular).
+- **light_fleet:** Yüklüyken iptal edilen robot sonucu `picked=True` ile bildirir. Ardından palet,
+  operatör tarafından elle indirilmiş kabul edilir; böylece kinematik simde de kurtarma akışı denenir.
+- **Adım 7:** UI değişikliği yapılmadı; sadece snapshot alanları eklendi. Yeni panel `dashboard-v2`
+  dalında yapılacak.
