@@ -44,6 +44,12 @@ def load_profile(name_or_path="small"):
     return p
 
 
+def payload_kg(p):
+    """Anma tasima kapasitesi (kg). Profilde yoksa None (sinirsiz)."""
+    v = p.get("payload_kg")
+    return None if v is None else float(v)
+
+
 def port_world_name(profile_name):
     """Liman dunyasi / istasyon dosyasi adi: small -> port, port_large -> port_large."""
     if profile_name == "small":
@@ -128,6 +134,9 @@ def check(p):
     gap = p["dock"]["predock_distance"] - p["load"]["runner_length"] / 2.0
     if p["footprint"]["front"] + 0.30 >= gap:
         errs.append(f"durma cokgeni hazirlik noktasinda palete degiyor ({gap:.2f} m)")
+    cap = payload_kg(p)
+    if cap is not None and cap < p["load"]["mass"]:
+        errs.append(f"payload_kg ({cap:.0f}) simule palet kutlesinden kucuk ({p['load']['mass']:.0f})")
     if p["lift"]["up"] > p["lift"]["stroke"]:
         errs.append("lift_up stroktan buyuk")
     m = p["lift"]["mass"] + p["load"]["mass"]

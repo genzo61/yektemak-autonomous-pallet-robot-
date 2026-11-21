@@ -15,6 +15,7 @@ Sorumluluklar
 * Batarya: dusuk bataryali robota gorev verilmez, sarja gonderilir.
 """
 
+import dataclasses
 import itertools
 import math
 import time
@@ -25,9 +26,38 @@ ZONE_OF_TYPE = {"inbound": "inbound", "storage": "storage", "production": "produ
                 "outbound": "outbound"}
 
 STEP_TEXT = {
-    "queued": "Sirada", "assigned": "Atandi", "running": "Calisiyor",
+    "queued": "Sirada", "assigned": "Atandi", "running": "Calisiyor", "cancelling": "Iptal ediliyor",
     "done": "Tamamlandi", "failed": "Basarisiz", "cancelled": "Iptal edildi",
 }
+
+OPEN_STATES = ("queued", "assigned", "running", "cancelling")
+FINAL_STATES = ("done", "failed", "cancelled")
+MODES = ("manual", "auto", "erp")
+PRIORITY_MIN, PRIORITY_MAX, PRIORITY_DEFAULT = 0, 9, 5
+
+# Kodlu ret sebepleri -> HTTP durum kodu (422: istek gecersiz, 409: durum cakismasi)
+REJECT_STATUS = {
+    "UNKNOWN_STATION": 422, "UNKNOWN_LOCATION": 422, "SAME_STATION": 422,
+    "NOT_PALLET_STATION": 422, "UNKNOWN_ROBOT": 422, "INVALID_FIELD": 422,
+    "PICK_EMPTY": 409, "DROP_OCCUPIED": 409, "STATION_RESERVED": 409, "PALLET_MISMATCH": 409,
+    "OVERWEIGHT": 409, "DUPLICATE_EXTERNAL_REF": 409, "MODE_CONFLICT": 409,
+}
+
+
+@dataclass
+class Rejection:
+    """Kodlu ret: code makine icin, message operator icin (Turkce)."""
+    code: str
+    message: str
+    field: Optional[str] = None
+    details: dict = dataclasses.field(default_factory=dict)
+
+    @property
+    def status(self):
+        return REJECT_STATUS.get(self.code, 409)
+
+    def __str__(self):
+        return self.message
 
 
 @dataclass
@@ -61,7 +91,26 @@ class Task:
     started: float = 0.0
     finished: float = 0.0
     message: str = ""
-    source: str = "operator"  # operator | auto | system
+    source: str = "operator"  # operator | auto | system | erp
+    # Siparis alanlari (ERP)
+    external_ref: Optional[str] = None
+    priority: int = PRIORITY_DEFAULT       # 0..9, 9 en acil
+    deadline: Optional[float] = None       # duvar saati (epoch s), sim zamani DEGIL
+    pallet_id: Optional[str] = None
+    picked: bool = False
+    failure_code: Optional[str] = None
+    metadata: dict = field(default_factory=dict)
+    request_hash: Optional[str] = None     # ayni siparisin tekrarini tanimak icin
+
+
+@dataclass
+class Pallet:
+    id: str
+    sku: Optional[str] = None
+    lot: Optional[str] = None
+    weight_kg: Optional[float] = None
+    location: str = "unknown"   # "station:<ad>" | "robot:<ad>" | "unknown"
+    since: float = 0.0
 
 
 @dataclass
@@ -82,6 +131,7 @@ class Robot:
     tasks_done: int = 0
     gnss: Optional[dict] = None   # RTK durumu (liman senaryosu)
     autopilot: Optional[dict] = None   # Pixhawk modu / arm / EKF (autopilot:=ardupilot)
+    payload_kg: Optional[float] = None  # robot profilinden; None = sinirsiz
 
 
 @dataclass
@@ -101,21 +151,30 @@ class FleetCore:
 
     def __init__(self, stations: Dict[str, dict], robots: Dict[str, str],
                  initial_pallets: Dict[str, str], wait_points: Dict[str, list],
-                 config: FleetConfig = FleetConfig(), clock=time.time):
-        self.clock = clock
+                 config: FleetConfig = FleetConfig(), clock=time.time, wall_clock=time.time,
+                 capacities: Optional[Dict[str, float]] = None, mode: str = "manual"):
+        self.clock = clock              # sim zamani (ROS saati): zaman asimlari, bekleme sureleri
+        self.wall_clock = wall_clock    # duvar saati: ERP teslim saatleri (deadline)
         self.cfg = config
         self.stations = {n: Station(n, s["x"], s["y"], s["yaw"], s["type"]) for n, s in stations.items()}
+        self.pallets: Dict[str, Pallet] = {}
         for st, pallet in initial_pallets.items():
-            self.stations[st].pallet = pallet
-            self.stations[st].since = clock()
-        self.robots = {n: Robot(n, home) for n, home in robots.items()}
+            self.pallets[pallet] = Pallet(pallet)
+            self._put_pallet(pallet, st)
+        self.robots = {n: Robot(n, home, payload_kg=(capacities or {}).get(n))
+                       for n, home in robots.items()}
         self.wait_points = wait_points
         self.tasks: Dict[str, Task] = {}
         self.order: List[str] = []
+        self.by_ref: Dict[str, str] = {}    # external_ref -> gorev id
         self._ids = itertools.count(1)
         self.locks: Dict[str, Optional[str]] = {z: None for z in set(ZONE_OF_TYPE.values())}
         self.lock_queue: Dict[str, List[str]] = {z: [] for z in self.locks}
-        self.auto = False
+        if mode not in MODES:
+            raise ValueError(f"gecersiz mod: {mode}")
+        self.mode = mode
+        self.auto = mode == "auto"
+        self._overdue_warned = set()
         self.stats = {"done": 0, "failed": 0, "shipped": 0, "delivered": 0}
         self.events: List[dict] = []
         self.outbox: List[tuple] = []   # (robot, message dict) agent'a gidecekler
@@ -129,19 +188,52 @@ class FleetCore:
         self.events.append({"t": round(self.clock(), 1), "text": text, "level": level, "robot": robot})
         self.events = self.events[-80:]
 
+    # ------------------------------------------------------------------ paletler
+    def _put_pallet(self, pallet_id, station):
+        """Paleti istasyona koy (istasyon ve palet defteri birlikte guncellenir)."""
+        p = self.pallets.setdefault(pallet_id, Pallet(pallet_id))
+        s = self.stations[station]
+        s.pallet, s.since = pallet_id, self.clock()
+        p.location, p.since = f"station:{station}", self.clock()
+
+    def pallet_weight(self, pallet_id):
+        p = self.pallets.get(pallet_id or "")
+        return p.weight_kg if p else None
+
+    def _can_carry(self, r: Robot, weight):
+        return weight is None or r.payload_kg is None or weight <= r.payload_kg
+
     # ------------------------------------------------------------------ gorevler
     def create_transport(self, pick, drop, robot=None, source="operator"):
-        err = self.validate_transport(pick, drop, robot)
-        if err:
-            self.log(f"Gorev reddedildi ({pick} -> {drop}): {err}", "warn")
-            return None, err
+        """Eski arayuz: (gorev, hata metni)."""
+        t, rej = self.create_order(pick, drop, robot=robot, source=source)
+        return t, (rej.message if rej else None)
+
+    def create_order(self, pick, drop, robot=None, source="operator", external_ref=None,
+                     priority=PRIORITY_DEFAULT, deadline=None, pallet=None, metadata=None,
+                     request_hash=None):
+        """Tasima siparisi: (gorev, None) ya da (None, Rejection). Dogrulama ve istasyon
+        rezervasyonu tek adimda yapilir; cagiran kilit altinda cagirmali."""
+        rej = self.check_order(pick, drop, robot, source, external_ref, priority, deadline, pallet)
+        if rej:
+            self.log(f"Gorev reddedildi ({pick} -> {drop}): {rej.message}", "warn")
+            return None, rej
+        pallet_id = self.stations[pick].pallet
+        for k in ("sku", "lot", "weight_kg"):
+            if pallet and pallet.get(k) is not None:
+                setattr(self.pallets[pallet_id], k, pallet[k])
         t = Task(f"T{next(self._ids)}", "transport", pick=pick, drop=drop,
-                 requested_robot=robot or None, created=self.clock(), source=source)
+                 requested_robot=robot or None, created=self.clock(), source=source,
+                 external_ref=external_ref, priority=int(priority), deadline=deadline,
+                 pallet_id=pallet_id, metadata=dict(metadata or {}), request_hash=request_hash)
         self.stations[pick].reserved_by = t.id
         self.stations[drop].reserved_by = t.id
         self.tasks[t.id] = t
         self.order.append(t.id)
-        self.log(f"{t.id} olusturuldu: {pick} -> {drop}" + (f" ({robot})" if robot else ""))
+        if external_ref:
+            self.by_ref[external_ref] = t.id
+        self.log(f"{t.id} olusturuldu: {pick} -> {drop}" + (f" ({robot})" if robot else "")
+                 + (f" [{external_ref}]" if external_ref else ""))
         return t, None
 
     def create_goto(self, robot, target, source="operator"):
@@ -155,21 +247,86 @@ class FleetCore:
         return t, None
 
     def validate_transport(self, pick, drop, robot):
-        if pick not in self.stations or drop not in self.stations:
-            return "bilinmeyen istasyon"
+        """Eski arayuz: hata metni ya da None."""
+        rej = self.check_transport(pick, drop, robot)
+        return rej.message if rej else None
+
+    def check_transport(self, pick, drop, robot=None, pallet=None):
+        """Istasyon/palet/robot dogrulamasi -> Rejection ya da None."""
+        for key, name in (("pick", pick), ("drop", drop)):
+            if name not in self.stations:
+                return Rejection("UNKNOWN_STATION", f"bilinmeyen istasyon: {name}", key)
         if pick == drop:
-            return "alma ve birakma ayni"
+            return Rejection("SAME_STATION", "alma ve birakma ayni", "drop")
         sp, sd = self.stations[pick], self.stations[drop]
-        if sp.type == "charge" or sd.type == "charge":
-            return "sarj istasyonu palet istasyonu degil"
+        for key, s in (("pick", sp), ("drop", sd)):
+            if s.type == "charge":
+                return Rejection("NOT_PALLET_STATION", "sarj istasyonu palet istasyonu degil", key)
         if not sp.pallet:
-            return f"{pick} istasyonunda palet yok"
+            return Rejection("PICK_EMPTY", f"{pick} istasyonunda palet yok", "pick")
         if sd.pallet:
-            return f"{drop} istasyonu dolu"
+            return Rejection("DROP_OCCUPIED", f"{drop} istasyonu dolu", "drop")
         if sp.reserved_by or sd.reserved_by:
-            return "istasyon baska bir goreve ayrilmis"
+            return Rejection("STATION_RESERVED", "istasyon baska bir goreve ayrilmis",
+                             "pick" if sp.reserved_by else "drop",
+                             {"task_id": sp.reserved_by or sd.reserved_by})
         if robot and robot not in self.robots:
-            return "bilinmeyen robot"
+            return Rejection("UNKNOWN_ROBOT", f"bilinmeyen robot: {robot}", "robot")
+        pallet = pallet or {}
+        if pallet.get("id") and pallet["id"] != sp.pallet:
+            return Rejection("PALLET_MISMATCH", f"{pick} istasyonundaki palet {sp.pallet}, "
+                             f"siparisteki {pallet['id']}", "pallet.id", {"actual": sp.pallet})
+        weight = pallet.get("weight_kg")
+        if weight is None:
+            weight = self.pallet_weight(sp.pallet)
+        if weight is not None:
+            fleet = [self.robots[robot]] if robot else list(self.robots.values())
+            if not any(self._can_carry(r, weight) for r in fleet):
+                caps = [r.payload_kg for r in fleet if r.payload_kg is not None]
+                return Rejection("OVERWEIGHT", f"palet {weight:.0f} kg, robot kapasitesi yetersiz",
+                                 "pallet.weight_kg", {"max_payload_kg": max(caps) if caps else None})
+        return None
+
+    def check_order(self, pick, drop, robot=None, source="operator", external_ref=None,
+                    priority=PRIORITY_DEFAULT, deadline=None, pallet=None):
+        """Siparis seviyesi kontroller + check_transport."""
+        if source == "erp" and self.mode == "auto":
+            return Rejection("MODE_CONFLICT", "filo otomatik uretim modunda, ERP siparisi kabul edilmiyor")
+        if (not isinstance(priority, int) or isinstance(priority, bool)
+                or not PRIORITY_MIN <= priority <= PRIORITY_MAX):
+            return Rejection("INVALID_FIELD", f"oncelik {PRIORITY_MIN}..{PRIORITY_MAX} arasi tam sayi olmali",
+                             "priority")
+        if deadline is not None and (isinstance(deadline, bool) or not isinstance(deadline, (int, float))):
+            return Rejection("INVALID_FIELD", "teslim saati gecersiz", "deadline")
+        if pallet is not None:
+            w = pallet.get("weight_kg")
+            if w is not None and (isinstance(w, bool) or not isinstance(w, (int, float)) or w < 0):
+                return Rejection("INVALID_FIELD", "agirlik gecersiz", "pallet.weight_kg")
+        if external_ref and external_ref in self.by_ref:
+            return Rejection("DUPLICATE_EXTERNAL_REF", f"{external_ref} zaten var", "external_ref",
+                             {"existing_order_id": self.by_ref[external_ref]})
+        return self.check_transport(pick, drop, robot, pallet)
+
+    # ------------------------------------------------------------------ mod
+    def set_mode(self, mode):
+        if mode not in MODES:
+            return f"gecersiz mod: {mode}"
+        self.mode = mode
+        self.auto = mode == "auto"
+        self.log(f"Calisma modu: {mode}")
+        return None
+
+    def set_auto(self, on):
+        """Operator otomatik uretim anahtari. erp modunda acilamaz, auto modunda kapanamaz."""
+        on = bool(on)
+        if self.mode == "erp" and on:
+            self.log("Otomatik uretim erp modunda acilamaz", "warn")
+            return "erp modunda otomatik uretim acilamaz"
+        if self.mode == "auto" and not on:
+            self.log("Otomatik uretim auto modunda kapatilamaz (modu degistirin)", "warn")
+            return "auto modunda otomatik uretim kapatilamaz"
+        self.auto = on
+        self.log(f"Otomatik uretim modu {'ACIK' if on else 'KAPALI'}")
         return None
 
     def cancel(self, task_id):
@@ -193,20 +350,38 @@ class FleetCore:
                 and (r.battery >= self.cfg.battery_ok if r.state == "charging"
                      else r.battery >= self.cfg.battery_low))
 
+    def _dispatch_key(self, t, now_wall, seq):
+        """Siralama: teslim saati gecmis olanlar once, sonra yuksek oncelik, erken teslim
+        saati, eski gorev. Teslim saati duvar saatidir (sim zamani degil)."""
+        overdue = t.deadline is not None and t.deadline <= now_wall
+        return (0 if overdue else 1, -t.priority,
+                t.deadline if t.deadline is not None else math.inf, seq)
+
+    def queued_in_dispatch_order(self):
+        now_wall = self.wall_clock()
+        queued = [(i, self.tasks[tid]) for i, tid in enumerate(self.order)
+                  if self.tasks[tid].state == "queued"]
+        queued.sort(key=lambda it: self._dispatch_key(it[1], now_wall, it[0]))
+        for t in (t for _, t in queued):
+            if (t.deadline is not None and t.deadline <= now_wall
+                    and t.id not in self._overdue_warned):
+                self._overdue_warned.add(t.id)
+                self.log(f"{t.id} teslim saati gecti, one alindi", "warn")
+        return [t for _, t in queued]
+
     def dispatch(self):
         """Siradaki gorevleri uygun robotlara ata. Atanan (robot, gorev) listesi doner."""
         out = []
-        for tid in list(self.order):
-            t = self.tasks[tid]
-            if t.state != "queued":
-                continue
+        for t in self.queued_in_dispatch_order():
             if t.kind == "goto":
                 r = self.robots[t.requested_robot]
                 if r.state in ("idle", "charging") and not r.task_id and not r.estop:
                     out.append(self._assign(t, r))
                 continue
+            weight = self.pallet_weight(t.pallet_id)
             cands = [r for r in self.robots.values() if self.robot_available(r)
-                     and (not t.requested_robot or r.name == t.requested_robot)]
+                     and (not t.requested_robot or r.name == t.requested_robot)
+                     and self._can_carry(r, weight)]
             if not cands:
                 continue
             sp = self.stations[t.pick]
@@ -258,9 +433,9 @@ class FleetCore:
         if t.kind == "transport":
             sp, sd = self.stations[t.pick], self.stations[t.drop]
             if ok:
-                sd.pallet = res.get("pallet") or sp.pallet
-                sd.since = self.clock()
+                pid = res.get("pallet") or sp.pallet or t.pallet_id
                 sp.pallet = None
+                self._put_pallet(pid, sd.name)
                 self.stats["done"] += 1
                 if r:
                     r.tasks_done += 1
@@ -306,7 +481,7 @@ class FleetCore:
                         self.zone_request(r.name, z, "release")
         self._battery_policy()
         self._traffic()
-        if self.auto:
+        if self.auto and self.mode != "erp":
             self._auto_production()
         return self.dispatch()
 
@@ -379,10 +554,11 @@ class FleetCore:
                 dst = free_in[0]
                 self.sim_actions.append({"op": "move_pallet", "pallet": s.pallet,
                                          "x": dst.x, "y": dst.y, "yaw": dst.yaw})
-                dst.pallet, dst.since = s.pallet, now
-                self.log(f"Tir {s.name} istasyonundan {s.pallet} paletini sevk etti, "
+                pid = s.pallet
+                self.log(f"Tir {s.name} istasyonundan {pid} paletini sevk etti, "
                          f"{dst.name} istasyonuna yeni mal geldi")
                 s.pallet = None
+                self._put_pallet(pid, dst.name)
                 self.stats["shipped"] += 1
         busy_robots = len(self._open_tasks())
         usable = sum(1 for r in self.robots.values() if r.state != "offline" and not r.estop)

@@ -1,7 +1,7 @@
 import pytest
 
 from yektemak_tasks.robot_profile import (agent_params, check, derive, lift_pid, load_profile,
-                                          polygon, port_world_name)
+                                          payload_kg, polygon, port_world_name)
 
 
 @pytest.mark.parametrize("name", ["small", "port_large"])
@@ -44,3 +44,13 @@ def test_agent_params_and_names():
     assert polygon([1.0, 0.5, -1.0, -0.5]) == "[[1.0, 0.5], [1.0, -0.5], [-1.0, -0.5], [-1.0, 0.5]]"
     assert port_world_name("small") == "port"
     assert port_world_name("port_large") == "port_large"
+
+
+def test_payload_capacity_per_profile():
+    small, large = load_profile("small"), load_profile("port_large")
+    assert payload_kg(small) == pytest.approx(500.0)
+    assert payload_kg(large) == pytest.approx(2000.0)
+    assert payload_kg(large) > payload_kg(small)
+    assert payload_kg({"load": {"mass": 1}}) is None
+    bad = dict(small, payload_kg=10.0)
+    assert any("payload_kg" in e for e in check(bad))
