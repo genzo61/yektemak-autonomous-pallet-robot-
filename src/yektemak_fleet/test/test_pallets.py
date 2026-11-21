@@ -230,3 +230,26 @@ def test_auto_ship_emits_pallet_moved():
             if e["type"] == "pallet.moved" and e["data"]["reason"] == "auto_ship"]
     assert len(ship) == 1 and ship[0]["from"] == "station:OUT_1"
     assert ship[0]["to"].startswith("station:IN_")
+
+
+def test_snapshot_has_phase6_fields_and_keeps_old_ones():
+    core = make()
+    t = running(core)
+    core.on_task_result({"id": t.id, "ok": False, "picked": True, "pallet": "pallet_1"})
+    core.set_estop("robot1", True)
+    snap = core.snapshot()
+    for old in ("t", "auto", "stats", "robots", "tasks", "stations", "locks", "holds", "lock_queue",
+                "events"):
+        assert old in snap
+    assert snap["mode"] == "manual" and snap["dispatch_enabled"] is True
+    assert snap["estop"] == {"robot1": True}
+    assert [a["kind"] for a in snap["alarms"]] == ["pallet_recovery"]
+    pal = {p["id"]: p["location"] for p in snap["pallets"]}
+    assert pal["pallet_1"] == "robot:robot1" and pal["pallet_2"] == "station:IN_2"
+    assert snap["tasks"][-1]["failure_code"] == "DROP_FAILED"
+    import json
+    json.dumps(snap)                      # /fleet/state JSON olarak yayinlanabilir
+    for i in range(25):                   # cozulmus alarmlar sinirli
+        a = core.raise_alarm("pallet_unknown", f"a{i}", level="warn")
+        core.resolve_alarm(a.id)
+    assert len(core.snapshot()["alarms"]) == 1 + 20

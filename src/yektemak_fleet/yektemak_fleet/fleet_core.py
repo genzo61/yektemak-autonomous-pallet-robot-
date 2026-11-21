@@ -1116,6 +1116,8 @@ class FleetCore:
     def snapshot(self):
         now = self.clock()
         recent = [self.tasks[i] for i in self.order[-40:]]
+        resolved = [a.id for a in self.alarms.values() if a.resolved is not None]
+        recent_alarms = set(resolved[-20:])     # acik alarmlar + son 20 cozulmus
         return {
             "t": round(now, 1),
             "auto": self.auto,
@@ -1129,4 +1131,12 @@ class FleetCore:
             "holds": self.holds,
             "lock_queue": self.lock_queue,
             "events": self.events[-40:],
+            # Faz 6 (panel v2 icin, eklemeli; eski panel bunlari yok sayar)
+            "mode": self.mode,
+            "dispatch_enabled": self.dispatch_enabled,
+            "dispatch_paused_reason": self.dispatch_paused_reason,
+            "estop": {r: bool(self.estop_state.get(r, False)) for r in self.robots},
+            "alarms": [asdict(a) for a in self.alarms.values()
+                       if a.resolved is None or a.id in recent_alarms],
+            "pallets": [asdict(p) for p in self.pallets.values()],
         }
