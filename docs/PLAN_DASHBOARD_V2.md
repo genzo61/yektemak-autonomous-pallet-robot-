@@ -1,6 +1,6 @@
 # Operatör paneli v2 — PLAN
 
-> Dal: `dashboard-v2` (`erp-integration` üzerinden). Durum: **onay bekliyor**.
+> Dal: `dashboard-v2` (`erp-integration` üzerinden). Durum: **uygulandı** (onay: 2026-11-21; 3 soru önerilen yönde cevaplandı).
 > Hedef: endüstriyel kontrol odası ekranı ve saha tableti için profesyonel, hızlı, okunaklı panel.
 > Faz 6'nın verilerini (siparişler, alarmlar, palet defteri, e-stop, atama durumu) kullanır.
 
@@ -236,3 +236,20 @@ Her adım sonunda: pytest (bütün paketler) + vitest + `npm run build` + `colco
 1. `POST /admin/auto` (otomatik üretim anahtarı) panelde **operator** rolüne açılsın mı? Önerim: evet.
 2. Panel kullanıcıları `~/.config/yektemak/users.yaml` + `tools/add_user.py` ile yönetilsin mi? Panelden kullanıcı yönetimi bu fazda yok.
 3. Canlı veri için SSE (R1, adım 10) bu fazda yapılsın mı, yoksa sonraya mı kalsın? Önerim: sonraya; önce ekranlar.
+
+## Uygulama notları
+
+- **Onaylanan kararlar:** `/admin/auto` operator+; kullanıcılar `users.yaml` + `tools/add_user.py`; SSE sonraya bırakıldı.
+- **Paket boyutu** (`npm run build`):
+  - İlk açılış: ana parça 210 KB (gzip 68 KB) + girişten sonra yüklenen roslib 62 KB (gzip 19 KB).
+  - Ekranlar ayrı parçalar halinde 1–9 KB arası.
+  - Bütün JS toplamı 306 KB (hedef 300 KB, 6 KB aşıldı). Aşım, giriş öncesinde yüklenmeyen roslib'den geliyor.
+  - CSS 21 KB.
+- **Testler:**
+  - Vitest 35 test: e-stop onayı, rol gizleme, bayat veri, iptal akışı, kurtarma sihirbazı, KPI, i18n anahtar eşitliği, grafik dönüşümleri.
+  - pytest'e 30 test eklendi: giriş/oturum 11, panel uçları 6, dashboard_server 3 + diğerleri. Toplam 171.
+- **Canlı kontrol** `light_fleet` ile yapıldı. Proxy üzerinden giriş, sipariş, iptal ve kurtarma alarmı çalıştı. Ekran görüntüleri başsız Chrome ile alındı: `docs/images/panel_v2_*.png`.
+- **Hafif filo:** `light_fleet.launch` artık port_large ölçülerini ve kapasitesini filo yöneticisine veriyor (harita ölçeği ve `payload_kg`).
+- **Bilinen sınırlamalar:**
+  - Filonun olay metinleri (`/fleet/state` events) sunucudan Türkçe gelir; İngilizce arayüzde de Türkçe görünür.
+  - Liman bölge etiketleri üretilmiş istasyon dosyasından gelir.
