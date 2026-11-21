@@ -11,6 +11,7 @@ from yektemak_tasks.robot_profile import load_profile, payload_kg
 ROBOTS = [f"robot{i}" for i in range(1, 11)]
 HOMES = ["CH_1", "CH_2", "CH_3", "CH_1", "CH_2", "CH_3", "CH_1", "CH_2", "CH_3", "CH_1"]
 HOME_XY = [0.0, 10.0, 0.0, 13.0, 0.0, 16.0]
+PROFILE = load_profile("port_large")
 
 
 def generate_launch_description():
@@ -34,8 +35,12 @@ def generate_launch_description():
                                                  "mode": lc("mode"), "api_port": lc("api_port"),
                                                  "resume_dispatch_on_restore": lc("resume_dispatch_on_restore"),
                                                  "events_file": lc("events_file"),
-                                                 # port_large istasyon duzeni -> ayni profilin kapasitesi
-                                                 "payload_kg": payload_kg(load_profile("port_large")) or 0.0,
+                                                 # port_large istasyon duzeni -> ayni profilin kapasitesi ve olculeri
+                                                 "payload_kg": payload_kg(PROFILE) or 0.0, "profile": "port_large",
+                                                 "robot_length": PROFILE["body"]["length"],
+                                                 "robot_width": PROFILE["body"]["width"],
+                                                 "load_length": PROFILE["load"]["length"],
+                                                 "load_width": PROFILE["load"]["width"],
                                                  "erp_locations_file": os.path.join(
                                                      fleet, "config", "port_erp_locations.yaml")}]),
         Node(package="yektemak_extensions", executable="light_fleet", name="light_fleet",

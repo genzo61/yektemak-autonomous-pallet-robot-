@@ -8,8 +8,8 @@ export function niceMax(v) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
 }
 
-export function Bars({ data, height = 220, title, format = (v) => v, labelEvery = 1 }) {
-  const W = 720, H = height, L = 36, B = 26, T = 14;
+export function Bars({ data, height = 300, width = 1400, title, format = (v) => v, labelEvery = 1 }) {
+  const W = width, H = height, L = 44, B = 30, T = 18;
   const max = niceMax(Math.max(0, ...data.map((d) => d.value)));
   const bw = (W - L - 8) / Math.max(1, data.length);
   const y = (v) => T + (H - T - B) * (1 - v / max);
@@ -38,7 +38,7 @@ export function Bars({ data, height = 220, title, format = (v) => v, labelEvery 
 }
 
 export function HBars({ data, title, format = (v) => v, max: fixedMax, err }) {
-  const row = 30, L = 130, W = 720, H = Math.max(1, data.length) * row + 8;
+  const row = 30, L = 210, W = 760, H = Math.max(1, data.length) * row + 8;
   const max = fixedMax || niceMax(Math.max(0, ...data.map((d) => d.value)));
   return (
     <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title}>

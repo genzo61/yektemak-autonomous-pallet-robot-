@@ -275,7 +275,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .chart .gridline { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 4; }
 .chart .bar { fill: var(--accent); }
 .chart .bar.err { fill: var(--err); }
-.chart text { fill: var(--text-dim); font-size: 11px; font-family: var(--font); }
+.chart text { fill: var(--text-dim); font-size: 14px; font-family: var(--font); }
 .chart .val { fill: var(--text); font-weight: 600; }
 
 /* ---------------------------------------------------------------- giris */
@@ -303,3 +303,4 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 }
 @media (max-width: 560px) { .content { padding: 12px; } .kpis { grid-template-columns: 1fr 1fr; } .kv { grid-template-columns: 110px 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.content > .seg { align-self: flex-start; }
