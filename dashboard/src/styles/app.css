@@ -193,7 +193,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .map-svg.dragging { cursor: grabbing; }
 .map-tools { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
 .map-tools .btn { width: 40px; min-height: 40px; padding: 0; background: var(--surface); }
-.map-legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 8px 14px; font-size: 0.8rem; color: var(--text-dim); border-top: 1px solid var(--border); }
+.map-legend { list-style: none; margin: 0; display: flex; gap: 14px; flex-wrap: wrap; padding: 8px 14px; font-size: 0.8rem; color: var(--text-dim); border-top: 1px solid var(--border); }
 .map-legend i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; border: 2px solid var(--text-dim); border-radius: 2px; }
 .map-legend .lg-pallet { background: var(--pallet); border-color: var(--pallet-edge); }
 .map-legend .lg-reserved { border-style: dashed; }
