@@ -49,6 +49,7 @@ class FleetService:
         self.lock = lock or threading.RLock()
         self.idempotency_ttl = idempotency_ttl
         self._idem_mem = {}          # store yoksa (bellek modu)
+        self.after_estop = None      # ROS kabugu: e-stop'u zamanlayiciyi beklemeden yayinla
 
     @property
     def site(self):
@@ -348,6 +349,8 @@ class FleetService:
             rej = self.core.set_estop(robot, on, by=principal.name)
             if rej:
                 return rejection(rej)
+            if self.after_estop:
+                self.after_estop()
             return 200, {"estop": {r.name: r.estop for r in self.core.robots.values()}}, {}
 
     # ------------------------------------------------------------------ yonetim

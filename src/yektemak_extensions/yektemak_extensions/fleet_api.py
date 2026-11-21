@@ -1,4 +1,8 @@
-"""TOS/WMS benzetimi icin kucuk, surumlu REST API."""
+"""TOS/WMS benzetimi icin kucuk, surumlu REST API (v1, kimlik dogrulamasiz).
+
+ERP entegrasyonu icin kimlik dogrulamali, senkron API v2'yi kullanin (fleet_manager surecinde,
+varsayilan 127.0.0.1:8091; docs/PHASE6_ERP.md). v1 varsayilan olarak sadece yerel arayuze
+baglanir; host:=0.0.0.0 yalnizca guvenilir agda kullanilmali."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -14,6 +18,9 @@ class FleetApi(Node):
     def __init__(self):
         super().__init__("fleet_api")
         self.declare_parameter("port", 8090)
+        self.declare_parameter("host", "127.0.0.1")
+        self.declare_parameter("cors_origins", "")     # virgulle ayrilmis; bos = CORS basligi yok
+        origins = {o.strip() for o in self.get_parameter("cors_origins").value.split(",") if o.strip()}
         self.state, self.metrics = {}, {}
         self.lock = threading.Lock()
         self.command = self.create_publisher(String, "/fleet/command", 10)
@@ -26,7 +33,10 @@ class FleetApi(Node):
                 body = json.dumps(payload, ensure_ascii=False).encode()
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Access-Control-Allow-Origin", "*")
+                origin = self.headers.get("Origin")
+                if origin and origin in origins:
+                    self.send_header("Access-Control-Allow-Origin", origin)
+                    self.send_header("Vary", "Origin")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -67,10 +77,12 @@ class FleetApi(Node):
             def log_message(self, fmt, *args):
                 node.get_logger().debug(fmt % args)
 
-        self.server = ThreadingHTTPServer(("0.0.0.0", int(self.get_parameter("port").value)), Handler)
+        host = self.get_parameter("host").value
+        self.server = ThreadingHTTPServer((host, int(self.get_parameter("port").value)), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        self.get_logger().info(f"Filo REST API: http://0.0.0.0:{self.server.server_port}/api/v1/state")
+        self.get_logger().info(f"Filo REST API v1: http://{host}:{self.server.server_port}/api/v1/state "
+                               "(kimlik dogrulamasiz; ERP icin API v2)")
 
     def cache(self, target, raw):
         try:

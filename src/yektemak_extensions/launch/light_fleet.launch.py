@@ -2,6 +2,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -14,11 +16,22 @@ def generate_launch_description():
     fleet = get_package_share_directory("yektemak_fleet")
     stations = os.path.join(fleet, "config", "port_large_stations.yaml")
     cfg = os.path.join(fleet, "config", "port_fleet.yaml")
+    lc = LaunchConfiguration
     return LaunchDescription([
+        DeclareLaunchArgument("db_path", default_value="~/.local/share/yektemak/fleet_light.db"),
+        DeclareLaunchArgument("fresh_db", default_value="false"),
+        DeclareLaunchArgument("mode", default_value="manual", description="manual | auto | erp"),
+        DeclareLaunchArgument("api_port", default_value="8091"),
+        DeclareLaunchArgument("resume_dispatch_on_restore", default_value="false"),
         Node(package="yektemak_fleet", executable="fleet_manager", name="fleet_manager",
              output="screen", parameters=[cfg, {"use_sim_time": False, "stations_file": stations,
                                                  "robots": ROBOTS, "homes": HOMES,
-                                                 "expected_world_model": ""}]),
+                                                 "expected_world_model": "",
+                                                 "db_path": lc("db_path"), "fresh_db": lc("fresh_db"),
+                                                 "mode": lc("mode"), "api_port": lc("api_port"),
+                                                 "resume_dispatch_on_restore": lc("resume_dispatch_on_restore"),
+                                                 "erp_locations_file": os.path.join(
+                                                     fleet, "config", "port_erp_locations.yaml")}]),
         Node(package="yektemak_extensions", executable="light_fleet", name="light_fleet",
              output="screen", parameters=[{"robots": ROBOTS, "homes": HOME_XY}]),
         Node(package="yektemak_extensions", executable="fleet_metrics", name="fleet_metrics",
