@@ -147,6 +147,7 @@ class Alarm:
     resolved: Optional[float] = None
     resolution: Optional[str] = None
     by: Optional[str] = None
+    subject: Optional[str] = None   # genel konu anahtari (ornek: webhook abonesi adi)
 
 
 @dataclass
@@ -275,9 +276,10 @@ class FleetCore:
 
     # ------------------------------------------------------------------ alarmlar
     @_uow
-    def raise_alarm(self, kind, message, level="error", robot=None, pallet_id=None, task_id=None):
+    def raise_alarm(self, kind, message, level="error", robot=None, pallet_id=None, task_id=None,
+                    subject=None):
         a = Alarm(self._next_alarm, kind, message, level, robot, pallet_id, task_id,
-                  created=self.clock())
+                  created=self.clock(), subject=subject)
         self._next_alarm += 1
         self.alarms[a.id] = a
         self.log(f"ALARM: {message}", level, robot=robot)
@@ -295,6 +297,15 @@ class FleetCore:
         self.log(f"Alarm {a.id} cozuldu: {a.resolution}" + (f" ({by})" if by else ""), robot=a.robot)
         self._emit("alarm.resolved", alarm=asdict(a))
         return a, None
+
+    @_uow
+    def raise_alarm_once(self, kind, subject, message, level="error"):
+        """Ayni (tur, konu) icin acik alarm varsa yenisini acma (ornek: webhook kesintisi
+        sirasinda her dead olay icin ayri alarm -> alarm olayi -> dead dongusunu onler)."""
+        for a in self.open_alarms():
+            if a.kind == kind and a.subject == subject:
+                return a
+        return self.raise_alarm(kind, message, level, subject=subject)
 
     def open_alarms(self):
         return [a for a in self.alarms.values() if a.resolved is None]

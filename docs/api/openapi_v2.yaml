@@ -760,7 +760,7 @@ components:
         event_seq: {type: integer}
         event_type: {type: string}
         subscriber: {type: string}
-        status: {type: string, enum: [pending, sent, dead]}
+        status: {type: string, enum: [pending, sent, dead, skipped]}
         attempts: {type: integer}
         next_attempt_at: {type: string, format: date-time, nullable: true}
         last_error: {type: string, nullable: true}
