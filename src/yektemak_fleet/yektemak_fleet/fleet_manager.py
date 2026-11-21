@@ -112,6 +112,7 @@ class FleetManager(Node):
         self.svc = FleetService(self.core, self.locations)
         self.lock = self.svc.lock
         self.svc.after_estop = self.flush_estop
+        self.svc.sim_hook = self._command     # panel: baz istasyonu / hava / engel / aktorler
         # Panel icin senaryo bilgisi: hangi harita, bolge adlari/cerceveleri
         self.meta = {"scenario": data.get("scenario", "factory"), "map": data.get("map", "map"),
                      "zones": data.get("zones"), "base_down": False,

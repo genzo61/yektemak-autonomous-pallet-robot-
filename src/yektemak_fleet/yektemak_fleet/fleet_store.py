@@ -177,6 +177,17 @@ class FleetStore:
         args.append(limit)
         return [dict(r) for r in self.conn.execute(q, args)]
 
+    def events_for_order(self, order_id):
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(
+                "SELECT * FROM events WHERE json_extract(payload, '$.data.order_id') = ? ORDER BY seq",
+                (order_id,))]
+
+    def tasks_updated_since(self, since):
+        with self.lock:
+            return [json.loads(r[0]) for r in self.conn.execute(
+                "SELECT data FROM tasks WHERE updated >= ?", (since,))]
+
     def last_event_seq(self):
         return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()[0]
 

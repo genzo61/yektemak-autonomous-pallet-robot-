@@ -26,6 +26,7 @@ tags:
   - name: operator
   - name: admin
   - name: health
+  - name: panel
 
 paths:
   /orders:
@@ -378,7 +379,7 @@ paths:
   /admin/auto:
     post:
       tags: [admin]
-      summary: Otomatik uretim bayragi (sadece manual modda)
+      summary: Otomatik uretim bayragi (sadece manual modda; rol operator+)
       requestBody:
         required: true
         content:
@@ -443,6 +444,121 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
 
+  /auth/login:
+    post:
+      tags: [panel]
+      summary: Operator paneli girisi (kullanici/parola)
+      description: |
+        Basarili giriste HttpOnly, SameSite=Strict `yk_session` cerezi doner (12 saat, 30 dk hareketsizlik).
+        `X-Requested-With` basligi zorunludur. IP basina dakikada 5 basarisiz denemeden sonra 429.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string}
+                password: {type: string, format: password}
+      responses:
+        '200': {description: 'Giris basarili (Set-Cookie: yk_session=...)'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {description: X-Requested-With basligi eksik (CSRF)}
+        '429': {description: Cok fazla basarisiz deneme}
+  /auth/logout:
+    post:
+      tags: [panel]
+      summary: Oturumu kapat (cerez silinir)
+      responses:
+        '200': {description: Cikis yapildi}
+  /auth/me:
+    get:
+      tags: [panel]
+      summary: Gecerli kullanici (oturum ya da API anahtari)
+      responses:
+        '200':
+          description: Kullanici
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: {type: string}
+                  role: {type: string, enum: [erp, operator, admin]}
+                  via: {type: string, enum: [session, key]}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /operator/orders:
+    post:
+      tags: [operator]
+      summary: Panelden elle siparis (external_ref istege bagli, kaynak operator)
+      description: Rol operator+. auto modunda da aciktir. Govde POST /orders ile ayni, external_ref zorunlu degil.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderCreate'}
+      responses:
+        '201':
+          description: Olusturuldu
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /orders/{id}/timeline:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [orders]
+      summary: Siparisin olaylari zaman sirasiyla
+      responses:
+        '200':
+          description: Olaylar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Event'}}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /analytics:
+    get:
+      tags: [orders]
+      summary: Son N saatin verim, kullanim, sure ve hata kodu ozeti
+      parameters:
+        - {name: hours, in: query, schema: {type: integer, minimum: 1, maximum: 336, default: 24}}
+      responses:
+        '200': {description: 'throughput[], done, failed, cancelled, duration_s{mean,p50,p90}, failure_codes{}, robots[]'}
+  /robots/{name}/goto:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [operator]
+      summary: Robotu istasyona gonder (target bossa kendi sarj istasyonuna)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target: {type: string}
+      responses:
+        '201': {description: Gorev olusturuldu}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
+  /sim/{kind}:
+    parameters:
+      - {name: kind, in: path, required: true, schema: {type: string, enum: [base_station, environment]}}
+    post:
+      tags: [operator]
+      summary: Simulasyon kontrolleri (RTK baz istasyonu, hava, test engeli, aktorler)
+      description: 'base_station: {"down": bool}; environment: {"weather": clear|rain|fog, "obstacle": spawn|remove, "x", "y", "actors": bool}. Simulasyon yoksa 409 SIM_UNAVAILABLE.'
+      responses:
+        '200': {description: Uygulandi}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
   /healthz:
     get:
       tags: [health]
