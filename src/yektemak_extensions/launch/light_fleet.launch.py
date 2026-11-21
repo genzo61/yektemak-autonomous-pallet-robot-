@@ -5,6 +5,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from yektemak_tasks.robot_profile import load_profile, payload_kg
 
 
 ROBOTS = [f"robot{i}" for i in range(1, 11)]
@@ -33,6 +34,8 @@ def generate_launch_description():
                                                  "mode": lc("mode"), "api_port": lc("api_port"),
                                                  "resume_dispatch_on_restore": lc("resume_dispatch_on_restore"),
                                                  "events_file": lc("events_file"),
+                                                 # port_large istasyon duzeni -> ayni profilin kapasitesi
+                                                 "payload_kg": payload_kg(load_profile("port_large")) or 0.0,
                                                  "erp_locations_file": os.path.join(
                                                      fleet, "config", "port_erp_locations.yaml")}]),
         Node(package="yektemak_extensions", executable="light_fleet", name="light_fleet",
