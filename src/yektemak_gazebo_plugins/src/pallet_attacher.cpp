@@ -127,11 +127,18 @@ private:
       fut = pending_->result.get_future();
     }
     if (fut.wait_for(std::chrono::seconds(3)) != std::future_status::ready) {
-      std::lock_guard<std::mutex> lock(mutex_);
-      pending_.reset();
-      res->success = false;
-      res->message = "Zaman asimi (simulasyon calismiyor olabilir)";
-      return;
+      std::unique_lock<std::mutex> lock(mutex_);
+      if (pending_) {
+        // PreUpdate istegi hic almadi: guvenle iptal edilir.
+        pending_.reset();
+        res->success = false;
+        res->message = "Zaman asimi (simulasyon calismiyor olabilir)";
+        return;
+      }
+      // PreUpdate istegi tam zaman asimi aninda aldi; sonuc o adimda yazilir,
+      // gercek sonucu bekle (aksi halde palet bagliyken success=false donerdi).
+      lock.unlock();
+      fut.wait();
     }
     auto r = fut.get();
     res->success = r.first;
