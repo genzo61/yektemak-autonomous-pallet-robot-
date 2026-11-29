@@ -81,3 +81,42 @@ Biçim: `dosya:satır | önem | sorun | önerilen düzeltme`. Tekrarlar birleşt
 - T3 Eklenti içi rclcpp (eklenti×robot başına executor) vs gz konuları + ros_gz_bridge.
 - T4 gpu_lidar GPU/EGL gerektirir; GPU'suz yedek yol gerekli mi?
 - T5 behavior_server'ı collision_monitor'dan geçirmek (O15).
+
+## Durum (2026-11-29, düzeltme ve doğrulama sonrası)
+
+Simülasyon sonuçları: [results_jazzy.md](results_jazzy.md).
+
+### Düzeltilenler
+| Bulgu | Commit | Not |
+|-------|--------|-----|
+| K1 slam_toolbox lifecycle | b61847a | S4'te `active` doğrulandı |
+| Y1 lift_controller.cpp izlenmiyor | 6a29d76 | WIP temel commit'i |
+| Y2 behavior_server local/global_frame | 6bebf05 | |
+| Y3, Y4 ARDUPILOT_SITL (Jazzy paketleri, PEP 668 venv) | 12804fe | |
+| O1 eklenti executor kapanış kilidi (NodeSpinner) | fcad2f2 | |
+| O2 pallet_attacher zaman aşımı yarışı | c7e952e | |
+| O3 spawn'a dünya adı | df852e5 | `create` zaten yeniden deniyor; risk düşüktü |
+| O4 behavior_server konu parametre adları | a0cf17e | |
+| O5 bt_navigator odom_topic göreli | 828e563 | |
+| O6 route_server parametre bölümü | c051c2a | S5'te Nav2 lifecycle aktif |
+| O7 gz_tools_vendor/gz_sim_vendor bağımlılığı | ebbb9c4, 1adac01 | |
+| O8 dünya kontrolü boş listede yeniden deneme | 8128aa2 | S6'da "dogrulandi" |
+| O9 gz-plugin COMPONENTS register | 13ab38c | |
+| O10 bringup exec_depend | 006a31d | |
+| O11 dashboard engines | d878a86 | `npm ci` EBADENGINE uyarısı vermedi |
+| O12, O14 README Classic kalıntıları, sürüş modeli | b9fa627 | |
+| O13 port_large.world tutarlılığı | aa66709 | Üretici sayacı düzeltildi; dünyalar birebir |
+| T1 lift kararı: gz eklentisi kalıcı | 7c8b320 | position_controllers kaldırıldı |
+| T2 sürüş kararı: kuvvet + PI kalıcı | b9fa627 | README'de belgelendi |
+| (yeni) DART bullet çarpışma algılayıcısı | fad2a30 | 2 robotta RTF 0.4–0.5 → ~1.0 |
+| (yeni) CycloneDDS katılımcı indeksi + loopback/unicast | 543b9c6, a1e7655 | |
+
+### Kalanlar (sonraya)
+- O15 behavior_server'ı collision_monitor'dan geçirmek (davranış değişikliği, T5).
+- **Performans:** port_demo'da 3 robotta RTF 0.11–0.19 (toplam CPU doygun; Python düğümleri robot_agent,
+  scan_merger, lidar_odometry, rtk_simulator, scan_conditioner ve 7 lifecycle_manager). Optimizasyon kullanıcı kararıyla sonraya.
+- S5 bırakma hatası AMCL saçılmasına duyarlı (1 örnek 12.8 cm).
+- T3 eklenti içi rclcpp ve köprü mimarisi; T4 GPU'suz yedek lidar yolu.
+- Yukarıdaki DÜŞÜK listesinin tamamı.
+- npm audit: 5 açık, hepsi geliştirme bağımlılığı (vitest, esbuild); üretimde 0.
+- ArduPilot SITL yolu doğrulanmadı (SITL kurulu değil).

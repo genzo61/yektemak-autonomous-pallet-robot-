@@ -39,6 +39,20 @@ Classic'ten Harmonic'e değişenler:
 lifecycle aktivasyonu takıldı). Nav2 Jazzy: plugin adları `paket::Sınıf` biçiminde, `plugin_lib_names`
 listesi yok, haritayı launch argümanı verir.
 
+CycloneDDS bu makinede **yalnız loopback + unicast** çalışacak şekilde ayarlanır (`env_jazzy.sh`,
+`fleet_demo`/`port_demo`). LAN multicast ile ~90 süreç her paketle uyanıyordu, ayrıca simülasyon
+trafiği yerel ağa sızıyordu. Gerçek robot ya da çok makineli kurulumda `CYCLONEDDS_URI`'yi kendiniz verin.
+Dünyalar DART fiziğini `bullet` çarpışma algılayıcısıyla kullanır (varsayılan FCL'de 2 robotta RTF 0.4–0.5 idi).
+
+**Jazzy doğrulama durumu (2026-11-29):** tek robot, lift, palet, SLAM, iki palet görevi ve 2 robotlu filo
+demosu (15 dk, RTF 0.42–0.59) geçti. 3 robotlu `port_demo`'da toplam CPU doyuyor (RTF 0.11–0.19);
+optimizasyon bekliyor. ArduPilot SITL yolu doğrulanmadı. Ayrıntılar:
+[docs/migration/results_jazzy.md](docs/migration/results_jazzy.md),
+[docs/migration/AUDIT_JAZZY.md](docs/migration/AUDIT_JAZZY.md).
+
+Demoyu tekrar başlatırken önceki (yarıda kesilmiş) koşunun filo durumu sqlite'tan geri yüklenir ve
+paletler için kurtarma alarmı açılır. Temiz başlangıç için `fresh_db:=true` verin.
+
 Hibrit dizüstünde (Intel + NVIDIA, PRIME on-demand) launch dosyaları Gazebo'yu NVIDIA'da render eder.
 `gui:=false` iken sunucu `--headless-rendering` ile çalışır (LiDAR'lar GPU'da render edilir).
 
