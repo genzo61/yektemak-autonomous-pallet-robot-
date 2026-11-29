@@ -34,10 +34,15 @@ def generate_launch_description():
         # Nav2 dugumleri ayri process: varsayilan 10 otomatik participant yetmez.
         SetEnvironmentVariable(
             "CYCLONEDDS_URI",
-            "<CycloneDDS><Domain><Discovery>"
-            "<ParticipantIndex>auto</ParticipantIndex>"
+            "<CycloneDDS><Domain>"
+            # Tek makine: loopback + unicast. LAN multicast ile her surec her paketle
+            # uyaniyordu (3 robotta 28+ recvMC is parcacigi, RTF 0.1-0.2).
+            "<General><Interfaces><NetworkInterface address=\"127.0.0.1\"/></Interfaces>"
+            "<AllowMulticast>false</AllowMulticast></General>"
+            "<Discovery><ParticipantIndex>auto</ParticipantIndex>"
             "<MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>"
-            "</Discovery></Domain></CycloneDDS>"),
+            "<Peers><Peer address=\"localhost\"/></Peers></Discovery>"
+            "</Domain></CycloneDDS>"),
         DeclareLaunchArgument("rviz", default_value="false"),
         DeclareLaunchArgument("auto", default_value="false"),
         include("yektemak_bringup", "fleet_sim.launch.py", {"gui": gui, "rviz": rviz}),

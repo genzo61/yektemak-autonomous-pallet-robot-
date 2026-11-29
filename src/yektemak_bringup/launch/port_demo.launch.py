@@ -106,10 +106,15 @@ def rmw_env(context):
         # yaklasik 60 participant acar; araligi tum filo icin yeterli tut.
         actions.append(SetEnvironmentVariable(
             "CYCLONEDDS_URI",
-            "<CycloneDDS><Domain><Discovery>"
-            "<ParticipantIndex>auto</ParticipantIndex>"
+            "<CycloneDDS><Domain>"
+            # Tek makine: loopback + unicast. LAN multicast ile her surec her paketle
+            # uyaniyordu (3 robotta 28+ recvMC is parcacigi, RTF 0.1-0.2).
+            "<General><Interfaces><NetworkInterface address=\"127.0.0.1\"/></Interfaces>"
+            "<AllowMulticast>false</AllowMulticast></General>"
+            "<Discovery><ParticipantIndex>auto</ParticipantIndex>"
             "<MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>"
-            "</Discovery></Domain></CycloneDDS>"))
+            "<Peers><Peer address=\"localhost\"/></Peers></Discovery>"
+            "</Domain></CycloneDDS>"))
     return actions
 
 
