@@ -73,12 +73,18 @@ def gz_world_actions(world, gui):
     return env + [gz, bridge]
 
 
-def gz_spawn_node(ns_topic, name, x, y, yaw, z="0.01"):
-    """robot_description konusundan robotu gz'ye ekler (cikinca biter)."""
+def gz_spawn_node(ns_topic, name, x, y, yaw, z="0.01", world=None):
+    """robot_description konusundan robotu gz'ye ekler (cikinca biter).
+
+    world: biliniyorsa dunya adi; verilmezse create /gazebo/worlds servisini sorar.
+    """
+    args = ["-topic", ns_topic, "-name", name,
+            "-x", str(x), "-y", str(y), "-z", str(z), "-Y", str(yaw)]
+    if world:
+        args = ["-world", world] + args
     return Node(
         package="ros_gz_sim", executable="create", output="screen", name=f"spawn_{name}",
-        arguments=["-topic", ns_topic, "-name", name,
-                   "-x", str(x), "-y", str(y), "-z", str(z), "-Y", str(yaw)],
+        arguments=args,
     )
 
 

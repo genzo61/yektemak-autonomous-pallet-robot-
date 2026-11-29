@@ -19,7 +19,7 @@ from launch_ros.substitutions import FindPackageShare
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gazebo_guard import check_no_running_gazebo  # noqa: E402
-from gz_common import gz_sensor_bridge, gz_spawn_node, gz_world_actions  # noqa: E402
+from gz_common import gz_sensor_bridge, gz_spawn_node, gz_world_actions, world_name  # noqa: E402,E501
 
 
 def setup(context):
@@ -38,7 +38,8 @@ def setup(context):
         package="robot_state_publisher", executable="robot_state_publisher", output="screen",
         parameters=[{"robot_description": robot_description, "use_sim_time": True}],
     )
-    spawn_robot = gz_spawn_node("robot_description", "yektemak_robot", x, y, yaw)
+    spawn_robot = gz_spawn_node("robot_description", "yektemak_robot", x, y, yaw,
+                                world=world_name(world))
 
     # controller_manager/spawner yerine yektemak_tasks/controller_starter (bkz. o dosya)
     start_controllers = RegisterEventHandler(OnProcessExit(
