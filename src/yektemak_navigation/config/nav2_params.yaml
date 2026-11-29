@@ -186,6 +186,22 @@ waypoint_follower:
     stop_on_failure: false
     waypoint_task_executor_plugin: wait_at_waypoint
     wait_at_waypoint: {plugin: 'nav2_waypoint_follower::WaitAtWaypoint', enabled: true, waypoint_pause_duration: 200}
+route_server:
+  # Jazzy nav2_bringup (navigation_launch.py) bu dugumu her zaman baslatir; graf
+  # verilmedigi icin rota ozelligi kullanilmaz, bolum yalnizca configure icin.
+  ros__parameters:
+    use_sim_time: true
+    base_frame: base_footprint
+    boundary_radius_to_achieve_node: 1.0
+    radius_to_achieve_node: 2.0
+    smooth_corners: true
+    operations: ["AdjustSpeedLimit", "ReroutingService", "CollisionMonitor"]
+    ReroutingService: {plugin: "nav2_route::ReroutingService"}
+    AdjustSpeedLimit: {plugin: "nav2_route::AdjustSpeedLimit"}
+    CollisionMonitor: {plugin: "nav2_route::CollisionMonitor", max_collision_dist: 3.0}
+    edge_cost_functions: ["DistanceScorer", "CostmapScorer"]
+    DistanceScorer: {plugin: "nav2_route::DistanceScorer"}
+    CostmapScorer: {plugin: "nav2_route::CostmapScorer"}
 velocity_smoother:
   ros__parameters:
     use_sim_time: true
