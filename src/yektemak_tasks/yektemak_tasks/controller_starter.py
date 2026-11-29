@@ -2,7 +2,9 @@
 
 controller_manager/spawner yogun CPU altinda servis cagrisi zaman asimina dusunce
 yeniden deniyor, controller "zaten yuklu" oldugu icin hata verip olebiliyor;
-controller yuklu kaliyor ama aktif olmuyor (lift hic hareket etmiyor). Bu dugum:
+controller yuklu kaliyor ama aktif olmuyor (main/Humble: lift bu yuzden hareket etmiyordu;
+Jazzy: lift yektemak LiftController gz eklentisinde, burada yalnizca
+joint_state_broadcaster baslatilir). Bu dugum:
   * controller yoneticisinin mevcut durumunu sorar,
   * eksik adimlari (yukle -> yapilandir -> aktive et) uzun zaman asimlariyla yapar,
   * "zaten yuklu / zaten aktif" durumlarini normal kabul eder, gerekirse tekrar dener.
