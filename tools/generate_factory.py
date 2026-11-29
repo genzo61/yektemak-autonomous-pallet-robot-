@@ -270,6 +270,8 @@ def write_world():
     </plugin>
     <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
     <physics name="default_physics" type="dart">
+      <!-- Varsayilan FCL carpisma algilayicisi 2 robotta RTF 0.4-0.5; bullet ile ~1.0 -->
+      <dart><collision_detector>bullet</collision_detector></dart>
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1.0</real_time_factor>
       <real_time_update_rate>1000</real_time_update_rate>
