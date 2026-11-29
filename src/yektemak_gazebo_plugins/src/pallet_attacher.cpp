@@ -1,21 +1,36 @@
-// Yektemak palet baglayici Gazebo plugin'i
+// Yektemak palet baglayici (Gazebo Harmonic / gz-sim 8 sistemi)
 //
 // Neden gerekli?
-//   Robotu gazebo_ros_planar_move suruyor. Bu plugin linklerin hizini disaridan
-//   zorladigi icin ODE'nin surtunme cozucusu ustteki paleti tasiyamiyor; palet
-//   robotun ustunden kayiyor. Gercek robotta palet lift tablasina yuk agirligi
-//   ve surtunmeyle kilitlenir; simulasyonda bunu sabit bir eklemle taklit ederiz.
+//   Robotu planar_drive suruyor (govde hizi disaridan zorlanir). Bu durumda
+//   surtunme ustteki paleti tasiyamiyor; palet robotun ustunden kayiyor.
+//   Gercek robotta palet lift tablasina yuk agirligi ve surtunmeyle kilitlenir;
+//   simulasyonda bunu sabit (detachable) bir eklemle taklit ederiz.
 //
-// Kullanim (robot URDF icinde):
-//   <plugin name="pallet_attacher" filename="libyektemak_pallet_attacher.so">
+// SDF:
+//   <plugin name="yektemak::PalletAttacher" filename="yektemak_pallet_attacher">
+//     <namespace>/robot1</namespace>
 //     <parent_link>lift_platform_link</parent_link>
 //     <target_prefix>pallet</target_prefix>
 //   </plugin>
 //
-// Servis:  /pallet_attacher/attach  (std_srvs/SetBool)
+// Servis:  <ns>/pallet_attacher/attach  (std_srvs/SetBool)
 //   data=true  -> lift tablasinin tam ustundeki paleti bagla
 //   data=false -> bagli paleti birak
-// Konu:    /pallet_attacher/attached (std_msgs/String, bagli paletin adi ya da "")
+// Konu:    <ns>/pallet_attacher/attached (std_msgs/String, bagli paletin adi ya da "")
+
+#include <gz/plugin/Register.hh>
+#include <gz/sim/Link.hh>
+#include <gz/sim/Model.hh>
+#include <gz/sim/System.hh>
+#include <gz/sim/Util.hh>
+#include <gz/sim/components/DetachableJoint.hh>
+#include <gz/sim/components/Model.hh>
+#include <gz/sim/components/Name.hh>
+#include <gz/sim/components/ParentEntity.hh>
+
+#include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/string.hpp>
+#include <std_srvs/srv/set_bool.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -23,49 +38,74 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
-#include <gazebo/common/Plugin.hh>
-#include <gazebo/physics/physics.hh>
-#include <gazebo_ros/node.hpp>
-#include <rclcpp/rclcpp.hpp>
-#include <std_msgs/msg/string.hpp>
-#include <std_srvs/srv/set_bool.hpp>
+#include "ros_util.hpp"
 
 namespace yektemak
 {
 
-class PalletAttacher : public gazebo::ModelPlugin
+class PalletAttacher
+  : public gz::sim::System,
+  public gz::sim::ISystemConfigure,
+  public gz::sim::ISystemPreUpdate
 {
 public:
-  void Load(gazebo::physics::ModelPtr model, sdf::ElementPtr sdf) override
+  ~PalletAttacher() override
   {
-    model_ = model;
-    world_ = model->GetWorld();
-    ros_node_ = gazebo_ros::Node::Get(sdf);
+    spinner_.stop();
+  }
 
-    parent_link_name_ = sdf->Get<std::string>("parent_link", "lift_platform_link").first;
-    target_prefix_ = sdf->Get<std::string>("target_prefix", "pallet").first;
-    max_xy_ = sdf->Get<double>("max_xy_distance", 0.25).first;
-    max_yaw_ = sdf->Get<double>("max_yaw_error", 0.35).first;
+  void Configure(
+    const gz::sim::Entity & entity, const std::shared_ptr<const sdf::Element> & sdf,
+    gz::sim::EntityComponentManager & ecm, gz::sim::EventManager &) override
+  {
+    model_ = gz::sim::Model(entity);
+    if (!model_.Valid(ecm)) {
+      gzerr << "PalletAttacher bir modele eklenmeli" << std::endl;
+      return;
+    }
+    auto ns = sdfGet<std::string>(sdf, "namespace", "");
+    parent_link_name_ = sdfGet<std::string>(sdf, "parent_link", "lift_platform_link");
+    target_prefix_ = sdfGet<std::string>(sdf, "target_prefix", "pallet");
+    max_xy_ = sdfGet<double>(sdf, "max_xy_distance", 0.25);
+    max_yaw_ = sdfGet<double>(sdf, "max_yaw_error", 0.35);
 
-    parent_link_ = model_->GetLink(parent_link_name_);
-    if (!parent_link_) {
-      RCLCPP_ERROR(ros_node_->get_logger(), "Link bulunamadi: %s", parent_link_name_.c_str());
+    parent_link_ = model_.LinkByName(ecm, parent_link_name_);
+    ensureRclcpp();
+    std::string ns_clean = ns;
+    while (!ns_clean.empty() && ns_clean.back() == '/') {ns_clean.pop_back();}
+    node_ = std::make_shared<rclcpp::Node>(
+      "pallet_attacher", ns_clean.empty() || ns_clean == "/" ? "/" : ns_clean);
+    if (parent_link_ == gz::sim::kNullEntity) {
+      RCLCPP_ERROR(node_->get_logger(), "Link bulunamadi: %s", parent_link_name_.c_str());
       return;
     }
 
     auto qos = rclcpp::QoS(1).transient_local();
-    status_pub_ = ros_node_->create_publisher<std_msgs::msg::String>("pallet_attacher/attached", qos);
+    status_pub_ = node_->create_publisher<std_msgs::msg::String>("pallet_attacher/attached", qos);
     PublishStatus();
-
-    service_ = ros_node_->create_service<std_srvs::srv::SetBool>(
+    service_ = node_->create_service<std_srvs::srv::SetBool>(
       "pallet_attacher/attach",
       std::bind(&PalletAttacher::OnRequest, this, std::placeholders::_1, std::placeholders::_2));
 
-    update_conn_ = gazebo::event::Events::ConnectWorldUpdateBegin(
-      std::bind(&PalletAttacher::OnUpdate, this));
+    spinner_.start(node_);
+    RCLCPP_INFO(node_->get_logger(), "Palet baglayici hazir (link: %s)", parent_link_name_.c_str());
+  }
 
-    RCLCPP_INFO(ros_node_->get_logger(), "Palet baglayici hazir (link: %s)", parent_link_name_.c_str());
+  // Servis cagrisi fizik dongusu disinda gelir; asil isi PreUpdate icinde yapariz
+  // (ECM'ye sadece simulasyon is parcacigindan dokunulur).
+  void PreUpdate(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager & ecm) override
+  {
+    std::unique_ptr<Pending> p;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!pending_) {
+        return;
+      }
+      p = std::move(pending_);
+    }
+    p->result.set_value(p->attach ? Attach(ecm) : Detach(ecm));
   }
 
 private:
@@ -75,7 +115,6 @@ private:
     std::promise<std::pair<bool, std::string>> result;
   };
 
-  // Servis cagrisi fizik dongusu disinda gelir; asil isi OnUpdate icinde yapariz.
   void OnRequest(
     const std::shared_ptr<std_srvs::srv::SetBool::Request> req,
     std::shared_ptr<std_srvs::srv::SetBool::Response> res)
@@ -88,87 +127,82 @@ private:
       fut = pending_->result.get_future();
     }
     if (fut.wait_for(std::chrono::seconds(3)) != std::future_status::ready) {
-      res->success = false;
-      res->message = "Zaman asimi (simulasyon duraklatilmis olabilir)";
-      return;
+      std::unique_lock<std::mutex> lock(mutex_);
+      if (pending_) {
+        // PreUpdate istegi hic almadi: guvenle iptal edilir.
+        pending_.reset();
+        res->success = false;
+        res->message = "Zaman asimi (simulasyon calismiyor olabilir)";
+        return;
+      }
+      // PreUpdate istegi tam zaman asimi aninda aldi; sonuc o adimda yazilir,
+      // gercek sonucu bekle (aksi halde palet bagliyken success=false donerdi).
+      lock.unlock();
+      fut.wait();
     }
     auto r = fut.get();
     res->success = r.first;
     res->message = r.second;
   }
 
-  void OnUpdate()
+  std::pair<bool, std::string> Attach(gz::sim::EntityComponentManager & ecm)
   {
-    std::unique_ptr<Pending> p;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (!pending_) {
-        return;
-      }
-      p = std::move(pending_);
-    }
-    p->result.set_value(p->attach ? Attach() : Detach());
-  }
-
-  std::pair<bool, std::string> Attach()
-  {
-    if (joint_) {
+    if (joint_ != gz::sim::kNullEntity) {
       return {true, "Zaten bagli: " + attached_name_};
     }
-    const auto parent_pose = parent_link_->WorldPose();
-    gazebo::physics::LinkPtr best;
+    const gz::math::Pose3d parent_pose = gz::sim::worldPose(parent_link_, ecm);
+    gz::sim::Entity best = gz::sim::kNullEntity;
     std::string best_name;
     double best_dist = max_xy_;
 
-    for (const auto & m : world_->Models()) {
-      if (m == model_ || m->GetName().rfind(target_prefix_, 0) != 0) {
-        continue;
-      }
-      auto link = m->GetLink();  // kanonik link
-      if (!link) {
-        continue;
-      }
-      auto rel = link->WorldPose() - parent_pose;  // parent cercevesinde
-      double dxy = std::hypot(rel.Pos().X(), rel.Pos().Y());
-      double yaw = std::remainder(rel.Rot().Yaw(), M_PI);  // palet iki yonlu simetrik
-      if (dxy < best_dist && std::fabs(yaw) < max_yaw_) {
-        best_dist = dxy;
-        best = link;
-        best_name = m->GetName();
-      }
-    }
-    if (!best) {
+    ecm.Each<gz::sim::components::Model, gz::sim::components::Name>(
+      [&](const gz::sim::Entity & e, const gz::sim::components::Model *,
+      const gz::sim::components::Name * name) -> bool
+      {
+        if (e == model_.Entity() || name->Data().rfind(target_prefix_, 0) != 0) {
+          return true;
+        }
+        gz::sim::Model m(e);
+        const gz::sim::Entity link = m.CanonicalLink(ecm);
+        if (link == gz::sim::kNullEntity) {
+          return true;
+        }
+        // Palet pozu lift tablasinin cercevesinde
+        const gz::math::Pose3d rel = parent_pose.Inverse() * gz::sim::worldPose(link, ecm);
+        const double dxy = std::hypot(rel.Pos().X(), rel.Pos().Y());
+        const double yaw = std::remainder(rel.Rot().Yaw(), M_PI);  // palet iki yonlu simetrik
+        if (dxy < best_dist && std::fabs(yaw) < max_yaw_) {
+          best_dist = dxy;
+          best = link;
+          best_name = name->Data();
+        }
+        return true;
+      });
+    if (best == gz::sim::kNullEntity) {
       return {false, "Lift ustunde baglanacak palet bulunamadi"};
     }
-
-    // gazebo_ros_link_attacher ile ayni yontem: limitleri sifir olan mafsal,
-    // mevcut goreli konumu kilitler.
-    joint_ = world_->Physics()->CreateJoint("revolute", model_);
-    joint_->Attach(parent_link_, best);
-    joint_->Load(parent_link_, best, ignition::math::Pose3d());
-    joint_->SetModel(model_);
-    joint_->SetUpperLimit(0, 0.0);
-    joint_->SetLowerLimit(0, 0.0);
-    joint_->Init();
+    // DetachableJoint sistemi ile ayni yontem: sabit eklem mevcut goreli konumu kilitler.
+    joint_ = ecm.CreateEntity();
+    ecm.CreateComponent(joint_, gz::sim::components::DetachableJoint(
+        {parent_link_, best, "fixed"}));
     attached_name_ = best_name;
     PublishStatus();
-    RCLCPP_INFO(ros_node_->get_logger(), "Palet baglandi: %s (sapma %.3f m)",
+    RCLCPP_INFO(node_->get_logger(), "Palet baglandi: %s (sapma %.3f m)",
       best_name.c_str(), best_dist);
     return {true, "Baglandi: " + best_name};
   }
 
-  std::pair<bool, std::string> Detach()
+  std::pair<bool, std::string> Detach(gz::sim::EntityComponentManager & ecm)
   {
-    if (!joint_) {
+    if (joint_ == gz::sim::kNullEntity) {
       return {true, "Bagli palet yok"};
     }
-    joint_->Detach();
-    joint_->Fini();
-    joint_.reset();
+    ecm.RequestRemoveEntity(joint_);
+    joint_ = gz::sim::kNullEntity;
     std::string name = attached_name_;
     attached_name_.clear();
     PublishStatus();
-    RCLCPP_INFO(ros_node_->get_logger(), "Palet birakildi: %s", name.c_str());
+    RCLCPP_INFO(node_->get_logger(), "Palet birakildi: %s", name.c_str());
     return {true, "Birakildi: " + name};
   }
 
@@ -179,12 +213,11 @@ private:
     status_pub_->publish(msg);
   }
 
-  gazebo::physics::ModelPtr model_;
-  gazebo::physics::WorldPtr world_;
-  gazebo::physics::LinkPtr parent_link_;
-  gazebo::physics::JointPtr joint_;
-  gazebo::event::ConnectionPtr update_conn_;
-  gazebo_ros::Node::SharedPtr ros_node_;
+  gz::sim::Model model_{gz::sim::kNullEntity};
+  gz::sim::Entity parent_link_{gz::sim::kNullEntity};
+  gz::sim::Entity joint_{gz::sim::kNullEntity};
+  rclcpp::Node::SharedPtr node_;
+  NodeSpinner spinner_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr service_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
 
@@ -194,6 +227,10 @@ private:
   double max_xy_{0.25}, max_yaw_{0.35};
 };
 
-GZ_REGISTER_MODEL_PLUGIN(PalletAttacher)
-
 }  // namespace yektemak
+
+GZ_ADD_PLUGIN(
+  yektemak::PalletAttacher, gz::sim::System,
+  yektemak::PalletAttacher::ISystemConfigure,
+  yektemak::PalletAttacher::ISystemPreUpdate)
+GZ_ADD_PLUGIN_ALIAS(yektemak::PalletAttacher, "yektemak::PalletAttacher")

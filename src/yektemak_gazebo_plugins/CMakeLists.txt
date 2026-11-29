@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.16)
 project(yektemak_gazebo_plugins)
 
 if(NOT CMAKE_CXX_STANDARD)
@@ -6,8 +6,11 @@ if(NOT CMAKE_CXX_STANDARD)
 endif()
 
 find_package(ament_cmake REQUIRED)
-find_package(gazebo_dev REQUIRED)
-find_package(gazebo_ros REQUIRED)
+# Gazebo Harmonic (ROS 2 Jazzy vendor paketleri)
+find_package(gz_sim_vendor REQUIRED)
+find_package(gz-sim REQUIRED)
+find_package(gz_plugin_vendor REQUIRED)
+find_package(gz-plugin REQUIRED COMPONENTS register)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
@@ -16,14 +19,20 @@ find_package(nav_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 
 add_library(yektemak_pallet_attacher SHARED src/pallet_attacher.cpp)
-ament_target_dependencies(yektemak_pallet_attacher
-  gazebo_dev gazebo_ros rclcpp std_msgs std_srvs)
+target_link_libraries(yektemak_pallet_attacher
+  gz-sim::gz-sim gz-plugin::register
+  rclcpp::rclcpp ${std_msgs_TARGETS} ${std_srvs_TARGETS})
 
 add_library(yektemak_planar_drive SHARED src/planar_drive.cpp)
-ament_target_dependencies(yektemak_planar_drive
-  gazebo_dev gazebo_ros rclcpp geometry_msgs nav_msgs tf2_ros)
+target_link_libraries(yektemak_planar_drive
+  gz-sim::gz-sim gz-plugin::register
+  rclcpp::rclcpp ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} tf2_ros::tf2_ros)
 
-install(TARGETS yektemak_pallet_attacher yektemak_planar_drive
+add_library(yektemak_lift_controller SHARED src/lift_controller.cpp)
+target_link_libraries(yektemak_lift_controller
+  gz-sim::gz-sim gz-plugin::register rclcpp::rclcpp ${std_msgs_TARGETS})
+
+install(TARGETS yektemak_pallet_attacher yektemak_planar_drive yektemak_lift_controller
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib)
 

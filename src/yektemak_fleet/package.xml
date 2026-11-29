@@ -9,7 +9,10 @@
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
-  <exec_depend>gazebo_msgs</exec_depend>
+  <exec_depend>ros_gz_interfaces</exec_depend>
+  <!-- fleet_manager dunya kontrolu gz CLI ile model listesini okur -->
+  <exec_depend>gz_tools_vendor</exec_depend>
+  <exec_depend>gz_sim_vendor</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>
   <exec_depend>yektemak_tasks</exec_depend>

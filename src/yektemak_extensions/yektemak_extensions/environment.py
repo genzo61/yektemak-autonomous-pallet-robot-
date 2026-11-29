@@ -4,10 +4,9 @@ import json
 import math
 
 import rclpy
-from gazebo_msgs.msg import EntityState
-from gazebo_msgs.srv import DeleteEntity, SetEntityState, SpawnEntity
 from rclpy.node import Node
 from std_msgs.msg import String
+from yektemak_fleet.gz_entities import GzEntities
 
 
 def model_sdf(name, shape, size, color):
@@ -16,16 +15,15 @@ def model_sdf(name, shape, size, color):
     return f"""<sdf version='1.6'><model name='{name}'><static>false</static><allow_auto_disable>false</allow_auto_disable>
       <link name='body'><gravity>false</gravity><kinematic>true</kinematic>
       <collision name='collision'><geometry>{geometry}</geometry></collision>
-      <visual name='visual'><geometry>{geometry}</geometry><material><ambient>{color}</ambient></material></visual>
+      <visual name='visual'><geometry>{geometry}</geometry><material><ambient>{color}</ambient><diffuse>{color}</diffuse></material></visual>
       </link></model></sdf>"""
 
 
 class EnvironmentManager(Node):
     def __init__(self):
         super().__init__("environment_manager")
-        self.spawn = self.create_client(SpawnEntity, "/spawn_entity")
-        self.delete = self.create_client(DeleteEntity, "/delete_entity")
-        self.move = self.create_client(SetEntityState, "/gazebo/set_entity_state")
+        # Gazebo Harmonic varlik servisleri (/gz/create, /gz/remove, /gz/set_pose)
+        self.gz = GzEntities(self, spawn=True)
         self.weather = self.create_publisher(String, "/environment/weather", 10)
         self.create_subscription(String, "/fleet/command", self.on_command, 20)
         # Rotalar port duzenine gore (tools/generate_port.py): cit x=-4, konteyner
@@ -49,16 +47,13 @@ class EnvironmentManager(Node):
         self.create_timer(0.25, self.animate)
 
     def ensure_spawned(self):
-        if not self.enabled or not self.spawn.service_is_ready():
+        if not self.enabled or not self.gz.spawn_ready():
             return
         for name, actor in self.actors.items():
             if name in self.spawned or name in self.pending:
                 continue
-            req = SpawnEntity.Request()
-            req.name, req.robot_namespace = name, "/environment"
-            req.xml, req.reference_frame = model_sdf(name, actor["shape"], actor["size"], actor["color"]), "world"
             self.pending.add(name)
-            future = self.spawn.call_async(req)
+            future = self.gz.spawn(name, model_sdf(name, actor["shape"], actor["size"], actor["color"]))
             def done(f, actor_name=name):
                 self.pending.discard(actor_name)
                 response = f.result()
@@ -70,7 +65,7 @@ class EnvironmentManager(Node):
             future.add_done_callback(done)
 
     def animate(self):
-        if not self.enabled or not self.move.service_is_ready():
+        if not self.enabled or not self.gz.ready():
             return
         t = (self.get_clock().now() - self.start).nanoseconds * 1e-9
         for i, (name, actor) in enumerate(self.actors.items()):
@@ -79,15 +74,11 @@ class EnvironmentManager(Node):
             lo, hi, fixed = actor["route"]
             phase = (t * (0.35 + i * 0.06) + i * 4.0) % (2 * (hi - lo))
             x = lo + (phase if phase <= hi - lo else 2 * (hi - lo) - phase)
-            state = EntityState(name=name, reference_frame="world")
+            z = 0.85 if actor["shape"] == "cylinder" else 0.75
             if i % 2:
-                state.pose.position.x, state.pose.position.y = float(fixed), float(x)
-                state.pose.orientation.z, state.pose.orientation.w = math.sin(math.pi / 4), math.cos(math.pi / 4)
+                self.gz.set_pose(name, fixed, x, z, yaw=math.pi / 2)
             else:
-                state.pose.position.x, state.pose.position.y = float(x), float(fixed)
-                state.pose.orientation.w = 1.0
-            state.pose.position.z = 0.85 if actor["shape"] == "cylinder" else 0.75
-            self.move.call_async(SetEntityState.Request(state=state))
+                self.gz.set_pose(name, x, fixed, z, yaw=0.0)
 
     def on_command(self, msg):
         try:
@@ -100,26 +91,22 @@ class EnvironmentManager(Node):
             self.weather.publish(String(data=json.dumps({"mode": cmd["weather"]})))
         if "actors" in cmd:
             self.enabled = bool(cmd["actors"])
-            if not self.enabled and self.delete.service_is_ready():
+            if not self.enabled and self.gz.spawn_ready():
                 for name in list(self.spawned):
-                    self.delete.call_async(DeleteEntity.Request(name=name))
+                    self.gz.remove(name)
                 self.spawned.clear()
         if cmd.get("obstacle") in ("spawn", "remove"):
             self.emergency_obstacle(cmd)
 
     def emergency_obstacle(self, cmd):
         name = "safety_test_box"
-        if cmd["obstacle"] == "remove" and self.delete.service_is_ready():
-            self.delete.call_async(DeleteEntity.Request(name=name))
+        if cmd["obstacle"] == "remove" and self.gz.spawn_ready():
+            self.gz.remove(name)
             return
-        if not self.spawn.service_is_ready():
+        if not self.gz.spawn_ready():
             return
-        req = SpawnEntity.Request(name=name, robot_namespace="/environment", reference_frame="world")
-        req.xml = model_sdf(name, "box", "1.0 1.0 1.4", "0.9 0.05 0.05 1")
-        req.initial_pose.position.x = float(cmd.get("x", 2.5))
-        req.initial_pose.position.y = float(cmd.get("y", 10.0))
-        req.initial_pose.position.z = 0.7
-        self.spawn.call_async(req)
+        self.gz.spawn(name, model_sdf(name, "box", "1.0 1.0 1.4", "0.9 0.05 0.05 1"),
+                      float(cmd.get("x", 2.5)), float(cmd.get("y", 10.0)), 0.7)
 
 
 def main():

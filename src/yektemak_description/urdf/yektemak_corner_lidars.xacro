@@ -42,43 +42,11 @@
               rpy="0 0 ${yaw}"/>
     </joint>
 
+    <!-- Simulasyon sensoru yektemak_gazebo.xacro icindeki gz_lidar makrosundan -->
     <xacro:if value="$(arg use_sim)">
-      <gazebo reference="${name}_lidar_link">
-        <material>Gazebo/FlatBlack</material>
-        <sensor name="${ns}${name}_lidar" type="ray">
-          <always_on>true</always_on>
-          <visualize>false</visualize>
-          <update_rate>10.0</update_rate>
-          <pose>0 0 0 0 0 0</pose>
-          <ray>
-            <scan>
-              <horizontal>
-                <samples>361</samples>
-                <resolution>1</resolution>
-                <min_angle>${-corner_fov}</min_angle>
-                <max_angle>${corner_fov}</max_angle>
-              </horizontal>
-            </scan>
-            <range>
-              <min>0.10</min>
-              <max>${P['lidar']['range_max']}</max>
-              <resolution>0.01</resolution>
-            </range>
-            <noise>
-              <type>gaussian</type>
-              <mean>0.0</mean>
-              <stddev>0.008</stddev>
-            </noise>
-          </ray>
-          <plugin name="${ns}${name}_lidar_plugin" filename="libgazebo_ros_ray_sensor.so">
-            <ros>
-              <remapping>~/out:=${'/' + ns if ns else ''}/scan_${name}_raw</remapping>
-            </ros>
-            <output_type>sensor_msgs/LaserScan</output_type>
-            <frame_name>${prefix}${name}_lidar_link</frame_name>
-          </plugin>
-        </sensor>
-      </gazebo>
+      <xacro:gz_lidar link="${name}_lidar_link" sensor="${name}_lidar" topic="scan_${name}_raw"
+                      samples="361" fov="${corner_fov}" range_max="${P['lidar']['range_max']}"
+                      stddev="0.008"/>
     </xacro:if>
   </xacro:macro>
 

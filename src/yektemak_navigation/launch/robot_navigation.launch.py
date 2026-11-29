@@ -128,8 +128,10 @@ def collision_monitor_params(cm, profile, d, ns):
     stop_half = round(fe[1] + 0.10, 2)
     p["base_frame_id"], p["odom_frame_id"] = f"{ns}/base_footprint", f"{ns}/odom"
     p["cmd_vel_in_topic"], p["cmd_vel_out_topic"] = "cmd_vel_smoothed", "cmd_vel"
-    p["SlowdownZone"]["points"] = [0.3, half, front, half, front, -half, 0.3, -half]
-    p["StopZone"]["points"] = [0.3, stop_half, stop_front, stop_half, stop_front, -stop_half, 0.3, -stop_half]
+    # Jazzy: cokgen noktalari footprint gibi metin "[[x, y], ...]"
+    p["SlowdownZone"]["points"] = f"[[0.3, {half}], [{front}, {half}], [{front}, {-half}], [0.3, {-half}]]"
+    p["StopZone"]["points"] = (f"[[0.3, {stop_half}], [{stop_front}, {stop_half}], "
+                               f"[{stop_front}, {-stop_half}], [0.3, {-stop_half}]]")
     p["FootprintApproach"]["footprint_topic"] = f"/{ns}/local_costmap/published_footprint"
     p["scan"]["topic"] = f"/{ns}/scan"
     return {"ros__parameters": p}
