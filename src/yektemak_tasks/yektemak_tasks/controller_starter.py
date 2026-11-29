@@ -8,7 +8,7 @@ controller yuklu kaliyor ama aktif olmuyor (lift hic hareket etmiyor). Bu dugum:
   * "zaten yuklu / zaten aktif" durumlarini normal kabul eder, gerekirse tekrar dener.
 
   ros2 run yektemak_tasks controller_starter --ros-args -p controller_manager:=/robot1/controller_manager \
-      -p controllers:="[joint_state_broadcaster, lift_controller]"
+      -p controllers:="[joint_state_broadcaster]"
 """
 
 import sys

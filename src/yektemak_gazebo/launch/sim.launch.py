@@ -45,7 +45,7 @@ def setup(context):
         target_action=spawn_robot,
         on_exit=[Node(package="yektemak_tasks", executable="controller_starter", output="screen",
                       parameters=[{"controller_manager": "/controller_manager",
-                                   "controllers": ["joint_state_broadcaster", "lift_controller"]}])],
+                                   "controllers": ["joint_state_broadcaster"]}])],
     ))
     return (gz_world_actions(world, gui)
             + [robot_state_publisher, spawn_robot, gz_sensor_bridge(""), start_controllers])

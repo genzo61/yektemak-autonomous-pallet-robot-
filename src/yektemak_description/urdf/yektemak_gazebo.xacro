@@ -33,13 +33,13 @@
   </gazebo>
 
   <!-- ================= Sürüş =================
-       Gövde doğrudan hız komutuyla sürülür; 4 tekerli skid-steer temasından çok
-       daha kararlıdır. Navigasyon tarafında vy = 0 tutulur, robot diferansiyel
+       Gövdeye hedef hıza götüren kuvvet/tork uygulanır (PI); 4 tekerli skid-steer
+       temasından çok daha kararlıdır, lift eklemi serbest kalır. Navigasyon tarafında vy = 0 tutulur, robot diferansiyel
        sürüşlü gibi davranır. Komut 0.5 s gelmezse robot durur (gerçek sürücü gibi).
        Kaynak - yektemak_gazebo_plugins/src/planar_drive.cpp -->
   <gazebo>
     <plugin name="yektemak::PlanarDrive" filename="yektemak_planar_drive">
-      <node_name>${ns}_planar_drive</node_name>
+      <node_name>${ns + '_' if ns else ''}planar_drive</node_name>
       <cmd_vel_topic>${gz_ns}/$(arg drive_topic)</cmd_vel_topic>
       <odom_topic>${gz_ns}/odom</odom_topic>
       <publish_rate>50.0</publish_rate>
@@ -53,7 +53,7 @@
     </plugin>
   </gazebo>
 
-  <!-- ================= Lift - ros2_control ================= -->
+  <!-- ================= joint_states - ros2_control (sadece durum) ================= -->
   <gazebo>
     <plugin name="gz_ros2_control::GazeboSimROS2ControlPlugin" filename="gz_ros2_control-system">
       <ros>
@@ -62,8 +62,29 @@
       <robot_param>robot_description</robot_param>
       <robot_param_node>robot_state_publisher</robot_param_node>
       <parameters>$(find yektemak_description)/config/ros2_controllers.yaml</parameters>
-      <!-- position komutu: eklem hizi = kazanc x hata (yuk altinda da hedefe gider) -->
-      <position_proportional_gain>4.0</position_proportional_gain>
+      <hold_joints>false</hold_joints>
+    </plugin>
+  </gazebo>
+
+  <!-- ================= Lift - kuvvetle PID =================
+       Kazanclar profilden (platform + yuk kutlesi m icin)
+       kp = m w^2, kd = 2 z w m, ki = ki_ratio kp (robot_profile.lift_pid ile ayni formul).
+       Konu - /ns/lift_controller/commands (std_msgs/Float64MultiArray).
+       Kaynak - yektemak_gazebo_plugins/src/lift_controller.cpp -->
+  <xacro:property name="pid_m" value="${P['lift']['mass'] + P['load']['mass']}"/>
+  <xacro:property name="pid_w" value="${P['lift']['natural_freq']}"/>
+  <xacro:property name="pid_kp" value="${pid_m * pid_w * pid_w}"/>
+  <gazebo>
+    <plugin name="yektemak::LiftController" filename="yektemak_lift_controller">
+      <namespace>/${ns}</namespace>
+      <joint_name>lift_platform_joint</joint_name>
+      <p_gain>${pid_kp}</p_gain>
+      <i_gain>${P['lift']['ki_ratio'] * pid_kp}</i_gain>
+      <d_gain>${2.0 * P['lift']['damping_ratio'] * pid_w * pid_m}</d_gain>
+      <i_max>${0.075 * pid_kp}</i_max>
+      <effort_max>${P['lift']['effort']}</effort_max>
+      <min>0.0</min>
+      <max>${lift_max_height}</max>
     </plugin>
   </gazebo>
 

@@ -53,7 +53,7 @@ def setup(context):
     starter = Node(package="yektemak_tasks", executable="controller_starter", output="screen",
                    name=f"{ns}_controller_starter",
                    parameters=[{"controller_manager": f"/{ns}/controller_manager",
-                                "controllers": ["joint_state_broadcaster", "lift_controller"]}])
+                                "controllers": ["joint_state_broadcaster"]}])
     controllers = RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[starter]))
     return [rsp, spawn, bridge, controllers]
 

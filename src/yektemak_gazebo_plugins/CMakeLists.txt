@@ -28,7 +28,11 @@ target_link_libraries(yektemak_planar_drive
   gz-sim::gz-sim gz-plugin::register
   rclcpp::rclcpp ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS} tf2_ros::tf2_ros)
 
-install(TARGETS yektemak_pallet_attacher yektemak_planar_drive
+add_library(yektemak_lift_controller SHARED src/lift_controller.cpp)
+target_link_libraries(yektemak_lift_controller
+  gz-sim::gz-sim gz-plugin::register rclcpp::rclcpp ${std_msgs_TARGETS})
+
+install(TARGETS yektemak_pallet_attacher yektemak_planar_drive yektemak_lift_controller
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib)
 

@@ -3,11 +3,9 @@
 
   <!--
     Gazebo Harmonic ros2_control arayüzü (gz_ros2_control)
-    - lift_platform_joint - position komut arayüzü,
-      position_controllers/JointGroupPositionController ile çalışır.
-      gz_ros2_control position_pid desteklemiyor; eklemi hız komutuyla
-      (position_proportional_gain x hata) hedefe götürür.
-    - Tekerlekler - sadece durum arayüzü (joint_states / TF için).
+    - Tüm eklemler sadece durum arayüzü (joint_states / TF için).
+    - Lift komutu yektemak LiftController eklentisinde (kuvvetle PID, Classic
+      position_pid karşılığı). Konu yine lift_controller/commands.
       Sürüşü yektemak planar_drive yapar.
   -->
 
@@ -18,10 +16,6 @@
     </hardware>
 
     <joint name="lift_platform_joint">
-      <command_interface name="position">
-        <param name="min">0.0</param>
-        <param name="max">${lift_max_height}</param>
-      </command_interface>
       <state_interface name="position">
         <param name="initial_value">0.0</param>
       </state_interface>

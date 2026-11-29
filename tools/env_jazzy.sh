@@ -9,6 +9,9 @@ if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   export __GLX_VENDOR_LIBRARY_NAME=nvidia
   export __VK_LAYER_NV_optimus=NVIDIA_only
 fi
+# Proje varsayilani CycloneDDS (Fast DDS yuk altinda servis/abonelik mesaji kaybediyor;
+# Jazzy'de tek robotta bile Nav2 lifecycle aktivasyonu takildi). Disaridan verilirse dokunma.
+export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 # Gazebo GUI (Qt) Wayland'de sorun cikarir; X11 uzerinden ac.
 export QT_QPA_PLATFORM=xcb
 export GZ_VERSION=harmonic

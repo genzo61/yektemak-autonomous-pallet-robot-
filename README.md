@@ -28,11 +28,16 @@ Classic'ten Harmonic'e değişenler:
 | `gazebo_ros` gzserver/gzclient | `gz sim` (`yektemak_gazebo/launch/gz_common.py`) |
 | `spawn_entity.py` | `ros_gz_sim create` |
 | `libgazebo_ros_ray_sensor` / imu / camera | gz `gpu_lidar` / `imu` / `camera` + `ros_gz_bridge` (topic adları aynı) |
-| `gazebo_ros2_control`, `position_pid` | `gz_ros2_control`, `position` (eklem hız komutuyla hedefe gider) |
-| `libyektemak_planar_drive.so`, `libyektemak_pallet_attacher.so` | aynı davranış, gz-sim sistemi olarak yeniden yazıldı |
+| `gazebo_ros2_control` + `position_pid` lift | `yektemak_lift_controller` gz eklentisi: kuvvetle PID, profilden aynı kazançlar, konu yine `lift_controller/commands`. `gz_ros2_control` sadece `joint_states` için |
+| `libyektemak_planar_drive.so` (gövde hızını zorlar) | gz-sim sistemi; gövdeye kuvvet/tork uygular (PI hız takibi). Harmonic'te model hız komutu lift eklemini donduruyordu |
+| `libyektemak_pallet_attacher.so` | aynı davranış, gz-sim `DetachableJoint` ile |
 | `/gazebo/set_entity_state`, `/spawn_entity`, `/delete_entity` | `/gz/set_pose`, `/gz/create`, `/gz/remove` (`yektemak_fleet/gz_entities.py`) |
 | `Gazebo/Blue` malzeme scriptleri | URDF rengi (`body_color` → `yektemak_body`) |
 | `pkill -9 -f 'gz sim'` | `pkill -9 -f 'gz sim'` |
+
+`tools/env_jazzy.sh` varsayılan DDS olarak CycloneDDS seçer (Fast DDS ile tek robotta bile Nav2
+lifecycle aktivasyonu takıldı). Nav2 Jazzy: plugin adları `paket::Sınıf` biçiminde, `plugin_lib_names`
+listesi yok, haritayı launch argümanı verir.
 
 Hibrit dizüstünde (Intel + NVIDIA, PRIME on-demand) launch dosyaları Gazebo'yu NVIDIA'da render eder.
 `gui:=false` iken sunucu `--headless-rendering` ile çalışır (LiDAR'lar GPU'da render edilir).

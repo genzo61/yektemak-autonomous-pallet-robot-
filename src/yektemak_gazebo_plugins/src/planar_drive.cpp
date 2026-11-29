@@ -1,8 +1,9 @@
 // Yektemak duzlemsel surus eklentisi (Gazebo Harmonic / gz-sim 8 sistemi).
 //
-// Her fizik adiminda govde hizini dogrudan ayarlar (tekerlek temasi yerine;
-// yukluyken kararlidir). Gazebo Classic surumundeki planar_drive ile ayni
-// davranis:
+// Govdeye, hedef hiza goturen kuvvet ve tork uygular (PI hiz takibi, tekerlek
+// temasi yerine; yukluyken kararlidir). Model hiz komutu kullanilmaz: DART'ta
+// govdeyi tek parca surup lift eklemini donduruyordu. Classic surumdeki
+// planar_drive ile ayni dis davranis:
 //
 //   * Komut bekcisi (cmd_timeout): son komuttan bu kadar sim-saniyesi gecince
 //     hedef hiz sifirlanir. Gercek bir surucu da komut kesilince durur.
@@ -27,8 +28,7 @@
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
 #include <gz/sim/Util.hh>
-#include <gz/sim/components/AngularVelocityCmd.hh>
-#include <gz/sim/components/LinearVelocityCmd.hh>
+#include <gz/sim/components/Inertial.hh>
 
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <geometry_msgs/msg/twist.hpp>
@@ -36,6 +36,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <tf2_ros/transform_broadcaster.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -43,6 +44,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "ros_util.hpp"
 
@@ -138,22 +140,65 @@ public:
         fresh_prev_ = fresh;
       }
     }
-    // Model hiz komutlari model cercevesindedir (VelocityControl sistemi ile ayni).
-    // z = 0: govde zemine paralel kalir, yerçekimi yerine planar hareket.
-    const gz::math::Vector3d lin(cmd.linear.x, cmd.linear.y, 0.0);
-    const gz::math::Vector3d ang(0.0, 0.0, cmd.angular.z);
-    auto * lc = ecm.Component<gz::sim::components::LinearVelocityCmd>(model_.Entity());
-    if (lc) {
-      *lc = gz::sim::components::LinearVelocityCmd(lin);
-    } else {
-      ecm.CreateComponent(model_.Entity(), gz::sim::components::LinearVelocityCmd(lin));
+    if (!mass_ready_) {
+      ComputeMassProperties(ecm);
     }
-    auto * ac = ecm.Component<gz::sim::components::AngularVelocityCmd>(model_.Entity());
-    if (ac) {
-      *ac = gz::sim::components::AngularVelocityCmd(ang);
-    } else {
-      ecm.CreateComponent(model_.Entity(), gz::sim::components::AngularVelocityCmd(ang));
+    // Kuvvet tabanli hiz takibi (PI). Model hiz komutu (LinearVelocityCmd) DART'ta
+    // tum govdeyi tek parca surup lift eklemini donduruyordu; kuvvetle surunce
+    // eklemler serbest kalir. Hedef hiz govde cercevesinde (vy = 0 yanal kaymayi da onler).
+    const gz::math::Pose3d pose = gz::sim::worldPose(model_.Entity(), ecm);
+    const double yaw = pose.Rot().Yaw();
+    const double c = std::cos(yaw), s = std::sin(yaw);
+    gz::math::Vector3d v, w;
+    if (auto lv = canonical_.WorldLinearVelocity(ecm)) {v = *lv;}
+    if (auto av = canonical_.WorldAngularVelocity(ecm)) {w = *av;}
+    const double vx = c * v.X() + s * v.Y();      // govde cercevesi
+    const double vy = -s * v.X() + c * v.Y();
+    const double dt = std::chrono::duration<double>(info.dt).count();
+    const double ex = cmd.linear.x - vx, ey = cmd.linear.y - vy, ew = cmd.angular.z - w.Z();
+    auto integ = [&](double & acc, double e, double lim) {
+        acc = std::clamp(acc + e * dt, -lim, lim);
+      };
+    integ(ix_, ex, 0.5); integ(iy_, ey, 0.5); integ(iw_, ew, 0.5);
+    const double kp = mass_ / kTau, ki = kp / kTi;
+    const double kpw = izz_ / kTau, kiw = kpw / kTi;
+    const double amax = 3.0 * mass_, wmax = 6.0 * izz_;   // ivme siniri (engel itmede patlamasin)
+    const double fx = std::clamp(kp * ex + ki * ix_, -amax, amax);
+    const double fy = std::clamp(kp * ey + ki * iy_, -amax, amax);
+    const double tz = std::clamp(kpw * ew + kiw * iw_, -wmax, wmax);
+    const gz::math::Vector3d force(c * fx - s * fy, s * fx + c * fy, 0.0);
+    canonical_.AddWorldWrench(ecm, force, gz::math::Vector3d(0, 0, tz), com_offset_);
+  }
+
+  // Modelin toplam kutlesi, agirlik merkezi (kanonik link cercevesinde) ve
+  // agirlik merkezinden gecen dikey eksene gore eylemsizligi.
+  void ComputeMassProperties(const gz::sim::EntityComponentManager & ecm)
+  {
+    struct Part {double m; gz::math::Vector3d c; double izz;};
+    std::vector<Part> parts;
+    const gz::math::Pose3d canon = gz::sim::worldPose(canonical_.Entity(), ecm);
+    double m = 0.0;
+    gz::math::Vector3d com;
+    for (auto link_e : model_.Links(ecm)) {
+      auto * in = ecm.Component<gz::sim::components::Inertial>(link_e);
+      if (!in) {continue;}
+      const auto & mm = in->Data().MassMatrix();
+      // link agirlik merkezi, kanonik link cercevesinde
+      const gz::math::Pose3d lp = canon.Inverse() * gz::sim::worldPose(link_e, ecm) * in->Data().Pose();
+      parts.push_back({mm.Mass(), lp.Pos(), mm.DiagonalMoments().Z()});
+      m += mm.Mass();
+      com += mm.Mass() * lp.Pos();
     }
+    if (m <= 0.0) {return;}
+    com /= m;
+    double izz = 0.0;
+    for (const auto & p : parts) {
+      const double dx = p.c.X() - com.X(), dy = p.c.Y() - com.Y();
+      izz += p.izz + p.m * (dx * dx + dy * dy);
+    }
+    mass_ = m; izz_ = std::max(izz, 1e-3); com_offset_ = com; mass_ready_ = true;
+    RCLCPP_INFO(node_->get_logger(), "Govde kutlesi %.1f kg, Izz %.2f kg m2, agirlik merkezi z %.3f m",
+      mass_, izz_, com_offset_.Z());
   }
 
   void PostUpdate(const gz::sim::UpdateInfo & info, const gz::sim::EntityComponentManager & ecm)
@@ -231,6 +276,11 @@ private:
   bool have_cmd_{false}, fresh_prev_{false}, publish_tf_{true};
   std::string odom_frame_, base_frame_;
   double publish_period_{0.02}, cmd_timeout_{0.5}, cov_x_{0}, cov_y_{0}, cov_yaw_{0};
+  // Kuvvet kontrolu: zaman sabiti (s) ve integral suresi (s)
+  static constexpr double kTau = 0.05, kTi = 0.5;
+  bool mass_ready_{false};
+  double mass_{100.0}, izz_{10.0}, ix_{0}, iy_{0}, iw_{0};
+  gz::math::Vector3d com_offset_;
 };
 
 }  // namespace yektemak

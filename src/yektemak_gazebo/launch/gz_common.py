@@ -4,7 +4,7 @@
   gz_robot_actions(ns, ...)      -> robotu ekle + sensor koprusu
 
 Dunya servisleri sabit ROS adlarina koprulenir (yektemak_fleet/gz_entities.py):
-  /gz/set_pose, /gz/create, /gz/remove, /gz/pose_info
+  /gz/set_pose, /gz/create, /gz/remove
 """
 
 import os
@@ -62,16 +62,13 @@ def gz_world_actions(world, gui):
             f"/world/{w}/set_pose@ros_gz_interfaces/srv/SetEntityPose",
             f"/world/{w}/create@ros_gz_interfaces/srv/SpawnEntity",
             f"/world/{w}/remove@ros_gz_interfaces/srv/DeleteEntity",
-            f"/world/{w}/pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V",
         ],
         remappings=[
             (f"/world/{w}/set_pose", "/gz/set_pose"),
             (f"/world/{w}/create", "/gz/create"),
             (f"/world/{w}/remove", "/gz/remove"),
-            (f"/world/{w}/pose/info", "/gz/pose_info"),
         ],
-        # pose/info cok sik ve buyuk; sadece ROS abonesi varken gz'ye abone ol
-        parameters=[{"lazy": True, "use_sim_time": True}],
+        parameters=[{"use_sim_time": True}],
     )
     return env + [gz, bridge]
 

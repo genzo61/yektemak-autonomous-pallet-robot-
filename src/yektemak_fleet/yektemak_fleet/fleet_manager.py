@@ -31,6 +31,8 @@ servis kilidi altindadir (ROS callback'leri ve HTTP is parcaciklari).
 import json
 import math
 import os
+import subprocess
+import threading
 import time
 
 import rclpy
@@ -39,7 +41,6 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
-from tf2_msgs.msg import TFMessage
 
 from yektemak_fleet.api_v2 import make_server
 from yektemak_fleet.auth import Sessions, load_api_keys, load_users
@@ -47,7 +48,7 @@ from yektemak_fleet.events import WebhookSender, load_events_config, make_mqtt_t
 from yektemak_fleet.fleet_core import FleetConfig, FleetCore
 from yektemak_fleet.fleet_service import FleetService
 from yektemak_fleet.fleet_store import FleetStore
-from yektemak_fleet.gz_entities import POSE_INFO, GzEntities
+from yektemak_fleet.gz_entities import GzEntities
 from yektemak_fleet.locations import LocationMap
 
 DEFAULT_DB = os.path.join("~", ".local", "share", "yektemak", "fleet.db")
@@ -144,7 +145,6 @@ class FleetManager(Node):
         self.create_subscription(String, "/fleet/task_result", self.on_result, 20)
         self.create_subscription(String, "/fleet/zone_request", self.on_zone, 50)
         self.gz = GzEntities(self)
-        self._world_sub = None
         self.declare_parameter("expected_world_model",
                                "port_yard" if data.get("scenario") == "port" else "factory_building")
         self.world_checked = False
@@ -327,37 +327,30 @@ class FleetManager(Node):
     def check_world(self):
         """Gazebo'da beklenen dunya gercekten yuklu mu? (Eski bir Gazebo acik kalinca
         robotlar baska dunyaya eklenir; bu durumu panelde acikca goster.)
-        Gazebo Harmonic: /gz/pose_info (lazy kopru) ilk mesajinda model adlarina bakilir."""
-        if self.world_checked or self._world_sub is not None or not self.gz.ready():
+        Gazebo Harmonic: 'gz model --list' ciktisinda model adina bakilir (arka planda)."""
+        if self.world_checked or not self.gz.ready():
             return
+        self.world_checked = True
         name = self.get_parameter("expected_world_model").value
-        if not name:
-            self.world_checked = True
+        if name:
+            threading.Thread(target=self._check_world_models, args=(name,), daemon=True).start()
+
+    def _check_world_models(self, name):
+        try:
+            out = subprocess.run(["gz", "model", "--list"], capture_output=True, text=True,
+                                 timeout=20).stdout
+        except (OSError, subprocess.TimeoutExpired) as e:
+            self.get_logger().warn(f"Gazebo dunya kontrolu yapilamadi: {e}")
             return
-
-        def on_poses(msg):
-            if self.world_checked:
-                return
-            self.world_checked = True
-            names = {t.child_frame_id for t in msg.transforms}
-            with self.lock:
-                if name not in names:
-                    self.core.log(f"UYARI: Gazebo'da '{name}' modeli yok, yanlis dunya acik olabilir. "
-                                  "Tum ROS/Gazebo sureclerini kapatip (pkill -9 -f 'gz sim') "
-                                  "demoyu yeniden baslatin.", "error")
-                    self.get_logger().error("Gazebo'da beklenen dunya bulunamadi!")
-                else:
-                    self.core.log("Gazebo dunyasi dogrulandi")
-            # Tek seferlik: abonelik kalkinca lazy kopru gz tarafini da birakir.
-            self._drop_timer = self.create_timer(0.1, self._drop_world_sub)
-
-        self._world_sub = self.create_subscription(TFMessage, POSE_INFO, on_poses, 1)
-
-    def _drop_world_sub(self):
-        self.destroy_timer(self._drop_timer)
-        if self._world_sub:
-            self.destroy_subscription(self._world_sub)
-        self._world_sub = False
+        models = {ln.strip()[2:] for ln in out.splitlines() if ln.strip().startswith("- ")}
+        with self.lock:
+            if name not in models:
+                self.core.log(f"UYARI: Gazebo'da '{name}' modeli yok, yanlis dunya acik olabilir. "
+                              "Tum ROS/Gazebo sureclerini kapatip (pkill -9 -f 'gz sim') "
+                              "demoyu yeniden baslatin.", "error")
+                self.get_logger().error("Gazebo'da beklenen dunya bulunamadi!")
+            else:
+                self.core.log("Gazebo dunyasi dogrulandi")
 
     def flush_estop(self):
         """Core'daki e-stop degisikliklerini hemen (latched) yayinla. HTTP is parcacigindan

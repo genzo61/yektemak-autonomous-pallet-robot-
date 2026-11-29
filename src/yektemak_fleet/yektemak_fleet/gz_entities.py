@@ -4,7 +4,6 @@ yektemak_gazebo/launch/gz_common.py dunya servislerini sabit ROS adlarina koprul
   /gz/set_pose  (ros_gz_interfaces/srv/SetEntityPose)  <- /world/<w>/set_pose
   /gz/create    (ros_gz_interfaces/srv/SpawnEntity)    <- /world/<w>/create
   /gz/remove    (ros_gz_interfaces/srv/DeleteEntity)   <- /world/<w>/remove
-  /gz/pose_info (tf2_msgs/msg/TFMessage, lazy)         <- /world/<w>/pose/info
 Boylece uygulamalar dunya adini bilmek zorunda kalmaz.
 Gazebo yoksa (hafif filo) servisler hazir olmaz; cagri yapan taraf ready() ile bakar.
 """
@@ -14,7 +13,7 @@ import math
 from ros_gz_interfaces.msg import Entity
 from ros_gz_interfaces.srv import DeleteEntity, SetEntityPose, SpawnEntity
 
-SET_POSE, CREATE, REMOVE, POSE_INFO = "/gz/set_pose", "/gz/create", "/gz/remove", "/gz/pose_info"
+SET_POSE, CREATE, REMOVE = "/gz/set_pose", "/gz/create", "/gz/remove"
 
 
 class GzEntities:
