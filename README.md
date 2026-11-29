@@ -46,7 +46,7 @@ Dünyalar DART fiziğini `bullet` çarpışma algılayıcısıyla kullanır (var
 
 **Jazzy doğrulama durumu (2026-11-29):** tek robot, lift, palet, SLAM, iki palet görevi ve 2 robotlu filo
 demosu (15 dk, RTF 0.42–0.59) geçti. 3 robotlu `port_demo`'da toplam CPU doyuyor (RTF 0.11–0.19);
-optimizasyon bekliyor. ArduPilot SITL yolu doğrulanmadı. Ayrıntılar:
+optimizasyon bekliyor. ArduPilot SITL ile 1 robot kısa testte arm + GUIDED oldu ve göreve başladı. Ayrıntılar:
 [docs/migration/results_jazzy.md](docs/migration/results_jazzy.md),
 [docs/migration/AUDIT_JAZZY.md](docs/migration/AUDIT_JAZZY.md).
 

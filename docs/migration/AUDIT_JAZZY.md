@@ -110,6 +110,7 @@ Simülasyon sonuçları: [results_jazzy.md](results_jazzy.md).
 | T2 sürüş kararı: kuvvet + PI kalıcı | b9fa627 | README'de belgelendi |
 | (yeni) DART bullet çarpışma algılayıcısı | fad2a30 | 2 robotta RTF 0.4–0.5 → ~1.0 |
 | (yeni) CycloneDDS katılımcı indeksi + loopback/unicast | 543b9c6, a1e7655 | |
+| (yeni) MAVROS 2.16 namespace | a3aadf1 | S8'de arm + GUIDED doğrulandı |
 
 ### Kalanlar (sonraya)
 - O15 behavior_server'ı collision_monitor'dan geçirmek (davranış değişikliği, T5).
@@ -119,4 +120,4 @@ Simülasyon sonuçları: [results_jazzy.md](results_jazzy.md).
 - T3 eklenti içi rclcpp ve köprü mimarisi; T4 GPU'suz yedek lidar yolu.
 - Yukarıdaki DÜŞÜK listesinin tamamı.
 - npm audit: 5 açık, hepsi geliştirme bağımlılığı (vitest, esbuild); üretimde 0.
-- ArduPilot SITL yolu doğrulanmadı (SITL kurulu değil).
+- ArduPilot SITL yalnız kısa (3 dk, 1 robot) doğrulandı; 3 robotlu uzun koşu yapılmadı.

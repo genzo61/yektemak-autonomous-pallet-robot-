@@ -25,7 +25,7 @@ Ortam: `source tools/env_jazzy.sh`, tüm koşular `gui:=false`, her koşu önces
 | S5 sim_mission | GEÇTİ (koşullu) | 2 koşu, 4/4 görev başarılı. Altına girme hatası 0.4 cm (README <0.5 cm ✓). Bırakma 12.8 / 5.4 / 3.4 / 7.2 cm (README 1–7 cm; 1 örnek dışarıda). Park 5.9 / 6.1 cm (README ~6 cm ✓). RTF 0.4–0.7 | Bırakmada robot durmuş (v≈0). Sapma AMCL kaynaklı: o anda AMCL hatası 8–11 cm. Nav2 lifecycle (route_server, docking_server dahil) aktif. |
 | S6 fleet_demo (15 dk) | GEÇTİ | 4 görev tamam, 0 başarısız, 0 alarm, 0 çöken süreç, kalıcı kilitlenme yok. Panel :8080 HTTP 200. `/fleet/state` akıyor. "Gazebo dunyasi dogrulandi" var. RTF 0.42–0.59, gz CPU ~%122 | FCL ile ilk koşu: RTF 0.11–0.21, 3 görev. Bullet sonrası tekrarlandı. `fresh_db:=true` kullanıldı (aşağıya bakın). |
 | S7 port_demo (3 robot, köşe lidarları, 10 dk) | KALDI (performans) | 0 çöken süreç, 0 alarm, robotlar hareket ediyor ama 10 dk'da 0 görev. RTF 0.11–0.19. Köşe lidarları 1.6 Hz duvar saati (= 10 Hz × RTF). Load ~38, CPU %97 | Toplam CPU doygun. Optimizasyon sonraya bırakıldı. |
-| S8 ArduPilot/MAVROS | ATLANDI | `autopilot:=ardupilot robots:=1`: launch hiçbir süreç başlatmadan açık mesajla duruyor: `ardurover yok: ~/ardupilot/build/sitl/bin/ardurover (docs/ARDUPILOT_SITL.md)` | SITL kurulu değil |
+| S8 ArduPilot/MAVROS | GEÇTİ (kısa) | `port_large`, `autopilot:=ardupilot robots:=1 auto:=true`: SITL `SERIAL0 on TCP port 5760`, MAVROS HEARTBEAT, EKF3 aktif, GPS bulundu, geofence yüklendi (4 köşe), akış hızları 25 Hz, robot arm + GUIDED, görev T1 ile hareket etti (3 dk izlendi; görev tamamlanana kadar beklenmedi). Açılışta bir kez "PreArm: Gyros inconsistent" (dokümanda bilinen) | İlk koşuda MAVROS 2.16 konuları `/robot1/mavros/mavros/...` altındaydı; autopilot FCU'yu göremiyor, arm olmuyordu ("Fences enabled, but none selected"). Launch namespace düzeltildi. |
 
 ## Bulunan ve doğrulama sırasında düzeltilenler
 
@@ -40,4 +40,4 @@ Ortam: `source tools/env_jazzy.sh`, tüm koşular `gui:=false`, her koşu önces
 2. **S5 bırakma hatası:** AMCL saçılması nedeniyle bir örnek 12.8 cm (README 1–7 cm).
 3. **Kalıcı filo durumu:** `fresh_db:=true` verilmezse, öldürülen bir önceki koşunun sqlite durumu geri yüklenir. `pallet_unknown` (FLEET_RESTART) alarmı açılır ve dağıtım durur. Bu tasarım gereğidir, ama demo tekrarında şaşırtabilir.
 4. **API v2 kapalı:** anahtar veya panel kullanıcısı yok (`tools/gen_api_key.py`, `tools/add_user.py`). Bu ortam ayarı, geçiş hatası değil.
-5. **SITL yolu (S8) hiç çalıştırılmadı.**
+5. **SITL yolu (S8) yalnız 3 dk ve 1 robotla denendi;** 3 robot + ArduPilot uzun koşu yapılmadı.
