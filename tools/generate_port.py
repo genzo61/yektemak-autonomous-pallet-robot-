@@ -625,6 +625,7 @@ def write_load_model(profile):
 def generate(name, with_map):
     global OBST
     OBST = []
+    _n[0] = 0   # model adi sayaci her profilde sifirdan (--profile all tekrarlanabilir)
     p = load_profile(name)
     set_layout(p)
     write_load_model(p)
