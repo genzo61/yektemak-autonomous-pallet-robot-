@@ -53,12 +53,7 @@ class PalletAttacher
 public:
   ~PalletAttacher() override
   {
-    if (executor_) {
-      executor_->cancel();
-    }
-    if (spin_thread_.joinable()) {
-      spin_thread_.join();
-    }
+    spinner_.stop();
   }
 
   void Configure(
@@ -94,9 +89,7 @@ public:
       "pallet_attacher/attach",
       std::bind(&PalletAttacher::OnRequest, this, std::placeholders::_1, std::placeholders::_2));
 
-    executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
-    executor_->add_node(node_);
-    spin_thread_ = std::thread([this]() {executor_->spin();});
+    spinner_.start(node_);
     RCLCPP_INFO(node_->get_logger(), "Palet baglayici hazir (link: %s)", parent_link_name_.c_str());
   }
 
@@ -217,8 +210,7 @@ private:
   gz::sim::Entity parent_link_{gz::sim::kNullEntity};
   gz::sim::Entity joint_{gz::sim::kNullEntity};
   rclcpp::Node::SharedPtr node_;
-  rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_;
-  std::thread spin_thread_;
+  NodeSpinner spinner_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr service_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
 

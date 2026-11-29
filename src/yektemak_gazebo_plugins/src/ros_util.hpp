@@ -5,11 +5,13 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sdf/Element.hh>
 
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 namespace yektemak
 {
@@ -24,6 +26,41 @@ inline void ensureRclcpp()
     rclcpp::init(0, nullptr, rclcpp::InitOptions(), rclcpp::SignalHandlerOptions::None);
   }
 }
+
+// Eklenti dugumunu ayri bir is parcaciginda dondurur. spin() yerine spin_once
+// dongusu: stop() spin baslamadan cagrilsa bile is parcacigi her zaman biter
+// (executor->cancel() yarisi join'i kilitleyebiliyordu).
+class NodeSpinner
+{
+public:
+  ~NodeSpinner() {stop();}
+
+  void start(const rclcpp::Node::SharedPtr & node)
+  {
+    executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+    executor_->add_node(node);
+    running_ = true;
+    thread_ = std::thread([this]() {
+        while (running_ && rclcpp::ok()) {
+          executor_->spin_once(std::chrono::milliseconds(100));
+        }
+      });
+  }
+
+  void stop()
+  {
+    running_ = false;
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+    executor_.reset();
+  }
+
+private:
+  rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_;
+  std::atomic<bool> running_{false};
+  std::thread thread_;
+};
 
 template<typename T>
 T sdfGet(const std::shared_ptr<const sdf::Element> & sdf, const std::string & key, const T & def)

@@ -50,12 +50,7 @@ class LiftController
 public:
   ~LiftController() override
   {
-    if (executor_) {
-      executor_->cancel();
-    }
-    if (spin_thread_.joinable()) {
-      spin_thread_.join();
-    }
+    spinner_.stop();
   }
 
   void Configure(
@@ -99,9 +94,7 @@ public:
           target_.store(std::clamp(msg->data[0], lo_, hi_));
         }
       });
-    executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
-    executor_->add_node(node_);
-    spin_thread_ = std::thread([this]() {executor_->spin();});
+    spinner_.start(node_);
     RCLCPP_INFO(node_->get_logger(), "Lift PID hazir (kp %.0f, ki %.0f, kd %.0f, sinir %.0f N)",
       kp_, ki_, kd_, emax);
   }
@@ -136,8 +129,7 @@ private:
   std::atomic<double> target_{0.0};
   double lo_{0.0}, hi_{1.0};
   rclcpp::Node::SharedPtr node_;
-  rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_;
-  std::thread spin_thread_;
+  NodeSpinner spinner_;
   rclcpp::Subscription<std_msgs::msg::Float64MultiArray>::SharedPtr sub_;
 };
 

@@ -60,12 +60,7 @@ class PlanarDrive
 public:
   ~PlanarDrive() override
   {
-    if (executor_) {
-      executor_->cancel();
-    }
-    if (spin_thread_.joinable()) {
-      spin_thread_.join();
-    }
+    spinner_.stop();
   }
 
   void Configure(
@@ -109,9 +104,7 @@ public:
     if (publish_tf_) {
       tf_ = std::make_shared<tf2_ros::TransformBroadcaster>(node_);
     }
-    executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
-    executor_->add_node(node_);
-    spin_thread_ = std::thread([this]() {executor_->spin();});
+    spinner_.start(node_);
     RCLCPP_INFO(node_->get_logger(), "Planar surus hazir (komut zaman asimi %.2f s)", cmd_timeout_);
   }
 
@@ -264,8 +257,7 @@ private:
   gz::sim::Model model_{gz::sim::kNullEntity};
   gz::sim::Link canonical_{gz::sim::kNullEntity};
   rclcpp::Node::SharedPtr node_;
-  rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_;
-  std::thread spin_thread_;
+  NodeSpinner spinner_;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
   std::shared_ptr<tf2_ros::TransformBroadcaster> tf_;
