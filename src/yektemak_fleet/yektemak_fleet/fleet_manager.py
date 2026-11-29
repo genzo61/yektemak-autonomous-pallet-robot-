@@ -29,7 +29,6 @@ servis kilidi altindadir (ROS callback'leri ve HTTP is parcaciklari).
 """
 
 import json
-import math
 import os
 import subprocess
 import threading
@@ -343,6 +342,12 @@ class FleetManager(Node):
             self.get_logger().warn(f"Gazebo dunya kontrolu yapilamadi: {e}")
             return
         models = {ln.strip()[2:] for ln in out.splitlines() if ln.strip().startswith("- ")}
+        if not models:
+            # Kopru hazir ama dunya henuz yuklenmemis olabilir: sahte "yanlis dunya"
+            # uyarisi yerine biraz sonra yeniden dene.
+            time.sleep(5.0)
+            self.world_checked = False
+            return
         with self.lock:
             if name not in models:
                 self.core.log(f"UYARI: Gazebo'da '{name}' modeli yok, yanlis dunya acik olabilir. "
