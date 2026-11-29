@@ -12,6 +12,10 @@ fi
 # Proje varsayilani CycloneDDS (Fast DDS yuk altinda servis/abonelik mesaji kaybediyor;
 # Jazzy'de tek robotta bile Nav2 lifecycle aktivasyonu takildi). Disaridan verilirse dokunma.
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+# Cyclone DDS 0.10: multicast yoksa (yalniz lo, ag kopuk) kesif katilimci indeksiyle
+# yapilir ve varsayilan ust sinir dar; filo/port demolarindaki ~40+ surecle yeni dugumler
+# "Failed to find a free participant index" ile acilamiyordu. Kullanici ayari varsa dokunma.
+export CYCLONEDDS_URI="${CYCLONEDDS_URI:-<CycloneDDS><Domain><Discovery><MaxAutoParticipantIndex>120</MaxAutoParticipantIndex></Discovery></Domain></CycloneDDS>}"
 # Gazebo GUI (Qt) Wayland'de sorun cikarir; X11 uzerinden ac.
 export QT_QPA_PLATFORM=xcb
 export GZ_VERSION=harmonic
