@@ -35,12 +35,11 @@ import time
 
 import rclpy
 import yaml
-from gazebo_msgs.msg import EntityState
-from gazebo_msgs.srv import GetEntityState, SetEntityState
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
+from tf2_msgs.msg import TFMessage
 
 from yektemak_fleet.api_v2 import make_server
 from yektemak_fleet.auth import Sessions, load_api_keys, load_users
@@ -48,6 +47,7 @@ from yektemak_fleet.events import WebhookSender, load_events_config, make_mqtt_t
 from yektemak_fleet.fleet_core import FleetConfig, FleetCore
 from yektemak_fleet.fleet_service import FleetService
 from yektemak_fleet.fleet_store import FleetStore
+from yektemak_fleet.gz_entities import POSE_INFO, GzEntities
 from yektemak_fleet.locations import LocationMap
 
 DEFAULT_DB = os.path.join("~", ".local", "share", "yektemak", "fleet.db")
@@ -143,8 +143,8 @@ class FleetManager(Node):
         self.create_subscription(String, "/fleet/robot_status", self.on_status, 50)
         self.create_subscription(String, "/fleet/task_result", self.on_result, 20)
         self.create_subscription(String, "/fleet/zone_request", self.on_zone, 50)
-        self.gz = self.create_client(SetEntityState, "/gazebo/set_entity_state")
-        self.gz_get = self.create_client(GetEntityState, "/gazebo/get_entity_state")
+        self.gz = GzEntities(self)
+        self._world_sub = None
         self.declare_parameter("expected_world_model",
                                "port_yard" if data.get("scenario") == "port" else "factory_building")
         self.world_checked = False
@@ -325,28 +325,39 @@ class FleetManager(Node):
 
     # ------------------------------------------------------------------ periyodik
     def check_world(self):
-        """Gazebo'da fabrika dunyasi gercekten yuklu mu? (Eski bir Gazebo acik kalinca
-        robotlar baska dunyaya eklenir; bu durumu panelde acikca goster.)"""
-        if self.world_checked or not self.gz_get.service_is_ready():
+        """Gazebo'da beklenen dunya gercekten yuklu mu? (Eski bir Gazebo acik kalinca
+        robotlar baska dunyaya eklenir; bu durumu panelde acikca goster.)
+        Gazebo Harmonic: /gz/pose_info (lazy kopru) ilk mesajinda model adlarina bakilir."""
+        if self.world_checked or self._world_sub is not None or not self.gz.ready():
             return
-        if not self.get_parameter("expected_world_model").value:
+        name = self.get_parameter("expected_world_model").value
+        if not name:
             self.world_checked = True
             return
-        self.world_checked = True
-        name = self.get_parameter("expected_world_model").value
-        fut = self.gz_get.call_async(GetEntityState.Request(name=name))
 
-        def done(f):
-            res = f.result()
+        def on_poses(msg):
+            if self.world_checked:
+                return
+            self.world_checked = True
+            names = {t.child_frame_id for t in msg.transforms}
             with self.lock:
-                if res is None or not res.success:
+                if name not in names:
                     self.core.log(f"UYARI: Gazebo'da '{name}' modeli yok, yanlis dunya acik olabilir. "
-                                  "Tum ROS/Gazebo sureclerini kapatip (killall -9 gzserver gzclient) "
+                                  "Tum ROS/Gazebo sureclerini kapatip (pkill -9 -f 'gz sim') "
                                   "demoyu yeniden baslatin.", "error")
-                    self.get_logger().error("Gazebo'da fabrika dunyasi bulunamadi!")
+                    self.get_logger().error("Gazebo'da beklenen dunya bulunamadi!")
                 else:
-                    self.core.log("Gazebo fabrika dunyasi dogrulandi")
-        fut.add_done_callback(done)
+                    self.core.log("Gazebo dunyasi dogrulandi")
+            # Tek seferlik: abonelik kalkinca lazy kopru gz tarafini da birakir.
+            self._drop_timer = self.create_timer(0.1, self._drop_world_sub)
+
+        self._world_sub = self.create_subscription(TFMessage, POSE_INFO, on_poses, 1)
+
+    def _drop_world_sub(self):
+        self.destroy_timer(self._drop_timer)
+        if self._world_sub:
+            self.destroy_subscription(self._world_sub)
+        self._world_sub = False
 
     def flush_estop(self):
         """Core'daki e-stop degisikliklerini hemen (latched) yayinla. HTTP is parcacigindan
@@ -372,7 +383,7 @@ class FleetManager(Node):
             while self.core.hold_changes:
                 robot, on = self.core.hold_changes.pop(0)
                 self.hold_pubs[robot].publish(Bool(data=on))
-            if self.gz.service_is_ready():
+            if self.gz.ready():
                 while self.core.sim_actions:
                     self.do_sim_action(self.core.sim_actions.pop(0))
             else:
@@ -393,15 +404,9 @@ class FleetManager(Node):
             self._last_locks = s
 
     def do_sim_action(self, a):
-        if a.get("op") != "move_pallet" or not self.gz.service_is_ready():
+        if a.get("op") != "move_pallet" or not self.gz.ready():
             return
-        st = EntityState()
-        st.name = a["pallet"]
-        st.reference_frame = "world"
-        st.pose.position.x, st.pose.position.y, st.pose.position.z = a["x"], a["y"], 0.02
-        st.pose.orientation.z = math.sin(a["yaw"] / 2.0)
-        st.pose.orientation.w = math.cos(a["yaw"] / 2.0)
-        self.gz.call_async(SetEntityState.Request(state=st))
+        self.gz.set_pose(a["pallet"], a["x"], a["y"], 0.02, yaw=a["yaw"])
 
     def destroy_node(self):
         if self.api:

@@ -1,4 +1,4 @@
-# YEKTEMAK — Otonom Palet Taşıma Robotu (ROS 2 Humble + Gazebo)
+# YEKTEMAK — Otonom Palet Taşıma Robotu (ROS 2 Jazzy + Gazebo Harmonic)
 
 Depoda kendi konumunu bulan, paleti LiDAR ile tespit edip altına giren, kaldırıp hedefe taşıyan ve bırakan otonom bir AMR'nin simülasyonu.
 
@@ -7,6 +7,35 @@ Depoda kendi konumunu bulan, paleti LiDAR ile tespit edip altına giren, kaldır
 | Robot | Yüklü taşıma | SLAM haritası |
 |---|---|---|
 | ![Robot](docs/images/robot.jpg) | ![Palet taşıma](docs/images/palet_tasima.jpg) | ![Harita](docs/images/slam_harita.png) |
+
+## Kurulum (Ubuntu 24.04 + ROS 2 Jazzy + Gazebo Harmonic)
+
+`ubuntu24-jazzy-harmonic` dalı projeyi Ubuntu 24.04'e taşır. Humble + Gazebo Classic 11 sürümü
+`main` dalında duruyor (Ubuntu 22.04).
+
+```bash
+sudo bash tools/setup_ubuntu2404.sh      # ROS 2 Jazzy, Gazebo Harmonic, Nav2, ros_gz, gz_ros2_control, Node
+source tools/env_jazzy.sh                # her yeni terminalde (NVIDIA offload dahil)
+colcon build --symlink-install
+source tools/env_jazzy.sh
+(cd dashboard && npm ci && npm run build)
+```
+
+Classic'ten Harmonic'e değişenler:
+
+| Classic (Humble) | Harmonic (Jazzy) |
+|---|---|
+| `gazebo_ros` gzserver/gzclient | `gz sim` (`yektemak_gazebo/launch/gz_common.py`) |
+| `spawn_entity.py` | `ros_gz_sim create` |
+| `libgazebo_ros_ray_sensor` / imu / camera | gz `gpu_lidar` / `imu` / `camera` + `ros_gz_bridge` (topic adları aynı) |
+| `gazebo_ros2_control`, `position_pid` | `gz_ros2_control`, `position` (eklem hız komutuyla hedefe gider) |
+| `libyektemak_planar_drive.so`, `libyektemak_pallet_attacher.so` | aynı davranış, gz-sim sistemi olarak yeniden yazıldı |
+| `/gazebo/set_entity_state`, `/spawn_entity`, `/delete_entity` | `/gz/set_pose`, `/gz/create`, `/gz/remove` (`yektemak_fleet/gz_entities.py`) |
+| `Gazebo/Blue` malzeme scriptleri | URDF rengi (`body_color` → `yektemak_body`) |
+| `pkill -9 -f 'gz sim'` | `pkill -9 -f 'gz sim'` |
+
+Hibrit dizüstünde (Intel + NVIDIA, PRIME on-demand) launch dosyaları Gazebo'yu NVIDIA'da render eder.
+`gui:=false` iken sunucu `--headless-rendering` ile çalışır (LiDAR'lar GPU'da render edilir).
 
 ## Ne yapıyor?
 
@@ -23,7 +52,7 @@ Başsız (headless) Gazebo testinde iki palet görevinin ölçülen sonuçları 
 **Ek kurulum:**
 
 ```bash
-sudo apt install -y ros-humble-rosbridge-suite
+sudo apt install -y ros-jazzy-rosbridge-suite
 ```
 
 **Tek komutla tam demo:**
@@ -109,7 +138,7 @@ ros2 run nav2_map_server map_saver_cli -f src/yektemak_navigation/maps/factory
 **Önce eski Gazebo'yu kapat.** Daha önceki bir denemeden kalma bir `gzserver` açıksa yeni launch kendi Gazebo'sunu açamaz ve robotları o **eski dünyaya** ekler. Robotlar fabrika haritasıyla başka bir dünyada konum bulmaya çalışır, panelde saçma yerlerde görünür ve tıkanırlar. Launch artık bu durumu algılayıp duruyor ve şu komutu öneriyor:
 
 ```bash
-killall -9 gzserver gzclient
+pkill -9 -f 'gz sim'
 ```
 
 Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğunu doğrular ve sonucu panelin olay akışına yazar.
@@ -133,7 +162,7 @@ Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğu
 64 × 40 m'lik açık bir liman sahası. Akış şöyle: **giriş kapısı** (GATE, tırdan gelen paletler) → **konteyner sahası** (YARD, iki konteyner bloğunun arasındaki "sokak") → **konteyner doldurma** (CNT, kapısı açık konteynerler) → **rıhtım** (QUAY, kren altında gemiye yükleme). Sahada 3 robot ve 3 şarj istasyonu var.
 
 ```bash
-killall -9 gzserver gzclient
+pkill -9 -f 'gz sim'
 ros2 launch yektemak_bringup port_demo.launch.py
 # tarayıcıda: http://localhost:8080
 ```
@@ -182,7 +211,7 @@ sonsuza dek uyguladı, yüklü robot dönemedi ve kapıdan sahanın dışına s�
 CycloneDDS ile sorunsuz. Ayrıca sürüş artık kendi eklentimiz `yektemak_planar_drive`: komut
 0.5 s gelmezse robot durur. Komut satırından izlerken: `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`.
 
-**Ek kurulum:** `sudo apt install -y ros-humble-robot-localization`
+**Ek kurulum:** `sudo apt install -y ros-jazzy-robot-localization`
 
 **Konum bulma: RTK-GNSS + IMU + odometri.** Açık sahada duvar az olduğu için AMCL yerine gerçek RTK'lı AMR'lerdeki zincir kullanılıyor. `rtk_simulator` RTK alıcısını taklit edip `gnss/fix` (NavSatFix) yayınlar. `navsat_transform_node` bunu harita koordinatına çevirir, `ekf_node` da IMU yönü ve tekerlek odometrisiyle birleştirip `map → robotX/odom` dönüşümünü yayınlar. Dünyanın orijini GNSS datumudur (40.965° K, 27.000° D), Gazebo'nun x ekseni doğuyu, y ekseni kuzeyi gösterir.
 
@@ -234,25 +263,10 @@ python3 tools/mock_erp.py --orders 20     # Mock ERP: sipariş + webhook + stok 
 Kurulum, curl örnekleri, webhook doğrulama ve Mock ERP: [docs/PHASE6_ERP.md](docs/PHASE6_ERP.md).
 Tasarım: [docs/PLAN_PHASE6.md](docs/PLAN_PHASE6.md). API sözleşmesi: [docs/api/openapi_v2.yaml](docs/api/openapi_v2.yaml).
 
-## Kurulum (Ubuntu 22.04 + ROS 2 Humble)
+## Kurulum
 
-```bash
-sudo apt update
-sudo apt install -y \
-  ros-humble-gazebo-ros-pkgs ros-humble-gazebo-ros2-control \
-  ros-humble-ros2-controllers ros-humble-xacro \
-  ros-humble-joint-state-publisher-gui \
-  ros-humble-navigation2 ros-humble-nav2-bringup \
-  ros-humble-slam-toolbox ros-humble-laser-filters \
-  ros-humble-teleop-twist-keyboard python3-numpy
-
-# Repo kökü doğrudan workspace'tir (içinde src/ var)
-git clone https://github.com/genzo61/yektemak-autonomous-pallet-robot-.git ~/yektemak_ws
-cd ~/yektemak_ws
-source /opt/ros/humble/setup.bash
-colcon build --symlink-install
-source install/setup.bash
-```
+Bkz. yukarıdaki **Kurulum (Ubuntu 24.04 + ROS 2 Jazzy + Gazebo Harmonic)**. Repo kökü doğrudan
+workspace'tir (içinde `src/` var). Ubuntu 22.04 + Humble için `main` dalını kullanın.
 
 ## Kullanım
 

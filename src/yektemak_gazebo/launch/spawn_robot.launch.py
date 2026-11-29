@@ -1,10 +1,13 @@
-"""Tek bir robotu namespace ile Gazebo'ya ekler (Gazebo zaten calisiyor olmali).
+"""Tek bir robotu namespace ile Gazebo Harmonic'e ekler (Gazebo zaten calisiyor olmali).
 
   ros2 launch yektemak_gazebo spawn_robot.launch.py ns:=robot1 x:=0.5 y:=1.5 color:=Blue
 
 Frame'ler ns/ oneki alir (robot1/odom, robot1/base_footprint ...) ve hepsi ortak
 /tf agacinda yayinlanir; boylece tek RViz / tek panel iki robotu birden gorur.
 """
+
+import os
+import sys
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction, RegisterEventHandler
@@ -14,6 +17,9 @@ from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.parameter_descriptions import ParameterValue
 from launch.substitutions import Command, PathJoinSubstitution
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gz_common import gz_sensor_bridge, gz_spawn_node  # noqa: E402
 
 
 def setup(context):
@@ -39,11 +45,8 @@ def setup(context):
         parameters=[{"robot_description": description, "use_sim_time": True,
                      "frame_prefix": f"{ns}/"}],
     )
-    spawn = Node(
-        package="gazebo_ros", executable="spawn_entity.py", output="screen",
-        arguments=["-topic", f"/{ns}/robot_description", "-entity", ns,
-                   "-x", x, "-y", y, "-z", "0.01", "-Y", yaw],
-    )
+    spawn = gz_spawn_node(f"/{ns}/robot_description", ns, x, y, yaw)
+    bridge = gz_sensor_bridge(ns, layout, camera.lower() in ("true", "1"))
 
     # controller_manager/spawner yerine: yogun CPU altinda "zaten yuklu" hatasiyla
     # olmeden controller'lari aktif edene kadar ugrasan kendi baslaticimiz
@@ -52,7 +55,7 @@ def setup(context):
                    parameters=[{"controller_manager": f"/{ns}/controller_manager",
                                 "controllers": ["joint_state_broadcaster", "lift_controller"]}])
     controllers = RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[starter]))
-    return [rsp, spawn, controllers]
+    return [rsp, spawn, bridge, controllers]
 
 
 def generate_launch_description():

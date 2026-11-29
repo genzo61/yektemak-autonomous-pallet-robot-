@@ -257,14 +257,19 @@ def write_world():
 
     world = f"""<?xml version="1.0"?>
 <!-- Bu dosya tools/generate_factory.py ile uretildi. Elle duzenlemek yerine uretici dosyayi degistirin. -->
-<sdf version="1.6">
+<sdf version="1.9">
   <world name="yektemak_factory">
     <gravity>0 0 -9.81</gravity>
-    <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
-      <ros><namespace>/gazebo</namespace></ros>
-      <update_rate>20.0</update_rate>
+    <!-- Gazebo Harmonic sistemleri. Varlik servisleri (/world/W/set_pose, create, remove)
+         UserCommands ile gelir; ros_gz_bridge bunlari /gz/... olarak ROS a aktarir. -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
     </plugin>
-    <physics name="default_physics" type="ode">
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <physics name="default_physics" type="dart">
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1.0</real_time_factor>
       <real_time_update_rate>1000</real_time_update_rate>
@@ -296,12 +301,6 @@ def write_world():
       </link>
     </model>
 {static_model("factory_building", building())}{static_model("trucks", trucks())}{static_model("production_line", production_line())}{static_model("chargers", chargers())}{static_model("floor_markings", markings())}{racks}{pallets}
-    <gui fullscreen="0">
-      <camera name="user_camera">
-        <pose>-6 -22 22 0 0.75 0.78</pose>
-        <view_controller>orbit</view_controller>
-      </camera>
-    </gui>
   </world>
 </sdf>
 """

@@ -26,7 +26,7 @@
         <box size="${base_length} ${base_width} ${base_height}"/>
       </geometry>
 
-      <material name="yektemak_blue"/>
+      <material name="yektemak_body"/>
     </visual>
 
     <collision>

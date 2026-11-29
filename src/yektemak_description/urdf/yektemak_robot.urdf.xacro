@@ -37,13 +37,13 @@
   <!-- LiDAR duzeni - front_rear (fabrika, on + arka) ya da corners (liman, 4 kose) -->
   <xacro:arg name="lidar_layout" default="front_rear"/>
   <xacro:include filename="yektemak_sensors.xacro"/>
-  <xacro:if value="${'$(arg lidar_layout)' == 'corners'}">
-    <xacro:include filename="yektemak_corner_lidars.xacro"/>
-  </xacro:if>
-
+  <!-- Gazebo blogu kose LiDARlarindan once - gz_lidar makrosu orada tanimli -->
   <xacro:if value="$(arg use_sim)">
     <xacro:include filename="yektemak_ros2_control.xacro"/>
     <xacro:include filename="yektemak_gazebo.xacro"/>
+  </xacro:if>
+  <xacro:if value="${'$(arg lidar_layout)' == 'corners'}">
+    <xacro:include filename="yektemak_corner_lidars.xacro"/>
   </xacro:if>
 
 </robot>

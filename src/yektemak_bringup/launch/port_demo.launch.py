@@ -1,6 +1,6 @@
 """LIMAN DEMOSU: acik liman sahasi + 3 robot (4 kose LiDAR, RTK-GNSS) + filo + panel.
 
-  killall -9 gzserver gzclient          # once eski Gazebo kalmasin
+  pkill -9 -f 'gz sim'                # once eski Gazebo kalmasin
   ros2 launch yektemak_bringup port_demo.launch.py profile:=port_large
   Tarayicida: http://localhost:8080
 

@@ -7,20 +7,22 @@
     - 4 raf, 3 kolon, ana koridor genişliği ~4.7 m
   Konumlar yektemak_tasks/config/mission.yaml ile aynı olmalı.
 -->
-<sdf version="1.6">
+<sdf version="1.9">
   <world name="yektemak_warehouse">
 
     <gravity>0 0 -9.81</gravity>
 
-    <!-- /gazebo/get_entity_state ve /gazebo/set_entity_state servisleri -->
-    <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
-      <ros>
-        <namespace>/gazebo</namespace>
-      </ros>
-      <update_rate>20.0</update_rate>
+    <!-- Gazebo Harmonic sistemleri. Varlik servisleri (/world/W/set_pose, create, remove)
+         UserCommands ile gelir; ros_gz_bridge bunlari /gz/... olarak ROS a aktarir. -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
     </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
 
-    <physics name="default_physics" type="ode">
+    <physics name="default_physics" type="dart">
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1.0</real_time_factor>
       <real_time_update_rate>1000</real_time_update_rate>
@@ -141,12 +143,6 @@
       <pose>3.0 -1.5 0 0 0 0.0</pose>
     </include>
 
-    <gui fullscreen="0">
-      <camera name="user_camera">
-        <pose>-4.5 -10.5 9.0 0 0.62 0.85</pose>
-        <view_controller>orbit</view_controller>
-      </camera>
-    </gui>
 
   </world>
 </sdf>
