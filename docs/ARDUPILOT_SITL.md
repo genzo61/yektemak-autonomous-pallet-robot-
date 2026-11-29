@@ -17,7 +17,10 @@ Sürüm: **Rover-4.7.2**. Sudo gerekmez (ROS ve MAVROS kurulu olduğu sürece).
 ```bash
 git clone --depth 1 --branch Rover-4.7.2 --recurse-submodules --shallow-submodules \
     https://github.com/ArduPilot/ardupilot.git ~/ardupilot
-python3 -m pip install --user "empy==3.3.4" pexpect ptyprocess future pymavlink
+# Ubuntu 24.04 (PEP 668): sistem pip'i reddeder, derleme araclari icin venv kullan.
+# venv yalnizca derlemede gerekir; launch dogrudan build/sitl/bin/ardurover'i calistirir.
+python3 -m venv ~/ardupilot-venv && source ~/ardupilot-venv/bin/activate
+pip install "empy==3.3.4" pexpect ptyprocess future pymavlink
 cd ~/ardupilot
 ./waf configure --board sitl
 ./waf rover                      # sadece Rover (tüm araçlar değil), ~3-4 dk
@@ -25,24 +28,24 @@ cd ~/ardupilot
 cd build/sitl && find . -mindepth 1 -maxdepth 1 ! -name bin -exec rm -rf {} +
 ```
 
-Gerekli ROS paketleri (bu makinede zaten kurulu):
-`ros-humble-mavros ros-humble-mavros-extras` ve GeographicLib geoid verisi
-(`/usr/share/GeographicLib/geoids/egm96-5.pgm`). Eksikse:
+Gerekli ROS paketleri: `ros-jazzy-mavros ros-jazzy-mavros-extras` ve GeographicLib
+geoid verisi (`/usr/share/GeographicLib/geoids/egm96-5.pgm`). `tools/setup_ubuntu2404.sh`
+ikisini de kurar; ayri kurmak gerekirse:
 
 ```bash
-sudo apt install ros-humble-mavros ros-humble-mavros-extras
-sudo /opt/ros/humble/lib/mavros/install_geographiclib_datasets.sh
+sudo apt install ros-jazzy-mavros ros-jazzy-mavros-extras
+sudo /opt/ros/jazzy/lib/mavros/install_geographiclib_datasets.sh
 ```
 
 ArduPilot başka bir yerdeyse: `export ARDUPILOT_HOME=/yol/ardupilot`.
 
 Resmî yol `Tools/environment_install/install-prereqs-ubuntu.sh` (sudo apt ile
-birçok paket kurar). Sadece Rover SITL için yukarıdaki pip paketleri yeterli.
+birçok paket kurar). Sadece Rover SITL için yukarıdaki venv paketleri yeterli.
 
 ## Çalıştırma
 
 ```bash
-killall -9 gzserver gzclient
+pkill -9 -f "gz sim"
 ros2 launch yektemak_bringup port_demo.launch.py profile:=port_large autopilot:=ardupilot robots:=1
 ```
 
@@ -180,7 +183,7 @@ Bayat veri önlemek için `autopilot_node` odom/IMU aboneliklerini ve
 
 ## Gerçek robota geçiş notları
 
-- Lift ROS tarafında kalır (simülasyonda `gazebo_ros2_control`). Gerçek
+- Lift ROS tarafında kalır (simülasyonda `yektemak_lift_controller` gz eklentisi, `lift_controller/commands`). Gerçek
   robotta Pixhawk'ın boş bir servo çıkışı + röle/motor sürücüsüyle sürülebilir
   (`SERVOn_FUNCTION` = RCPassThru ya da `MAV_CMD_DO_SET_SERVO`).
 - `ARMING_SKIPCHK` 0'a, `FS_THR_ENABLE` 1'e alınmalı (gerçek kumanda).
