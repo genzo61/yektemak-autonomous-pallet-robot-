@@ -56,7 +56,10 @@ def setup(context):
              "--home", f"{datum['lat']},{datum['lon']},0,0", "--defaults", defaults],
         cwd=work, output="log", name=f"sitl_{ns}")
     mavros = Node(
-        package="mavros", executable="mavros_node", namespace=f"{ns}/mavros", output="log",
+        # MAVROS 2.16 (Jazzy): UAS dugumu "mavros" adiyla namespace altinda acilir ve
+        # konulari ~/ (dugum alt alani) kullanir -> namespace=ns ile /<ns>/mavros/state.
+        # (namespace=ns/mavros konulari /<ns>/mavros/mavros/... yapiyordu.)
+        package="mavros", executable="mavros_node", namespace=ns, output="log",
         parameters=[{"fcu_url": f"tcp://127.0.0.1:{5760 + 10 * inst}", "gcs_url": "",
                      "tgt_system": inst + 1, "tgt_component": 1, "fcu_protocol": "v2.0",
                      "use_sim_time": True, "plugin_allowlist": MAVROS_PLUGINS}])
