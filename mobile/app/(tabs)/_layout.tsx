@@ -31,6 +31,8 @@ export default function TabsLayout() {
         name="alarms"
         options={{ title: "Alarmlar", tabBarIcon: icon("warning-outline"), tabBarBadge: open > 0 ? open : undefined }}
       />
+      <Tabs.Screen name="insights" options={{ title: "Öngörüler", tabBarIcon: icon("analytics-outline") }} />
+      <Tabs.Screen name="maintenance" options={{ title: "Bakım", tabBarIcon: icon("construct-outline") }} />
       <Tabs.Screen name="settings" options={{ title: "Ayarlar", tabBarIcon: icon("settings-outline") }} />
     </Tabs>
   );
