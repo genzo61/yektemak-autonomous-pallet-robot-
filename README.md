@@ -18,7 +18,9 @@ sudo bash tools/setup_ubuntu2404.sh      # ROS 2 Jazzy, Gazebo Harmonic, Nav2, r
 source tools/env_jazzy.sh                # her yeni terminalde (NVIDIA offload dahil)
 colcon build --symlink-install
 source tools/env_jazzy.sh
-(cd dashboard && npm ci && npm run build)
+(cd web && npm ci && npm run build)      # panel -> web/dist (filo backend'i sunar)
+curl -LsSf https://astral.sh/uv/install.sh | sh   # filo backend'i (fleet/) uv ile calisir
+(cd fleet && uv sync --frozen)
 ```
 
 Classic'ten Harmonic'e değişenler:
@@ -68,11 +70,7 @@ Başsız (headless) Gazebo testinde iki palet görevinin ölçülen sonuçları 
 
 36 × 24 m'lik bir fabrikada iki robot, merkezi bir filo yöneticisi ve tarayıcıda çalışan bir React operatör paneli var. Malzeme akışı şöyle: **mal kabul** (IN, tırdan gelen paletler) → **depo** (ST) → **üretim hattı** (PL) → **sevkiyat** (OUT). Ayrıca her robotun bir şarj istasyonu (CH) var.
 
-**Ek kurulum:**
-
-```bash
-sudo apt install -y ros-jazzy-rosbridge-suite
-```
+Filo backend'i (`fleet/`, FastAPI) ROS'tan bağımsız ayrı bir süreçtir; launch dosyası onu `uv run` ile başlatır ve `fleet_bridge` düğümü ROS konularını ona WebSocket ile taşır. rosbridge artık gerekmez (`rosbridge:=true` ile isteğe bağlı açılır).
 
 **Tek komutla tam demo:**
 
@@ -92,7 +90,7 @@ Robotlar ve Nav2 yaklaşık bir dakikada ayağa kalkar. Panelde iki robot kartı
 **Panel girişi.** Panel kullanıcı adı ve parolayla açılır. Parola sadece PBKDF2 özeti olarak git dışında saklanır; oturum HttpOnly çerezde tutulur. İlk kullanıcıyı oluştur:
 
 ```bash
-python3 tools/add_user.py ali admin        # roller: erp | operator | admin
+uv run --project fleet python fleet/scripts/add_user.py ali admin   # roller: erp | operator | admin
 ```
 
 **Panelden neler yapılır?**
@@ -110,10 +108,10 @@ python3 tools/add_user.py ali admin        # roller: erp | operator | admin
 
 | Parça | Görevi |
 |---|---|
-| `yektemak_fleet/fleet_core.py` | Görev kuyruğu, robot seçimi, bölge kilitleri, palet takibi, batarya politikası, otomatik üretim (ROS'tan bağımsız, birim testli) |
-| `yektemak_fleet/fleet_manager.py` | Çekirdeği ROS'a bağlar, `/fleet/state` ile durumu saniyede 2 kez yayınlar |
+| `fleet/` (`movera_fleet`) | Filo backend'i: görev kuyruğu, robot seçimi, bölge kilitleri, palet takibi, batarya politikası, otomatik üretim, kalıcılık, REST API v2 + canlı WebSocket (FastAPI, ROS'tan bağımsız, birim testli) |
+| `yektemak_fleet/fleet_bridge.py` | ROS köprüsü: ROS konularını filo backend'ine taşır, `/fleet/state`'i saniyede 2 kez yayınlar |
 | `yektemak_tasks/robot_agent.py` | Her robotta bir tane: filodan görev alır, Nav2 + LiDAR docking ile yapar, durumunu ve bataryasını bildirir |
-| `dashboard/` | React operatör paneli (v2): canlı durumu rosbridge'den okur, bütün komutları oturumlu REST API v2 ile gönderir (`dashboard_server` aynı kökenden aktarır) |
+| `web/` | React operatör paneli: canlı durumu `/api/v2/ws`'den okur, bütün komutları oturumlu REST API v2 ile gönderir (filo backend'i aynı kökenden sunar) |
 
 **Bölge kilitleri (trafik yönetimi).** Mal kabul, depo, üretim ve sevkiyat sıraları birer bölgedir. Bir robot bir bölgede palet alırken ya da bırakırken diğer robot o bölgeye girmez: ana koridordaki bekleme noktasında sırasını bekler (panelde bölge kesikli çizgiyle "Robot X çalışıyor" diye görünür). Robot bölgeden 4 m uzaklaşınca kilit sıradaki robota geçer. Bu, dar istasyon sıralarında iki robotun karşı karşıya gelip kilitlenmesini önler. Ana koridorda ise robotlar birbirini LiDAR ile görüp Nav2 ile kaçar.
 
@@ -127,16 +125,20 @@ ros2 topic echo /fleet/state
 **Paneli değiştirmek istersen:**
 
 ```bash
-cd dashboard
+cd web
 npm install
-npm run dev          # geliştirme: http://localhost:5173 (simülasyon açıkken)
+npm run dev          # geliştirme: http://localhost:5173 (/api -> 127.0.0.1:8091 proxy)
 npm test             # Vitest bileşen testleri
-npm run build        # derleme src/yektemak_fleet/web klasörüne yazılır
-cd .. && colcon build --packages-select yektemak_fleet   # derledikten sonra MUTLAKA
-# "can't copy .../web/assets/...js" hatası alırsan: rm -rf build/yektemak_fleet install/yektemak_fleet
+npm run build        # derleme web/dist klasörüne yazılır (filo backend'i yeniden başlatınca sunar)
 ```
 
-Derlenmiş panel repoda hazır geliyor, yani sadece kullanmak için Node.js gerekmez.
+Filo backend'i tek başına (simülasyonsuz, duvar saatiyle):
+
+```bash
+cd fleet
+uv run movera-fleet --stations ../src/yektemak_fleet/config/stations.yaml --panel-dir ../web/dist --panel-port 8080
+uv run pytest        # backend testleri
+```
 
 **Fabrikayı değiştirmek:** `tools/generate_factory.py` dosyasındaki istasyonları, rafları ve duvarları düzenleyip çalıştır. İstasyon listesi `yektemak_fleet/config/stations.yaml` dosyasına da yazılır. Haritayı yeniden çıkarmak için:
 
@@ -268,15 +270,15 @@ Filo yöneticisi ERP/WMS sistemleriyle kimlik doğrulamalı bir REST API üzerin
   açılır. Çalışan görev güvenli bir noktada iptal edilebilir.
 - **Lokasyon eşleme:** İstasyon ↔ ERP lokasyon kodu eşlemesi `config/*erp_locations.yaml`
   dosyalarındadır.
-- **Roller:** `erp` < `operator` < `admin`. API anahtarları repoya girmez (`tools/gen_api_key.py`).
+- **Roller:** `erp` < `operator` < `admin`. API anahtarları repoya girmez (`fleet/scripts/gen_api_key.py`).
 
 ```bash
-python3 tools/gen_api_key.py sap erp      # çıkan satırı ~/.config/yektemak/api_keys.yaml'a ekle
+uv run --project fleet python fleet/scripts/gen_api_key.py sap erp   # çıkan satırı ~/.config/yektemak/api_keys.yaml'a ekle
 ros2 launch yektemak_extensions light_fleet.launch.py mode:=erp
 curl -s -X POST http://127.0.0.1:8091/api/v2/orders -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" -H "Idempotency-Key: SO-1-v1" \
   -d '{"external_ref": "SO-1", "pick_location": "PRT-GATE-01", "drop_location": "PRT-YARD-03"}'
-python3 tools/mock_erp.py --orders 20     # Mock ERP: sipariş + webhook + stok mutabakatı
+python3 fleet/scripts/mock_erp.py --orders 20     # Mock ERP: sipariş + webhook + stok mutabakatı
 ```
 
 Kurulum, curl örnekleri, webhook doğrulama ve Mock ERP: [docs/PHASE6_ERP.md](docs/PHASE6_ERP.md).
@@ -344,12 +346,14 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `yektemak_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
 | `yektemak_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
 | `yektemak_gnss` | RTK-GNSS alıcı modeli ve simülatörü, WGS84 ↔ UTM dönüşümü |
-| `yektemak_fleet` | Filo yöneticisi, istasyon/filo ayarları, derlenmiş operatör paneli; Faz 6: sqlite kalıcılık, ERP REST API v2, webhook/MQTT olayları, ERP lokasyon eşlemesi |
+| `yektemak_fleet` | ROS köprüsü (`fleet_bridge`), filo launch dosyaları, istasyon/filo ayarları, ERP lokasyon eşlemesi |
 | `yektemak_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
 | `yektemak_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |
-| `dashboard/` | React operatör panelinin kaynak kodu |
+| `fleet/` | Filo backend'i (Python 3.12, FastAPI, ROS'suz): çekirdek, sqlite kalıcılık, REST API v2, canlı WebSocket, webhook/MQTT olayları |
+| `web/` | React operatör panelinin kaynak kodu |
+| `docs/api/` | API sözleşmesi: `openapi.yaml` (koddan üretilir), `asyncapi.yaml`, `events.schema.json` |
 
-`tools/mock_erp.py` Mock ERP'dir; `tools/gen_api_key.py` API anahtarı üretir.
+`fleet/scripts/mock_erp.py` Mock ERP'dir; `fleet/scripts/gen_api_key.py` API anahtarı, `fleet/scripts/add_user.py` panel kullanıcısı üretir.
 
 Ek olarak `tools/generate_world.py` depo dünyasını, palet ve raf modellerini üretir. Dünyayı değiştirmek istersen ölçüleri bu dosyada düzenleyip çalıştırman yeterli.
 

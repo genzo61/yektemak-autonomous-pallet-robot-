@@ -2,149 +2,663 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://movera.local/schemas/events.schema.json",
   "title": "Filo canli olay yukleri",
-  "description": "WebSocket uzerinden tasinan canli veri yukleri. Bugun bu yukler rosbridge (ws://<host>:9090) uzerinden std_msgs/String icinde JSON olarak gelir (bkz. asyncapi.yaml). Kanal adi -> yuk eslemesi: /fleet/state -> FleetState, /<robot>/plan -> RobotPlan (nav_msgs/Path), /fleet/metrics -> FleetMetrics, /fleet/perception -> FleetPerception, /fleet/light_status -> LightStatus. ERP olaylari (Event) openapi.yaml'daki Event semasidir.",
+  "description": "Canli WebSocket (`/api/v2/ws`) mesajlarinin yukleri. Zarf: {\"type\": <kanal>, \"data\": <yuk>} (robot.plan ayrica \"robot\" alani tasir). Kanal -> yuk: fleet.state -> FleetState, robot.plan -> RobotPlan, fleet.metrics -> FleetMetrics, fleet.perception -> FleetPerception, fleet.light_status -> LightStatus, fleet.event -> openapi.yaml Event. Bkz. asyncapi.yaml.",
   "$defs": {
     "FleetState": {
       "type": "object",
       "description": "fleet_core.snapshot() + senaryo meta + control. 2 Hz.",
-      "required": ["t", "auto", "stats", "robots", "tasks", "stations", "locks", "events", "mode", "dispatch_enabled", "estop", "alarms", "pallets", "control"],
+      "required": [
+        "t",
+        "auto",
+        "stats",
+        "robots",
+        "tasks",
+        "stations",
+        "locks",
+        "events",
+        "mode",
+        "dispatch_enabled",
+        "estop",
+        "alarms",
+        "pallets",
+        "control"
+      ],
       "properties": {
-        "t": {"type": "number", "description": "Filo saati (simulasyon saniyesi, 0.1 hassasiyet)"},
-        "auto": {"type": "boolean"},
+        "t": {
+          "type": "number",
+          "description": "Filo saati (simulasyon saniyesi, 0.1 hassasiyet)"
+        },
+        "auto": {
+          "type": "boolean"
+        },
         "stats": {
           "type": "object",
           "properties": {
-            "done": {"type": "integer"}, "failed": {"type": "integer"}, "shipped": {"type": "integer"},
-            "delivered": {"type": "integer"}, "cancelled": {"type": "integer"}
+            "done": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "integer"
+            },
+            "shipped": {
+              "type": "integer"
+            },
+            "delivered": {
+              "type": "integer"
+            },
+            "cancelled": {
+              "type": "integer"
+            }
           }
         },
-        "robots": {"type": "array", "items": {"$ref": "#/$defs/StateRobot"}},
-        "tasks": {"type": "array", "description": "Son 40 gorev (transport + goto)", "items": {"$ref": "#/$defs/StateTask"}},
-        "stations": {"type": "array", "items": {"$ref": "#/$defs/StateStation"}},
-        "locks": {"type": "object", "description": "bolge -> kilidi tutan robot", "additionalProperties": {"type": ["string", "null"]}},
-        "holds": {"type": "object", "additionalProperties": true},
-        "lock_queue": {"type": "object", "description": "bolge -> bekleyen robotlar", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
-        "events": {"type": "array", "description": "Son 40 log satiri", "items": {"$ref": "#/$defs/LogLine"}},
-        "mode": {"enum": ["manual", "auto", "erp"]},
-        "dispatch_enabled": {"type": "boolean"},
-        "dispatch_paused_reason": {"type": ["string", "null"]},
-        "estop": {"type": "object", "additionalProperties": {"type": "boolean"}},
-        "alarms": {"type": "array", "description": "Acik alarmlar + son 20 cozulmus (ham kayit)", "items": {"$ref": "#/$defs/StateAlarm"}},
-        "pallets": {"type": "array", "items": {"$ref": "#/$defs/StatePallet"}},
-        "scenario": {"type": "string", "examples": ["factory", "port", "warehouse"]},
-        "map": {"type": "string", "description": "Panelin yukleyecegi harita (public/<map>.json + .png)"},
-        "zones": {"type": ["object", "array", "null"]},
-        "base_down": {"type": "boolean"},
-        "has_gnss": {"type": "boolean"},
+        "robots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StateRobot"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "description": "Son 40 gorev (transport + goto)",
+          "items": {
+            "$ref": "#/$defs/StateTask"
+          }
+        },
+        "stations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StateStation"
+          }
+        },
+        "locks": {
+          "type": "object",
+          "description": "bolge -> kilidi tutan robot",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "holds": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "lock_queue": {
+          "type": "object",
+          "description": "bolge -> bekleyen robotlar",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "events": {
+          "type": "array",
+          "description": "Son 40 log satiri",
+          "items": {
+            "$ref": "#/$defs/LogLine"
+          }
+        },
+        "mode": {
+          "enum": [
+            "manual",
+            "auto",
+            "erp"
+          ]
+        },
+        "dispatch_enabled": {
+          "type": "boolean"
+        },
+        "dispatch_paused_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "estop": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "alarms": {
+          "type": "array",
+          "description": "Acik alarmlar + son 20 cozulmus (ham kayit)",
+          "items": {
+            "$ref": "#/$defs/StateAlarm"
+          }
+        },
+        "pallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StatePallet"
+          }
+        },
+        "scenario": {
+          "type": "string",
+          "examples": [
+            "factory",
+            "port",
+            "warehouse"
+          ]
+        },
+        "map": {
+          "type": "string",
+          "description": "Panelin yukleyecegi harita (public/<map>.json + .png)"
+        },
+        "zones": {
+          "type": [
+            "object",
+            "array",
+            "null"
+          ]
+        },
+        "base_down": {
+          "type": "boolean"
+        },
+        "has_gnss": {
+          "type": "boolean"
+        },
         "environment": {
           "type": "object",
-          "properties": {"weather": {"enum": ["clear", "rain", "fog"]}, "actors": {"type": "boolean"}}
+          "properties": {
+            "weather": {
+              "enum": [
+                "clear",
+                "rain",
+                "fog"
+              ]
+            },
+            "actors": {
+              "type": "boolean"
+            }
+          }
         },
         "dims": {
           "type": "object",
           "properties": {
-            "robot_length": {"type": "number"}, "robot_width": {"type": "number"},
-            "load_length": {"type": "number"}, "load_width": {"type": "number"}
+            "robot_length": {
+              "type": "number"
+            },
+            "robot_width": {
+              "type": "number"
+            },
+            "load_length": {
+              "type": "number"
+            },
+            "load_width": {
+              "type": "number"
+            }
           }
         },
-        "profile": {"type": "string"},
+        "profile": {
+          "type": "string"
+        },
         "control": {
           "type": "object",
           "properties": {
-            "mode": {"enum": ["manual", "auto", "erp"]},
-            "auto": {"type": "boolean"},
-            "dispatch_enabled": {"type": "boolean"},
-            "dispatch_paused_reason": {"type": ["string", "null"]}
+            "mode": {
+              "enum": [
+                "manual",
+                "auto",
+                "erp"
+              ]
+            },
+            "auto": {
+              "type": "boolean"
+            },
+            "dispatch_enabled": {
+              "type": "boolean"
+            },
+            "dispatch_paused_reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         }
       }
     },
     "StateRobot": {
       "type": "object",
-      "required": ["name", "home", "state"],
+      "required": [
+        "name",
+        "home",
+        "state"
+      ],
       "properties": {
-        "name": {"type": "string"}, "home": {"type": "string"},
-        "state": {"enum": ["offline", "idle", "busy", "charging", "estop", "error", "reserve"]},
-        "step": {"type": "string"}, "task_id": {"type": ["string", "null"]},
-        "battery": {"type": "number"}, "x": {"type": "number"}, "y": {"type": "number"}, "yaw": {"type": "number"},
-        "loaded": {"type": "boolean"}, "pallet": {"type": ["string", "null"]},
-        "last_seen": {"type": "number"}, "estop": {"type": "boolean"}, "tasks_done": {"type": "integer"},
-        "gnss": {"type": ["object", "null"]}, "autopilot": {"type": ["object", "null"]},
-        "payload_kg": {"type": ["number", "null"]}
+        "name": {
+          "type": "string"
+        },
+        "home": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "offline",
+            "idle",
+            "busy",
+            "charging",
+            "estop",
+            "error",
+            "reserve"
+          ]
+        },
+        "step": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "battery": {
+          "type": "number"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "yaw": {
+          "type": "number"
+        },
+        "loaded": {
+          "type": "boolean"
+        },
+        "pallet": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_seen": {
+          "type": "number"
+        },
+        "estop": {
+          "type": "boolean"
+        },
+        "tasks_done": {
+          "type": "integer"
+        },
+        "gnss": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "autopilot": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "payload_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
       }
     },
     "StateTask": {
       "type": "object",
-      "required": ["id", "kind", "state"],
+      "required": [
+        "id",
+        "kind",
+        "state"
+      ],
       "properties": {
-        "id": {"type": "string"}, "kind": {"enum": ["transport", "goto"]},
-        "pick": {"type": ["string", "null"]}, "drop": {"type": ["string", "null"]}, "target": {"type": ["string", "null"]},
-        "robot": {"type": ["string", "null"]}, "requested_robot": {"type": ["string", "null"]},
-        "state": {"type": "string"}, "state_text": {"type": "string"}, "step": {"type": "string"},
-        "created": {"type": "number"}, "started": {"type": "number"}, "finished": {"type": "number"},
-        "message": {"type": "string"}, "source": {"type": "string"},
-        "external_ref": {"type": ["string", "null"]}, "priority": {"type": "integer"},
-        "deadline": {"type": ["number", "null"]}, "pallet_id": {"type": ["string", "null"]},
-        "picked": {"type": "boolean"}, "failure_code": {"type": ["string", "null"]},
-        "metadata": {"type": "object"}, "request_hash": {"type": ["string", "null"]},
-        "created_at": {"type": ["number", "null"]}, "started_at": {"type": ["number", "null"]}, "finished_at": {"type": ["number", "null"]}
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "transport",
+            "goto"
+          ]
+        },
+        "pick": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "drop": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "robot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requested_robot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string"
+        },
+        "state_text": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "created": {
+          "type": "number"
+        },
+        "started": {
+          "type": "number"
+        },
+        "finished": {
+          "type": "number"
+        },
+        "message": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "external_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "deadline": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pallet_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "picked": {
+          "type": "boolean"
+        },
+        "failure_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "request_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "started_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "finished_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
       }
     },
     "StateStation": {
       "type": "object",
-      "required": ["name", "x", "y", "yaw", "type"],
+      "required": [
+        "name",
+        "x",
+        "y",
+        "yaw",
+        "type"
+      ],
       "properties": {
-        "name": {"type": "string"}, "x": {"type": "number"}, "y": {"type": "number"}, "yaw": {"type": "number"},
-        "type": {"type": "string"}, "pallet": {"type": ["string", "null"]}, "reserved_by": {"type": ["string", "null"]},
-        "since": {"type": "number"}, "zone": {"type": ["string", "null"]}, "age": {"type": ["number", "null"]}
+        "name": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "yaw": {
+          "type": "number"
+        },
+        "type": {
+          "type": "string"
+        },
+        "pallet": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reserved_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "since": {
+          "type": "number"
+        },
+        "zone": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "age": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
       }
     },
     "StatePallet": {
       "type": "object",
-      "required": ["id", "location"],
+      "required": [
+        "id",
+        "location"
+      ],
       "properties": {
-        "id": {"type": "string"}, "sku": {"type": ["string", "null"]}, "lot": {"type": ["string", "null"]},
-        "weight_kg": {"type": ["number", "null"]}, "location": {"type": "string", "description": "station:<ad> | robot:<ad> | unknown"},
-        "since": {"type": "number"}, "updated_at": {"type": ["number", "null"]}
+        "id": {
+          "type": "string"
+        },
+        "sku": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weight_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "location": {
+          "type": "string",
+          "description": "station:<ad> | robot:<ad> | unknown"
+        },
+        "since": {
+          "type": "number"
+        },
+        "updated_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
       }
     },
     "StateAlarm": {
       "type": "object",
-      "required": ["id", "kind", "message"],
+      "required": [
+        "id",
+        "kind",
+        "message"
+      ],
       "properties": {
-        "id": {"type": "integer"}, "kind": {"type": "string"}, "message": {"type": "string"}, "level": {"type": "string"},
-        "robot": {"type": ["string", "null"]}, "pallet_id": {"type": ["string", "null"]}, "task_id": {"type": ["string", "null"]},
-        "created": {"type": "number"}, "resolved": {"type": ["number", "null"]}, "resolution": {"type": ["string", "null"]},
-        "by": {"type": ["string", "null"]}, "subject": {"type": ["string", "null"]},
-        "created_at": {"type": ["number", "null"]}, "resolved_at": {"type": ["number", "null"]}
+        "id": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "robot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pallet_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created": {
+          "type": "number"
+        },
+        "resolved": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resolution": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resolved_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
       }
     },
     "LogLine": {
       "type": "object",
-      "required": ["t", "text", "level"],
+      "required": [
+        "t",
+        "text",
+        "level"
+      ],
       "properties": {
-        "t": {"type": "number"}, "text": {"type": "string"},
-        "level": {"enum": ["info", "warn", "error"]}, "robot": {"type": ["string", "null"]}
+        "t": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        },
+        "level": {
+          "enum": [
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "robot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     },
     "RobotPlan": {
       "type": "object",
-      "description": "Bugun nav_msgs/Path (rosbridge). Panel poses[*].pose.position.{x,y} okur ve her 4. noktayi alir.",
+      "description": "Robotun Nav2 plani; ROS koprusu nav_msgs/Path'in her 4. noktasini alir (en fazla ~1 Hz).",
+      "required": [
+        "pts"
+      ],
       "properties": {
-        "header": {"type": "object"},
-        "poses": {
+        "pts": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "pose": {
-                "type": "object",
-                "properties": {
-                  "position": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}}}
-                }
-              }
-            }
-          }
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "description": "[[x, y], ...] harita koordinati (m)"
         }
       }
     },
@@ -152,27 +666,72 @@
       "type": "object",
       "description": "movera_extensions/metrics (2 s)",
       "properties": {
-        "distance_m": {"type": "object", "additionalProperties": {"type": "number"}},
-        "rtk_seconds": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": {"type": "number"}}},
-        "mission_count": {"type": "integer"},
-        "completed": {"type": "integer"},
-        "mean_mission_s": {"type": "number"}
+        "distance_m": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "rtk_seconds": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "mission_count": {
+          "type": "integer"
+        },
+        "completed": {
+          "type": "integer"
+        },
+        "mean_mission_s": {
+          "type": "number"
+        }
       }
     },
     "FleetPerception": {
       "type": "object",
       "properties": {
-        "detections": {"type": "object", "description": "robot -> gorunen etiketler", "additionalProperties": {"type": "array"}}
+        "detections": {
+          "type": "object",
+          "description": "robot -> gorunen etiketler",
+          "additionalProperties": {
+            "type": "array"
+          }
+        }
       }
     },
     "LightStatus": {
       "type": "object",
       "description": "Hafif filo (light_fleet) yedek/aktif dagilimi",
       "properties": {
-        "active": {"type": "array", "items": {"type": "string"}},
-        "charging": {"type": "array", "items": {"type": "string"}},
-        "charge_queue": {"type": "array", "items": {"type": "string"}},
-        "ready": {"type": "array", "items": {"type": "string"}}
+        "active": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "charging": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "charge_queue": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ready": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     }
   }

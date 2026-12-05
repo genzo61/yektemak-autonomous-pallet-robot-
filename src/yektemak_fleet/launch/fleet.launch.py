@@ -1,11 +1,13 @@
-"""Filo yonetimi: filo yoneticisi + her robot icin ajan + rosbridge + operator paneli.
+"""Filo yonetimi: filo backend'i (fleet/, ROS'suz) + ROS koprusu + her robot icin ajan.
 
 Simulasyon (fleet_sim.launch.py) calisiyor olmali. Hepsi bir arada icin:
   ros2 launch yektemak_bringup fleet_demo.launch.py
 
-Faz 6 (ERP): durum ~/.local/share/yektemak/fleet_<senaryo>.db dosyasinda kalicidir
-(fresh_db:=true ile sifirdan). REST API v2 varsayilan 127.0.0.1:8091; anahtarlar
-~/.config/yektemak/api_keys.yaml (bkz. docs/PHASE6_ERP.md).
+Filo backend'i workspace kokundeki fleet/ projesinden baslatilir (uv gerekir; bkz.
+yektemak_fleet/launch_helpers.py). Operator paneli ayni surecte http://localhost:8080 (web/dist
+derlenmis olmali: cd web && npm run build). Durum ~/.local/share/yektemak/fleet_<senaryo>.db
+dosyasinda kalicidir (fresh_db:=true ile sifirdan). REST API v2 varsayilan 127.0.0.1:8091;
+anahtarlar ~/.config/yektemak/api_keys.yaml (bkz. docs/PHASE6_ERP.md).
 """
 
 import os
@@ -16,6 +18,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from yektemak_fleet.launch_helpers import fleet_actions
 from yektemak_tasks.robot_profile import agent_params, load_profile, payload_kg, port_world_name
 
 
@@ -42,20 +45,23 @@ def setup(context):
     arg = lambda n: LaunchConfiguration(n).perform(context)  # noqa: E731
     world = port_world_name(profile_name) if scenario == "port" else "factory"
     db_path = arg("db_path") or os.path.join("~", ".local", "share", "yektemak", f"fleet_{world}.db")
-    erp = {
-        "db_path": db_path, "fresh_db": arg("fresh_db").lower() == "true", "mode": arg("mode"),
+    if n > 0:
+        params["robots"], params["homes"] = params["robots"][:n], params["homes"][:n]
+    data = yaml.safe_load(open(stations_file))
+    settings = {k: v for k, v in params.items() if k != "use_sim_time"}
+    settings.update({
+        "stations_file": stations_file, "auto_start": auto, "db_path": os.path.expanduser(db_path),
+        "fresh_db": arg("fresh_db").lower() == "true", "mode": arg("mode"),
         "erp_locations_file": os.path.join(share, "config", f"{prefix}erp_locations.yaml"),
         "api_host": arg("api_host"), "api_port": int(arg("api_port")), "cors_origins": arg("cors_origins"),
         "sync_sim_pallets": arg("sync_sim_pallets").lower() == "true",
         "resume_dispatch_on_restore": arg("resume_dispatch_on_restore").lower() == "true",
-    }
-    if n > 0:
-        params["robots"], params["homes"] = params["robots"][:n], params["homes"][:n]
-
-    nodes = [Node(package="yektemak_fleet", executable="fleet_manager", name="fleet_manager",
-                  output="screen",
-                  parameters=[fleet_cfg, dims, erp, {"stations_file": stations_file, "auto_start": auto,
-                                               "robots": params["robots"], "homes": params["homes"]}])]
+        "payload_kg": dims.pop("payload_kg"), "profile": dims.pop("profile"), "dims": dims,
+    })
+    world_model = "port_yard" if data.get("scenario") == "port" else "factory_building"
+    nodes = fleet_actions(settings, params["robots"], world_model,
+                          external=arg("external_fleet").lower() == "true", fleet_url=arg("fleet_url"),
+                          token=arg("bridge_token"))
     for robot, home in zip(params["robots"], params["homes"]):
         h = stations[home]
         nodes.append(Node(
@@ -63,13 +69,12 @@ def setup(context):
             namespace=robot, output="screen",
             parameters=[robot_params, os.path.join(share, "config", f"{prefix}agent.yaml"),
                         {"robot_name": robot, "home": [h["x"], h["y"], h["yaw"]]}]))
-    nodes.append(Node(package="rosbridge_server", executable="rosbridge_websocket",
-                      name="rosbridge_websocket", output="screen",
-                      # rosbridge kimlik dogrulamasizdir: uretimde rosbridge_address:=127.0.0.1
-                      parameters=[{"port": 9090, "use_sim_time": True,
-                                   "address": arg("rosbridge_address")}]))
-    nodes.append(Node(package="yektemak_fleet", executable="dashboard_server",
-                      name="dashboard_server", output="screen", parameters=[{"port": 8080}]))
+    if arg("rosbridge").lower() == "true":
+        # Panel artik rosbridge kullanmaz (canli veri /api/v2/ws); RViz/arac icin istege bagli.
+        # rosbridge kimlik dogrulamasizdir: uretimde rosbridge_address:=127.0.0.1
+        nodes.append(Node(package="rosbridge_server", executable="rosbridge_websocket",
+                          name="rosbridge_websocket", output="screen",
+                          parameters=[{"port": 9090, "use_sim_time": True, "address": arg("rosbridge_address")}]))
     return nodes
 
 
@@ -94,6 +99,14 @@ def generate_launch_description():
         DeclareLaunchArgument("api_port", default_value="8091"),
         DeclareLaunchArgument("cors_origins", default_value="",
                               description="Virgulle ayrilmis izinli origin listesi"),
+        DeclareLaunchArgument("external_fleet", default_value="false",
+                              description="true: filo backend'i baska yerde calisiyor (ornek docker compose)"),
+        DeclareLaunchArgument("fleet_url", default_value="",
+                              description="Kopru icin filo adresi (bos: ws://127.0.0.1:<api_port>)"),
+        DeclareLaunchArgument("bridge_token", default_value="",
+                              description="Kopru anahtari (bos: MOVERA_BRIDGE_TOKEN ya da rastgele)"),
+        DeclareLaunchArgument("rosbridge", default_value="false",
+                              description="rosbridge_websocket (9090) de baslatilsin mi (panel gerektirmez)"),
         DeclareLaunchArgument("rosbridge_address", default_value="",
                               description="rosbridge bind adresi (bos: tum arayuzler; uretimde 127.0.0.1)"),
         OpaqueFunction(function=setup),

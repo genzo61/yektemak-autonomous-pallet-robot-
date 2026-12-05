@@ -14,7 +14,7 @@ Uretilenler (profil small / port_large):
     src/yektemak_fleet/config/port_stations.yaml  |  port_large_stations.yaml
     src/yektemak_gazebo/models/yektemak_skid/       (buyuk profilin yuk modeli)
     src/yektemak_navigation/maps/port.pgm + port.yaml   (ortak: istasyon duzeni haritayi degistirmez)
-    dashboard/public/port.png + port.json                (panel haritasi)
+    web/public/port.png + port.json                (panel haritasi)
 
 Istasyon duzeni robot profilinden turetilir: istasyonlar arasi mesafe en az
 yuk uzunlugu + yuklu donus capi, bolgeler ve bekleme noktalari hazirlik
@@ -342,7 +342,7 @@ def rasterize():
         im = Image.frombytes("L", (W, H), bytes(img))
         rgba = Image.new("RGBA", (W, H))
         rgba.putdata([(38, 48, 58, 255) if v < 50 else (255, 255, 255, 0) for v in im.getdata()])
-        pub = os.path.join(ROOT, "dashboard", "public")
+        pub = os.path.join(ROOT, "web", "public")
         rgba.save(os.path.join(pub, "port.png"))
         json.dump({"origin": [X0, Y0], "resolution": RES, "width": W, "height": H},
                   open(os.path.join(pub, "port.json"), "w"))

@@ -27,9 +27,9 @@ colcon build --symlink-install --packages-select yektemak_fleet yektemak_extensi
 Anahtarlar repoya girmez. Sunucu, anahtarın kendisini değil yalnızca SHA-256 özetini saklar.
 
 ```bash
-python3 tools/gen_api_key.py sap-prod erp          # ERP sistemi
-python3 tools/gen_api_key.py kontrol-odasi operator
-python3 tools/gen_api_key.py bt-yonetici admin
+uv run --project fleet python fleet/scripts/gen_api_key.py sap-prod erp          # ERP sistemi
+uv run --project fleet python fleet/scripts/gen_api_key.py kontrol-odasi operator
+uv run --project fleet python fleet/scripts/gen_api_key.py bt-yonetici admin
 ```
 
 Komutun yazdığı satırları `~/.config/yektemak/api_keys.yaml` dosyasına ekleyin:
@@ -266,7 +266,7 @@ Başlıklar: `X-Yektemak-Event` (tip), `X-Yektemak-Delivery` (olay id), `X-Yekte
 
 ## 5. Mock ERP
 
-`tools/mock_erp.py` bir ERP'nin yapacağı işi taklit eder:
+`fleet/scripts/mock_erp.py` bir ERP'nin yapacağı işi taklit eder:
 
 - Kendi stok defterini tutar.
 - Sipariş verir.
@@ -299,7 +299,7 @@ Sonunda ERP stok defteri ile filonun palet konumları birebir eşit olmalıdır.
 export MOCK_ERP_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(16))")
 ros2 launch yektemak_extensions light_fleet.launch.py mode:=erp fresh_db:=true
 # 2) başka terminalde (erp rollü anahtar):
-MOCK_ERP_KEY=yk_... python3 tools/mock_erp.py --orders 20
+MOCK_ERP_KEY=yk_... python3 fleet/scripts/mock_erp.py --orders 20
 # MUTABAKAT: ERP stogu == filo palet konumlari
 ```
 
@@ -320,7 +320,7 @@ sqlite3 ~/.local/share/yektemak/fleet_port_large.db ".backup /yedek/fleet-$(date
   location /api/v2/ { proxy_pass http://127.0.0.1:8091; proxy_set_header Host $host; }
   ```
 - **API v1** (`fleet_api`, :8090) kimlik doğrulaması yapmaz. Artık varsayılan olarak yalnızca `127.0.0.1`'e bağlanır, CORS da izin listesine bağlıdır. ERP entegrasyonu için kullanılmamalıdır; gerekmiyorsa kapatın.
-- **rosbridge** (:9090) kimlik doğrulaması yapmaz. Erişebilen herkes `/fleet/command` üzerinden görev, e-stop ve kurtarma komutu gönderebilir. Üretimde `rosbridge_address:=127.0.0.1` verilmeli, panel kimlik doğrulamalı bir proxy arkasından sunulmalıdır. (Yeni operatör paneli `dashboard-v2` dalında oturum token'lı girişle gelecek.)
+- **rosbridge** (:9090) kimlik doğrulaması yapmaz. Erişebilen herkes `/fleet/command` üzerinden görev, e-stop ve kurtarma komutu gönderebilir. Üretimde `rosbridge_address:=127.0.0.1` verilmeli, panel kimlik doğrulamalı bir proxy arkasından sunulmalıdır. Operatör paneli artık rosbridge kullanmaz (canlı veri oturumlu `/api/v2/ws`); rosbridge varsayılan olarak kapalıdır (`rosbridge:=true`).
 - Webhook gizli anahtarları ve API anahtarları git dışındaki dosyalarda ya da ortam değişkenlerinde tutulur. `.gitignore` şunları dışlar: `api_keys*.yaml`, `webhooks*.yaml`, `*.db`.
 
 ## 8. Sınırlamalar ve sonraki fazlar

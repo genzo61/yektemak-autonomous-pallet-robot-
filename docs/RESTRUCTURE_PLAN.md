@@ -398,3 +398,14 @@ Kullanici tum onerileri onayladi. K9 icin uygulanan: repo URL'si belgelerde gene
 kalir. Tarihsel raporlar (`docs/migration/`) silinmez, metinleri Movera adiyla guncellenir.
 K11: Bu konteynerde ROS deposu ag politikasi nedeniyle erisilemez; colcon/sim dogrulamasi CI
 (`ros:jazzy` imaji) ve yerel makinede yapilir. K12: hedef dal `origin/movera`.
+
+## 10. Durum
+
+- **Faz 3 (tamam):** `dashboard/` -> `web/`; filo cekirdegi `fleet/src/movera_fleet` (FastAPI + uvicorn,
+  ayni uc noktalar/govdeler, OpenAPI koddan uretilir: `uv run python -m movera_fleet.api.export`);
+  `fleet_manager` -> ROS koprusu `fleet_bridge` (WebSocket `/api/v2/bridge`); panel canli veriyi
+  `/api/v2/ws`'den alir, rosbridge varsayilan kapali; `dashboard_server` ve derlenmis `web/` kaldirildi;
+  SQLAlchemy 2 + Alembic altyapisi (sema v2, rev 0001). Dogrulama: fleet pytest 150/150 (kapsam %87),
+  ruff + mypy temiz, web vitest 35/35, panel + filo + sahte kopru ile Playwright duman testi.
+  colcon build/test ve `fleet_demo gui:=false` bu ortamda yapilamadi (ROS apt depolari ag politikasi
+  ile kapali); CI'daki ros isine birakildi.
