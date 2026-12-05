@@ -61,6 +61,7 @@ class ApiContext:
     cookie_secure: bool = False
     log: Callable[..., None] = lambda text, level="info": None
     runtime: Any = None  # FleetRuntime (canli veri + kopru); testlerde None olabilir
+    intel: Any = None  # Intelligence; None ise runtime.intel ya da servisten olusturulur
     bridge_token: str = ""
 
 
@@ -231,6 +232,15 @@ OPERATION_IDS = {
     "healthz": "health",
     "me": "getMe",
     "fleet_event": "fleetEvent",
+    "insights_summary": "getInsightsSummary",
+    "insights_eta": "getEtaPredictions",
+    "insights_forecast": "getDemandForecast",
+    "insights_anomalies": "listAnomalies",
+    "insights_battery": "getBatteryHealth",
+    "insights_heatmap": "getHeatmap",
+    "insights_sizing": "getFleetSizing",
+    "insights_retrain": "retrainModels",
+    "maintenance": "getMaintenance",
 }
 
 
@@ -635,6 +645,148 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
             return _err(404, "NOT_FOUND", "bulunamadi")
         return await call(request, "admin", lambda p, b: svc.outbox_retry(id))
 
+    # ---- ongoruler (ML) ve bakim
+    intel_box: list[Any] = [ctx.intel or getattr(ctx.runtime, "intel", None)]
+
+    def intel() -> Any:
+        """Intelligence ilk istekte olusturulur (OpenAPI disa aktarimi gercek servis olmadan da calissin)."""
+        if intel_box[0] is None:
+            from movera_fleet.intelligence import Intelligence
+
+            intel_box[0] = Intelligence(svc)
+        return intel_box[0]
+
+    @route(
+        "GET",
+        "/insights/summary",
+        tags=["insights"],
+        summary="Ongoru ozeti: KPI'lar ve oneriler",
+        model=S.InsightsSummary,
+        errors=E,
+        description=_INSIGHTS,
+    )
+    async def insights_summary(request: Request) -> Response:
+        return await call(request, "erp", lambda p, b: intel().summary())
+
+    @route(
+        "GET",
+        "/insights/eta",
+        tags=["insights"],
+        summary="Acik siparisler icin ML teslim zamani tahmini",
+        model=S.EtaPredictions,
+        errors=E,
+    )
+    async def insights_eta(request: Request) -> Response:
+        return await call(request, "erp", lambda p, b: intel().eta())
+
+    @route(
+        "GET",
+        "/insights/forecast",
+        tags=["insights"],
+        summary="Saatlik siparis talebi tahmini",
+        model=S.DemandForecast,
+        errors=E,
+    )
+    async def insights_forecast(request: Request, hours: Annotated[int, Query(ge=1, le=24)] = 24) -> Response:
+        return await call(request, "erp", lambda p, b: intel().forecast(hours))
+
+    @route(
+        "GET",
+        "/insights/anomalies",
+        tags=["insights"],
+        summary="Robot davranis anomalileri (dayanikli z skoru)",
+        model=S.AnomalyReport,
+        errors=E,
+    )
+    async def insights_anomalies(request: Request) -> Response:
+        return await call(request, "erp", lambda p, b: intel().anomalies())
+
+    @route(
+        "GET",
+        "/insights/battery",
+        tags=["insights"],
+        summary="Batarya saglik durumu (SoH) ve omur tahmini",
+        model=S.BatteryReport,
+        errors=E,
+    )
+    async def insights_battery(request: Request) -> Response:
+        return await call(request, "erp", lambda p, b: intel().battery())
+
+    @route(
+        "GET",
+        "/insights/heatmap",
+        tags=["insights"],
+        summary="Trafik isi haritasi ve sikisiklik noktalari",
+        model=S.Heatmap,
+        errors=E,
+    )
+    async def insights_heatmap(request: Request) -> Response:
+        return await call(request, "erp", lambda p, b: intel().heatmap())
+
+    @route(
+        "GET",
+        "/insights/sizing",
+        tags=["insights"],
+        summary="Filo boyutlandirma (M/M/c, Erlang C) - ne olur analizi",
+        model=S.FleetSizing,
+        errors={**E, **E422},
+    )
+    async def insights_sizing(
+        request: Request,
+        rate: Annotated[float | None, Query(ge=0, le=10000, description="Siparis/saat; bos: tahmini tepe saat")] = None,
+        target_wait_s: Annotated[float, Query(gt=0, le=86400)] = 120.0,
+        max_robots: Annotated[int, Query(ge=1, le=50)] = 12,
+    ) -> Response:
+        return await call(request, "erp", lambda p, b: intel().sizing(rate, target_wait_s, max_robots))
+
+    @route(
+        "POST",
+        "/insights/retrain",
+        tags=["insights"],
+        summary="Modelleri hemen yeniden egit",
+        model=S.RetrainResult,
+        errors=E,
+    )
+    async def insights_retrain(request: Request) -> Response:
+        return await call(request, "operator", lambda p, b: intel().retrain())
+
+    @route(
+        "GET",
+        "/maintenance",
+        tags=["maintenance"],
+        summary="Bakim planlari, sayaclar ve is emirleri",
+        model=S.MaintenanceView,
+        errors=E,
+    )
+    async def maintenance(request: Request) -> Response:
+        return await call(request, "erp", lambda p, b: intel().maintenance_view())
+
+    @route(
+        "POST",
+        "/maintenance/work-orders",
+        tags=["maintenance"],
+        summary="Is emri ac",
+        model=S.WorkOrder,
+        status=201,
+        body=S.WorkOrderCreate,
+        errors={**E, **E404, **E422},
+    )
+    async def create_work_order(request: Request) -> Response:
+        return await call(request, "operator", lambda p, b: intel().create_work_order(p, b))
+
+    @route(
+        "POST",
+        "/maintenance/work-orders/{id}/complete",
+        tags=["maintenance"],
+        summary="Is emrini tamamla (ilgili plan sayaci sifirlanir)",
+        model=S.WorkOrder,
+        body=S.WorkOrderComplete,
+        body_required=False,
+        errors={**E, **E404, **E422},
+    )
+    async def complete_work_order(request: Request, id: str) -> Response:  # noqa: A002
+        return await call(request, "operator", lambda p, b: intel().complete_work_order(p, id, b))
+
     @route(
         "GET",
         "/healthz",
@@ -855,7 +1007,19 @@ def _install_openapi(app: FastAPI) -> None:
             servers=app.servers,
             webhooks=app.webhooks.routes,
             tags=[
-                {"name": t} for t in ("orders", "inventory", "fleet", "events", "operator", "admin", "health", "panel")
+                {"name": t}
+                for t in (
+                    "orders",
+                    "inventory",
+                    "fleet",
+                    "events",
+                    "operator",
+                    "insights",
+                    "maintenance",
+                    "admin",
+                    "health",
+                    "panel",
+                )
             ],
         )
         comps = schema.setdefault("components", {})
@@ -951,3 +1115,15 @@ sirasi korunur; `max_attempts` sonra `dead` olan olay atlanir ve `webhook_dead` 
 `GET /events?after_seq=` ile doldurur. Imza: `X-Movera-Signature: sha256=<hex(HMAC_SHA256(secret,
 "<timestamp>.<ham govde>"))>`, zaman damgasi +/-300 s. 2xx basari; 408/429/5xx ve ag hatalari ustel bekleme ile
 tekrar denenir; diger 4xx kalici hatadir."""
+
+_INSIGHTS = """Gorev gecmisi ve telemetriden egitilen modeller (yalniz numpy; ~60 sn onbellek):
+
+* **ETA**: ridge regresyon (mesafe, bolge, oncelik, gunun saati), 5 katli capraz dogrulamali MAE / R2.
+* **Talep tahmini**: Holt-Winters, hafta ici/sonu profil regresyonu ve mevsimsel naif arasindan son gun geri
+  testiyle otomatik secim; %80 tahmin araligi.
+* **Anomali**: robot basina gunluk ozelliklerin (gorev suresi / ETA, hata orani, batarya tuketimi) medyan/MAD
+  z skoru; referans robotun kendi gecmisi ve ayni gun filo.
+* **Batarya sagligi**: gorevde tuketim hizindan SoH egilimi ve %80 esigine kalan gun.
+* **Filo boyutlandirma**: M/M/c (Erlang C) ile robot sayisina gore kullanim ve bekleme.
+
+Oneriler danismandir; filo cekirdeginin davranisini degistirmez. `demo: true`: sentetik gecmis kullaniliyor."""
