@@ -72,7 +72,7 @@ export default function Shell({ route, children }) {
   return (
     <div className="shell">
       <nav className="nav" aria-label="Ana menü">
-        <div className="logo"><span>YK</span></div>
+        <div className="logo"><span>MV</span></div>
         {NAV.filter(([, , , role]) => !role || can(role)).map(([path, icon, key]) => (
           <a key={path} href={`#${path}`} className={route.path === path ? "active" : ""}
              aria-current={route.path === path ? "page" : undefined}>

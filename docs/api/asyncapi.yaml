@@ -54,7 +54,7 @@ channels:
   erpEventsMqtt:
     address: '{prefix}/{site}/events/{type}'
     servers: [{$ref: '#/servers/mqtt'}]
-    description: 'MQTT konusu `<topic_prefix>/<site|"site">/events/<olay tipi>`, QoS 1. Varsayilan topic_prefix: yektemak.'
+    description: 'MQTT konusu `<topic_prefix>/<site|"site">/events/<olay tipi>`, QoS 1. Varsayilan topic_prefix: movera.'
     parameters:
       prefix: {description: webhooks.yaml mqtt.topic_prefix}
       site: {description: 'erp_locations.yaml site kodu (bos ise "site")'}

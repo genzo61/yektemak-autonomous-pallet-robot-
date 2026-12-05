@@ -14,8 +14,8 @@ from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ZONES = ("inbound", "storage", "production", "outbound")
-DEFAULT_DB = os.path.join("~", ".local", "share", "yektemak", "fleet.db")
-DEFAULT_EVENTS = os.path.join("~", ".config", "yektemak", "webhooks.yaml")
+DEFAULT_DB = os.path.join("~", ".local", "share", "movera", "fleet.db")
+DEFAULT_EVENTS = os.path.join("~", ".config", "movera", "webhooks.yaml")
 
 
 class Dims(BaseModel):

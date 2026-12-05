@@ -1,6 +1,6 @@
 // Turkce (varsayilan). Anahtarlar en.js ile ayni olmali (i18n.test.js kontrol eder).
 export default {
-  "app.title": "Yektemak Filo Kontrol",
+  "app.title": "Movera Filo Kontrol",
   "app.factory": "Fabrika", "app.port": "Liman",
 
   "nav.overview": "Genel bakış", "nav.orders": "Siparişler", "nav.alarms": "Alarmlar", "nav.robots": "Robotlar",
@@ -133,7 +133,7 @@ export default {
   "int.events": "Son olaylar", "int.event_type": "Tip", "int.mode": "Çalışma modu",
   "int.mode_title": "Çalışma modu {mode} olsun mu?",
   "int.mode_body": "manuel: otomatik üretim operatörle aç/kapa, ERP siparişi kabul · otomatik: ERP siparişi reddedilir · ERP: otomatik üretim çalışmaz.",
-  "int.no_webhooks": "Webhook abonesi tanımlı değil (~/.config/yektemak/webhooks.yaml).",
+  "int.no_webhooks": "Webhook abonesi tanımlı değil (~/.config/movera/webhooks.yaml).",
 
   "an.title": "Analitik", "an.window": "Zaman aralığı", "an.h": "{n} saat", "an.throughput": "Saatlik verim (tamamlanan sipariş)",
   "an.utilization": "Robot kullanım oranı", "an.duration": "Görev süresi (kabulden teslime)", "an.failures": "Hata kodu dağılımı",

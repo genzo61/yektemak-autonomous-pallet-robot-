@@ -1,4 +1,4 @@
-# Yektemak: Pixhawk (ArduPilot SITL) entegrasyonu + robot ölçekleme — Claude Code görev planı
+# Movera: Pixhawk (ArduPilot SITL) entegrasyonu + robot ölçekleme — Claude Code görev planı
 
 Bu dosyayı repo köküne `docs/PLAN_PIXHAWK.md` olarak koy ve Claude Code'a şunu yaz:
 > `docs/PLAN_PIXHAWK.md` dosyasını oku ve Faz 0'dan başla. Faz 0 bitince dur, kararları bana sor.
@@ -11,9 +11,9 @@ Sen bu projede ROS 2 / Gazebo / ArduPilot konusunda deneyimli bir robotik yazıl
 
 **Hedef sadece simülasyon.** Fiziksel prototip ya da ürün yok. Simülasyonu olabildiğince gerçekçi ve eksiksiz hale getiriyoruz.
 
-**Ortam:** Ubuntu 22.04, ROS 2 Humble, Gazebo Classic 11, Python 3.10. Workspace kökü `~/yektemak_ws`, repo kökü aynı zamanda workspace kökü (içinde `src/` var).
+**Ortam:** Ubuntu 22.04, ROS 2 Humble, Gazebo Classic 11, Python 3.10. Workspace kökü `~/movera_ws`, repo kökü aynı zamanda workspace kökü (içinde `src/` var).
 
-**Repo:** `github.com/genzo61/yektemak-autonomous-pallet-robot-`. Çalışma dalı `outdoor-gnss`. Yeni işi bundan türeyen **`pixhawk-sitl`** dalında yap.
+**Repo:** `<repo-url>`. Çalışma dalı `outdoor-gnss`. Yeni işi bundan türeyen **`pixhawk-sitl`** dalında yap.
 
 ## 1. Projenin şu anki durumu (önce bunları oku)
 
@@ -21,20 +21,20 @@ Sen bu projede ROS 2 / Gazebo / ArduPilot konusunda deneyimli bir robotik yazıl
 
 | Paket | İçerik |
 |---|---|
-| `yektemak_description` | URDF/Xacro. `ns`, `body_color`, `use_sim`, `lidar_layout` (front_rear / corners) argümanları |
-| `yektemak_gazebo` | Dünyalar (warehouse, factory, port), palet/raf modelleri, `spawn_robot`, `factory.launch.py`, eski Gazebo koruması |
-| `yektemak_gazebo_plugins` | C++ palet bağlayıcı plugin (`/<ns>/pallet_attacher/attach`) |
-| `yektemak_navigation` | Nav2 parametre şablonu, haritalar, `robot_navigation.launch.py` (localization:=amcl/gnss, lidar_layout) |
-| `yektemak_tasks` | Palet tespiti, docking, `robot_agent`, `scan_merger`, `controller_starter`, `map_explorer` |
-| `yektemak_fleet` | Filo yöneticisi (görev, bölge kilitleri, trafik önceliği, batarya, otomatik akış), panel sunucusu, senaryo config'leri |
-| `yektemak_gnss` | RTK alıcı modeli (FIX/FLOAT/SINGLE/NONE), WGS84↔UTM, `rtk_simulator` |
-| `yektemak_bringup` | `sim_mission` (tek robot), `fleet_demo` (fabrika, 2 robot), `port_demo` (liman, 3 robot) |
-| `dashboard/` | React + roslib operatör paneli (derlenmiş hali `yektemak_fleet/web` içinde) |
+| `movera_description` | URDF/Xacro. `ns`, `body_color`, `use_sim`, `lidar_layout` (front_rear / corners) argümanları |
+| `movera_gazebo` | Dünyalar (warehouse, factory, port), palet/raf modelleri, `spawn_robot`, `factory.launch.py`, eski Gazebo koruması |
+| `movera_gazebo_plugins` | C++ palet bağlayıcı plugin (`/<ns>/pallet_attacher/attach`) |
+| `movera_navigation` | Nav2 parametre şablonu, haritalar, `robot_navigation.launch.py` (localization:=amcl/gnss, lidar_layout) |
+| `movera_tasks` | Palet tespiti, docking, `robot_agent`, `scan_merger`, `controller_starter`, `map_explorer` |
+| `movera_fleet_bridge` | Filo yöneticisi (görev, bölge kilitleri, trafik önceliği, batarya, otomatik akış), panel sunucusu, senaryo config'leri |
+| `movera_gnss` | RTK alıcı modeli (FIX/FLOAT/SINGLE/NONE), WGS84↔UTM, `rtk_simulator` |
+| `movera_bringup` | `sim_mission` (tek robot), `fleet_demo` (fabrika, 2 robot), `port_demo` (liman, 3 robot) |
+| `dashboard/` | React + roslib operatör paneli (derlenmiş hali `movera_fleet_bridge/web` içinde) |
 | `tools/` | `generate_world.py`, `generate_factory.py`, `generate_port.py` (dünya + harita + istasyonlar üretir) |
 
 **Liman senaryosunda konum zinciri:** `rtk_simulator` → `gnss/fix` → `navsat_transform_node` → `ekf_node` (map) → `map → robotX/odom`. Sürüşü `gazebo_ros_planar_move` yapıyor, robot diferansiyel sürüşlü gibi davranıyor (vy=0).
 
-**Testler:** `PYTHONPATH=src/yektemak_tasks:src/yektemak_fleet:src/yektemak_gnss python3 -m pytest -q src/*/test` → 23 test. Bunlar her fazdan sonra geçmeli.
+**Testler:** `PYTHONPATH=src/movera_tasks:src/movera_fleet_bridge:src/movera_gnss python3 -m pytest -q src/*/test` → 23 test. Bunlar her fazdan sonra geçmeli.
 
 ## 2. Çalışma kuralları
 
@@ -50,11 +50,11 @@ Sen bu projede ROS 2 / Gazebo / ArduPilot konusunda deneyimli bir robotik yazıl
 1. **URDF/Xacro yorumlarında `: ` (iki nokta + boşluk) ve `'` (tek tırnak) kullanma.** `gazebo_ros2_control` robot tanımını YAML olarak parse ediyor ve "Couldn't parse parameter override rule" hatasıyla çöküyor. Xacro ifadeleri içindeki tırnaklar sorun değil (çıktıya geçmiyorlar). Kontrol için xacro çıktısında `grep -c "'"` sıfır olmalı.
 2. **Çoklu robotta Gazebo Classic eklenti namespace'i güvenilir değil.** İkinci robotun `planar_move`, ray sensör, IMU ve kamera eklentileri ilk robotun namespace'inde açılıyor. Bu yüzden bu eklentilerde topic'ler **mutlak adla** veriliyor (`<remapping>odom:=/robot2/odom</remapping>`). Yeni Gazebo eklentisi eklersen aynısını yap ve `ros2 topic info -v` ile doğrula. Sensör ve eklenti adlarını da robota özel yap (`${ns}...`).
 3. **Launch argüman adları include'lar arasında paylaşılıyor.** `gzserver.launch.py` da `params_file` tanımlıyor ve seninkini eziyor. Benzersiz adlar kullan (`slam_params_file`, `nav2_params_file`).
-4. **Spawner yük altında ölüyor.** `controller_manager/spawner` zaman aşımında tekrar deneyip "already loaded" hatasıyla ölüyor ve controller aktif olmadan kalıyor. Bunun yerine `yektemak_tasks/controller_starter` kullanılıyor.
+4. **Spawner yük altında ölüyor.** `controller_manager/spawner` zaman aşımında tekrar deneyip "already loaded" hatasıyla ölüyor ve controller aktif olmadan kalıyor. Bunun yerine `movera_tasks/controller_starter` kullanılıyor.
 5. **Zaman aşımlarını ROS saatiyle (sim time) ölç**, duvar saatiyle değil (`self.sim_now()`). Acil durdurmada geçen süre zaman aşımına sayılmamalı (`guard()` beklenen süreyi döndürüyor).
 6. **Palet altında robot asla yerinde dönmemeli.** Hata olursa önce lift inmeli, robot düz geri çıkmalı (`leave_pallet_backwards`).
 7. **Eski `gzserver` açıksa launch duruyor.** Teste başlamadan önce `killall -9 gzserver gzclient` çalıştır.
-8. **Panel:** `npm run build` dosya adlarını değiştiriyor. Ardından `colcon build --packages-select yektemak_fleet` şart, yoksa panel boş sayfa açıyor.
+8. **Panel:** `npm run build` dosya adlarını değiştiriyor. Ardından `colcon build --packages-select movera_fleet_bridge` şart, yoksa panel boş sayfa açıyor.
 9. **`ros2 topic pub --once` yük altında mesajı kaybedebiliyor.** Test için abone bekleyip gönderen küçük bir script kullan.
 10. **Haritalar:** palet istasyonları haritada boş olmalı (paletler dinamik). Liman haritası dünya geometrisinden üretiliyor.
 
@@ -75,7 +75,7 @@ Sen bu projede ROS 2 / Gazebo / ArduPilot konusunda deneyimli bir robotik yazıl
 
 Amaç: Robot ve yük ölçülerini tek bir dosyadan değiştirebilmek, geri kalan her şeyin buna göre otomatik ayarlanması.
 
-- `src/yektemak_description/config/profiles/` altında profil dosyaları oluştur: `small.yaml` (bugünkü değerler, fabrika ve depo) ve `port_large.yaml` (Faz 0'da kararlaştırılan).
+- `src/movera_description/config/profiles/` altında profil dosyaları oluştur: `small.yaml` (bugünkü değerler, fabrika ve depo) ve `port_large.yaml` (Faz 0'da kararlaştırılan).
 - Profil şunları içersin: gövde ölçüleri, yerden yükseklik, kütle ve atalet, teker yarıçapı ve genişliği, teker aralığı ve dingil mesafesi, lift platformu ölçüleri, lift stroğu, PID kazançları, LiDAR konumları (front_rear ve corners), IMU konumu, footprint (boş ve yüklü), yük modeli ölçüleri (ray aralığı, ray ucundan merkeze mesafe, tabla yüksekliği), hız ve ivme sınırları, batarya tüketimi.
 - Xacro profili `xacro.load_yaml` ile okusun, `profile` argümanı eklensin (`spawn_robot`'a da).
 - Aşağıdakiler profilden türetilsin, elle yazılmış sayılar kalmasın:
@@ -115,7 +115,7 @@ EKF3 konumu --MAVROS--> ROS: map -> robotX/odom TF
 - Kurulumu `docs/` altına bir betik ya da README bölümü olarak yaz.
 
 **Gazebo bağlantısı (Faz 0'da kararlaştır):**
-- **(A) Önerilen: kendi JSON fizik köprümüz.** SITL `--model JSON` ile başlatılır. Bir ROS 2 düğümü (`yektemak_autopilot/sitl_json_bridge`) SITL'in UDP üzerinden gönderdiği servo paketlerini alır (instance başına port `9002 + 10*I`). Sol ve sağ throttle'ı skid-steer kinematiğiyle `v, w`'ye çevirip `/robotX/cmd_vel`'e (planar_move) yayınlar. Karşılığında Gazebo'nun gerçek konumunu, hızını ve IMU'sunu JSON olarak SITL'e geri yollar. ENU↔NED ve FLU↔FRD dönüşümlerine çok dikkat et. Zaman damgası sim zamanı olmalı, kilitli adımlama (lockstep) davranışını doğrula.
+- **(A) Önerilen: kendi JSON fizik köprümüz.** SITL `--model JSON` ile başlatılır. Bir ROS 2 düğümü (`movera_autopilot/sitl_json_bridge`) SITL'in UDP üzerinden gönderdiği servo paketlerini alır (instance başına port `9002 + 10*I`). Sol ve sağ throttle'ı skid-steer kinematiğiyle `v, w`'ye çevirip `/robotX/cmd_vel`'e (planar_move) yayınlar. Karşılığında Gazebo'nun gerçek konumunu, hızını ve IMU'sunu JSON olarak SITL'e geri yollar. ENU↔NED ve FLU↔FRD dönüşümlerine çok dikkat et. Zaman damgası sim zamanı olmalı, kilitli adımlama (lockstep) davranışını doğrula.
 - (B) Eski Gazebo Classic `ardupilot_gazebo` eklentisi (gazebo11 dalı). Bakımı az, multi-robot namespace sorunları çıkabilir. Kullanacaksan önce dene ve raporla.
 - (C) ArduPilot'un kendi basit Rover fiziği ve Gazebo sadece görselleştirme. Önermiyorum, çünkü LiDAR ve palet fiziğiyle senkron olmaz.
 

@@ -2,10 +2,10 @@
 
 Anahtarlar repoya girmez. Sunucu sadece SHA-256 ozetini saklar:
 
-  * YEKTEMAK_API_KEYS_FILE (varsayilan ~/.config/yektemak/api_keys.yaml):
+  * MOVERA_API_KEYS_FILE (varsayilan ~/.config/movera/api_keys.yaml):
         keys:
           - {name: erp-sap, role: erp, sha256: <64 hex>}
-  * ya da YEKTEMAK_API_KEYS ortam degiskeni: "ad:rol:sha256,ad2:rol2:sha256"
+  * ya da MOVERA_API_KEYS ortam degiskeni: "ad:rol:sha256,ad2:rol2:sha256"
 
 Yeni anahtar: uv run --project fleet python fleet/scripts/gen_api_key.py <ad> <rol>
 
@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import yaml
 
 ROLES = {"erp": 1, "operator": 2, "admin": 3}
-DEFAULT_KEYS_FILE = os.path.join("~", ".config", "yektemak", "api_keys.yaml")
+DEFAULT_KEYS_FILE = os.path.join("~", ".config", "movera", "api_keys.yaml")
 
 
 @dataclass(frozen=True)
@@ -78,29 +78,29 @@ class ApiKeys:
 def load_api_keys(path=None, env=None) -> ApiKeys:
     env = os.environ if env is None else env
     keys = ApiKeys()
-    path = os.path.expanduser(path or env.get("YEKTEMAK_API_KEYS_FILE") or DEFAULT_KEYS_FILE)
+    path = os.path.expanduser(path or env.get("MOVERA_API_KEYS_FILE") or DEFAULT_KEYS_FILE)
     if os.path.exists(path):
         with open(path) as f:
             d = yaml.safe_load(f) or {}
         for e in d.get("keys") or []:
             keys.add_hash(e["sha256"], e["name"], e["role"])
-    for item in filter(None, (env.get("YEKTEMAK_API_KEYS") or "").split(",")):
+    for item in filter(None, (env.get("MOVERA_API_KEYS") or "").split(",")):
         parts = item.strip().split(":")
         if len(parts) != 3:
-            raise ValueError("YEKTEMAK_API_KEYS bicimi: ad:rol:sha256[,...]")
+            raise ValueError("MOVERA_API_KEYS bicimi: ad:rol:sha256[,...]")
         keys.add_hash(parts[2], parts[0], parts[1])
     return keys
 
 
 # ---------------------------------------------------------------------- panel kullanicilari
 # Operator paneli icin kullanici adi + parola. Parolalar PBKDF2-SHA256 ile saklanir:
-#   ~/.config/yektemak/users.yaml (git disi, izin 600)
+#   ~/.config/movera/users.yaml (git disi, izin 600)
 #     users:
 #       - {name: ali, role: admin, password: "pbkdf2_sha256$200000$<salt hex>$<ozet hex>"}
 # Yeni kullanici: uv run --project fleet python fleet/scripts/add_user.py <ad> <rol>
 
 PBKDF2_ITER = 200_000
-DEFAULT_USERS_FILE = os.path.join("~", ".config", "yektemak", "users.yaml")
+DEFAULT_USERS_FILE = os.path.join("~", ".config", "movera", "users.yaml")
 SESSION_TTL = 12 * 3600          # mutlak oturum suresi (s)
 SESSION_IDLE = 30 * 60           # hareketsizlik suresi (s)
 LOGIN_MAX_FAILS = 5              # dakikada en fazla basarisiz deneme (IP basina)
@@ -152,7 +152,7 @@ class Users:
 
 def load_users(path=None, env=None) -> Users:
     env = os.environ if env is None else env
-    path = os.path.expanduser(path or env.get("YEKTEMAK_USERS_FILE") or DEFAULT_USERS_FILE)
+    path = os.path.expanduser(path or env.get("MOVERA_USERS_FILE") or DEFAULT_USERS_FILE)
     users = Users()
     if os.path.exists(path):
         with open(path) as f:

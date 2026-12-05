@@ -330,7 +330,7 @@ class Event(BaseModel):
     occurred_at: str
     sim_t: float | None = Field(default=None, description="Simulasyon zamani (varsa)")
     site: str = Field(examples=["PORT01"])
-    source: str = Field(examples=["yektemak-fleet"])
+    source: str = Field(examples=["movera-fleet"])
     data: OrderEventData | PalletMovedData | AlarmEventData
 
 

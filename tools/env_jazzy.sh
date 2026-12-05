@@ -24,7 +24,7 @@ export QT_QPA_PLATFORM=xcb
 export GZ_VERSION=harmonic
 # Kendi modellerimiz ve eklentilerimiz
 if [[ -d "$_YK_ROOT/install" ]]; then
-  export GZ_SIM_RESOURCE_PATH="$_YK_ROOT/install/yektemak_gazebo/share/yektemak_gazebo/models:$_YK_ROOT/install/yektemak_description/share:${GZ_SIM_RESOURCE_PATH:-}"
-  export GZ_SIM_SYSTEM_PLUGIN_PATH="$_YK_ROOT/install/yektemak_gazebo_plugins/lib:${GZ_SIM_SYSTEM_PLUGIN_PATH:-}"
+  export GZ_SIM_RESOURCE_PATH="$_YK_ROOT/install/movera_gazebo/share/movera_gazebo/models:$_YK_ROOT/install/movera_description/share:${GZ_SIM_RESOURCE_PATH:-}"
+  export GZ_SIM_SYSTEM_PLUGIN_PATH="$_YK_ROOT/install/movera_gazebo_plugins/lib:${GZ_SIM_SYSTEM_PLUGIN_PATH:-}"
 fi
 unset _YK_ROOT

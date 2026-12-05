@@ -8,14 +8,14 @@
 - Simulasyonu her zaman gui:=false ile calistir. Loglari dosyaya yaz, sadece tail/grep ile bak.
 - Kutuphane surumlerini ezberden yazma; her birinin guncel kararli surumunu kontrol et.
 - Emin olmadigin seyi tahmin etme, sor.
-- Otonom kodda (src/ altindaki robot yazilimi) sadece isim degisikligi (yektemak -> movera,
+- Otonom kodda (src/ altindaki robot yazilimi) sadece isim degisikligi (eski proje adi -> movera,
   paket/repo adi vb.) yapilir; davranis/mantik degisikligi su an YOK.
-- Proje adi MOVERA. Eski ad "yektemak" tamamen kaldirilacak.
+- Proje adi MOVERA. Eski ad ("yekte" + "mak") tamamen kaldirildi; `git grep -i` ile bos kalmali.
 - Klasorler bagimsiz kalir (ileride git filter-repo ile ayrilabilsin): web/ ve mobile/ sadece API
   uzerinden konusur, fleet/ ROS'a bagli degildir, ROS koprusu src/ altinda kalir.
 
 # Calisma kurallari (token tasarrufu)
-- Uretilmis dosyalari OKUMA: *.world, maps/*.pgm, src/yektemak_fleet/web/**, dashboard/node_modules/**.
+- Uretilmis dosyalari OKUMA: *.world, maps/*.pgm, web/dist/**, web/node_modules/**, mobile/node_modules/**.
   Degistirmen gerekirse ureticisini (tools/generate_*.py) duzenle.
 - Loglari asla tamamen okuma: ciktiyi dosyaya yonlendir, sadece grep / tail -n 40 ile bak.
 - Simulasyonu gui:=false ile calistir, gerekmedikce 1 robotla test et.

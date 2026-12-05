@@ -3,9 +3,9 @@
 
   uv run --project fleet python fleet/scripts/add_user.py ali operator
 
-Parola sorulur (ekranda gorunmez). ~/.config/yektemak/users.yaml dosyasina sadece
+Parola sorulur (ekranda gorunmez). ~/.config/movera/users.yaml dosyasina sadece
 PBKDF2-SHA256 ozeti yazilir (dosya git disidir, izin 600). Roller: erp | operator | admin.
-Dosya yeri YEKTEMAK_USERS_FILE ile degistirilebilir.
+Dosya yeri MOVERA_USERS_FILE ile degistirilebilir.
 """
 
 import getpass
@@ -25,14 +25,14 @@ def main():
         print(__doc__)
         sys.exit(2)
     name, role = sys.argv[1], sys.argv[2]
-    pw = os.environ.get("YEKTEMAK_NEW_PASSWORD") or getpass.getpass(f"{name} parolasi: ")
-    if not os.environ.get("YEKTEMAK_NEW_PASSWORD") and pw != getpass.getpass("tekrar: "):
+    pw = os.environ.get("MOVERA_NEW_PASSWORD") or getpass.getpass(f"{name} parolasi: ")
+    if not os.environ.get("MOVERA_NEW_PASSWORD") and pw != getpass.getpass("tekrar: "):
         sys.exit("parolalar ayni degil")
     if len(pw) < 10:
         sys.exit("parola en az 10 karakter olmali")
     salt = secrets.token_bytes(16)
     encoded = f"pbkdf2_sha256${ITER}${salt.hex()}${hashlib.pbkdf2_hmac('sha256', pw.encode(), salt, ITER).hex()}"
-    path = os.path.expanduser(os.environ.get("YEKTEMAK_USERS_FILE") or "~/.config/yektemak/users.yaml")
+    path = os.path.expanduser(os.environ.get("MOVERA_USERS_FILE") or "~/.config/movera/users.yaml")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = {}
     if os.path.exists(path):

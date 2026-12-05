@@ -14,7 +14,7 @@ let onUnauthorized = null;
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
 export async function request(method, path, body) {
-  const headers = { Accept: "application/json", "X-Requested-With": "yektemak-panel" };
+  const headers = { Accept: "application/json", "X-Requested-With": "movera-panel" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let res;
   try {

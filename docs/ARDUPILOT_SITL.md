@@ -46,7 +46,7 @@ birçok paket kurar). Sadece Rover SITL için yukarıdaki venv paketleri yeterli
 
 ```bash
 pkill -9 -f "gz sim"
-ros2 launch yektemak_bringup port_demo.launch.py profile:=port_large autopilot:=ardupilot robots:=1
+ros2 launch movera_bringup port_demo.launch.py profile:=port_large autopilot:=ardupilot robots:=1
 ```
 
 Her robot için: SITL instance `-I<i>` (MAVLink TCP `5760+10*i`, JSON fizik
@@ -104,7 +104,7 @@ panel için yeterlidir. Dışarıdan ROS komutu çalıştırırken launch ile ay
 
 ## Parametreler
 
-`src/yektemak_autopilot/config/ardupilot/rover_skid.parm` (açıklamalı).
+`src/movera_autopilot/config/ardupilot/rover_skid.parm` (açıklamalı).
 Yükleme sırası: ArduPilot `rover.parm` (SITL kalibrasyonları) → `rover-skid.parm`
 → bizim dosya → robota özel (profil hızları, launch üretir).
 
@@ -183,7 +183,7 @@ Bayat veri önlemek için `autopilot_node` odom/IMU aboneliklerini ve
 
 ## Gerçek robota geçiş notları
 
-- Lift ROS tarafında kalır (simülasyonda `yektemak_lift_controller` gz eklentisi, `lift_controller/commands`). Gerçek
+- Lift ROS tarafında kalır (simülasyonda `movera_lift_controller` gz eklentisi, `lift_controller/commands`). Gerçek
   robotta Pixhawk'ın boş bir servo çıkışı + röle/motor sürücüsüyle sürülebilir
   (`SERVOn_FUNCTION` = RCPassThru ya da `MAV_CMD_DO_SET_SERVO`).
 - `ARMING_SKIPCHK` 0'a, `FS_THR_ENABLE` 1'e alınmalı (gerçek kumanda).

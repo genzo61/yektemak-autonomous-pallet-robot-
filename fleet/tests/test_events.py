@@ -108,9 +108,9 @@ def test_outbox_rows_written_with_events_and_delivered_signed(tmp_path):
     assert n == 1                                            # olayla ayni transaction'da
     assert sender.run_once() == 1
     headers, body, raw = http.got[0]
-    assert headers["X-Yektemak-Event"] == "order.accepted"
-    assert headers["X-Yektemak-Delivery"] == body["id"]
-    assert ev.verify(SECRET, headers["X-Yektemak-Timestamp"], headers["X-Yektemak-Signature"], raw,
+    assert headers["X-Movera-Event"] == "order.accepted"
+    assert headers["X-Movera-Delivery"] == body["id"]
+    assert ev.verify(SECRET, headers["X-Movera-Timestamp"], headers["X-Movera-Signature"], raw,
                      now=clock.t)
     assert body["data"]["external_ref"] == "SO-0" and body["data"]["from"]["erp_location"] == "WH-IN-01"
     assert body["site"] == "PLANT01"

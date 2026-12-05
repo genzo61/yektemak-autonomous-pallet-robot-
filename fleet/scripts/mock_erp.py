@@ -2,7 +2,7 @@
 """Mock ERP: filo API v2'ye siparis gonderir, webhook alir, kendi stok defterini tutar ve
 filonun palet konumlariyla karsilastirir (mutabakat). Sadece stdlib.
 
-Kutuphane olarak (uctan uca test: src/yektemak_fleet/test/test_erp_e2e.py):
+Kutuphane olarak (uctan uca test: src/movera_fleet_bridge/test/test_erp_e2e.py):
 
     erp = MockErp("http://127.0.0.1:8091/api/v2", api_key, webhook_secret)
     erp.sync_initial()                       # baslangic stogu + son olay seq
@@ -15,7 +15,7 @@ Komut satiri (canli filo ile, ornek docs/PHASE6_ERP.md):
     MOCK_ERP_KEY=<erp anahtari> MOCK_ERP_SECRET=<webhook secret> \
       python3 fleet/scripts/mock_erp.py --api http://127.0.0.1:8091/api/v2 --webhook-port 8099 --orders 20
 
-Webhook ayari (fleet tarafi, ~/.config/yektemak/webhooks.yaml):
+Webhook ayari (fleet tarafi, ~/.config/movera/webhooks.yaml):
     webhooks: [{name: mock-erp, url: http://127.0.0.1:8099/hook, secret_env: MOCK_ERP_SECRET}]
 """
 
@@ -37,7 +37,7 @@ TOLERANCE = 300
 
 
 def verify(secret, timestamp, signature, body, now=None):
-    """X-Yektemak-Signature dogrulamasi (ERP tarafinda yazilacak kodun ornegi)."""
+    """X-Movera-Signature dogrulamasi (ERP tarafinda yazilacak kodun ornegi)."""
     try:
         ts = int(timestamp)
     except (TypeError, ValueError):
@@ -158,7 +158,7 @@ class MockErp:
             self.stats["refused_503"] += 1
             return 503
         get = {k.lower(): v for k, v in headers.items()}.get
-        if not verify(self.secret, get("x-yektemak-timestamp"), get("x-yektemak-signature"), body,
+        if not verify(self.secret, get("x-movera-timestamp"), get("x-movera-signature"), body,
                       now=self.clock()):
             self.stats["rejected_sig"] += 1
             return 401

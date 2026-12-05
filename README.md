@@ -1,4 +1,4 @@
-# YEKTEMAK — Otonom Palet Taşıma Robotu (ROS 2 Jazzy + Gazebo Harmonic)
+# MOVERA — Otonom Palet Taşıma Robotu (ROS 2 Jazzy + Gazebo Harmonic)
 
 Depoda kendi konumunu bulan, paleti LiDAR ile tespit edip altına giren, kaldırıp hedefe taşıyan ve bırakan otonom bir AMR'nin simülasyonu.
 
@@ -27,14 +27,14 @@ Classic'ten Harmonic'e değişenler:
 
 | Classic (Humble) | Harmonic (Jazzy) |
 |---|---|
-| `gazebo_ros` gzserver/gzclient | `gz sim` (`yektemak_gazebo/launch/gz_common.py`) |
+| `gazebo_ros` gzserver/gzclient | `gz sim` (`movera_gazebo/launch/gz_common.py`) |
 | `spawn_entity.py` | `ros_gz_sim create` |
 | `libgazebo_ros_ray_sensor` / imu / camera | gz `gpu_lidar` / `imu` / `camera` + `ros_gz_bridge` (topic adları aynı) |
-| `gazebo_ros2_control` + `position_pid` lift | `yektemak_lift_controller` gz eklentisi: kuvvetle PID, profilden aynı kazançlar, konu yine `lift_controller/commands`. `gz_ros2_control` sadece `joint_states` için |
-| `libyektemak_planar_drive.so` (gövde hızını zorlar) | gz-sim sistemi; gövdeye kuvvet/tork uygular (PI hız takibi). Harmonic'te model hız komutu lift eklemini donduruyordu |
-| `libyektemak_pallet_attacher.so` | aynı davranış, gz-sim `DetachableJoint` ile |
-| `/gazebo/set_entity_state`, `/spawn_entity`, `/delete_entity` | `/gz/set_pose`, `/gz/create`, `/gz/remove` (`yektemak_fleet/gz_entities.py`) |
-| `Gazebo/Blue` malzeme scriptleri | URDF rengi (`body_color` → `yektemak_body`) |
+| `gazebo_ros2_control` + `position_pid` lift | `movera_lift_controller` gz eklentisi: kuvvetle PID, profilden aynı kazançlar, konu yine `lift_controller/commands`. `gz_ros2_control` sadece `joint_states` için |
+| `libmovera_planar_drive.so` (gövde hızını zorlar) | gz-sim sistemi; gövdeye kuvvet/tork uygular (PI hız takibi). Harmonic'te model hız komutu lift eklemini donduruyordu |
+| `libmovera_pallet_attacher.so` | aynı davranış, gz-sim `DetachableJoint` ile |
+| `/gazebo/set_entity_state`, `/spawn_entity`, `/delete_entity` | `/gz/set_pose`, `/gz/create`, `/gz/remove` (`movera_fleet_bridge/gz_entities.py`) |
+| `Gazebo/Blue` malzeme scriptleri | URDF rengi (`body_color` → `movera_body`) |
 | `killall -9 gzserver gzclient` | `pkill -9 -f 'gz sim'` |
 
 `tools/env_jazzy.sh` varsayılan DDS olarak CycloneDDS seçer (Fast DDS ile tek robotta bile Nav2
@@ -75,7 +75,7 @@ Filo backend'i (`fleet/`, FastAPI) ROS'tan bağımsız ayrı bir süreçtir; lau
 **Tek komutla tam demo:**
 
 ```bash
-ros2 launch yektemak_bringup fleet_demo.launch.py
+ros2 launch movera_bringup fleet_demo.launch.py
 # tarayıcıda: http://localhost:8080
 ```
 
@@ -109,8 +109,8 @@ uv run --project fleet python fleet/scripts/add_user.py ali admin   # roller: er
 | Parça | Görevi |
 |---|---|
 | `fleet/` (`movera_fleet`) | Filo backend'i: görev kuyruğu, robot seçimi, bölge kilitleri, palet takibi, batarya politikası, otomatik üretim, kalıcılık, REST API v2 + canlı WebSocket (FastAPI, ROS'tan bağımsız, birim testli) |
-| `yektemak_fleet/fleet_bridge.py` | ROS köprüsü: ROS konularını filo backend'ine taşır, `/fleet/state`'i saniyede 2 kez yayınlar |
-| `yektemak_tasks/robot_agent.py` | Her robotta bir tane: filodan görev alır, Nav2 + LiDAR docking ile yapar, durumunu ve bataryasını bildirir |
+| `movera_fleet_bridge/fleet_bridge.py` | ROS köprüsü: ROS konularını filo backend'ine taşır, `/fleet/state`'i saniyede 2 kez yayınlar |
+| `movera_tasks/robot_agent.py` | Her robotta bir tane: filodan görev alır, Nav2 + LiDAR docking ile yapar, durumunu ve bataryasını bildirir |
 | `web/` | React operatör paneli: canlı durumu `/api/v2/ws`'den okur, bütün komutları oturumlu REST API v2 ile gönderir (filo backend'i aynı kökenden sunar) |
 
 **Bölge kilitleri (trafik yönetimi).** Mal kabul, depo, üretim ve sevkiyat sıraları birer bölgedir. Bir robot bir bölgede palet alırken ya da bırakırken diğer robot o bölgeye girmez: ana koridordaki bekleme noktasında sırasını bekler (panelde bölge kesikli çizgiyle "Robot X çalışıyor" diye görünür). Robot bölgeden 4 m uzaklaşınca kilit sıradaki robota geçer. Bu, dar istasyon sıralarında iki robotun karşı karşıya gelip kilitlenmesini önler. Ana koridorda ise robotlar birbirini LiDAR ile görüp Nav2 ile kaçar.
@@ -136,20 +136,20 @@ Filo backend'i tek başına (simülasyonsuz, duvar saatiyle):
 
 ```bash
 cd fleet
-uv run movera-fleet --stations ../src/yektemak_fleet/config/stations.yaml --panel-dir ../web/dist --panel-port 8080
+uv run movera-fleet --stations ../src/movera_fleet_bridge/config/stations.yaml --panel-dir ../web/dist --panel-port 8080
 uv run pytest        # backend testleri
 ```
 
-**Fabrikayı değiştirmek:** `tools/generate_factory.py` dosyasındaki istasyonları, rafları ve duvarları düzenleyip çalıştır. İstasyon listesi `yektemak_fleet/config/stations.yaml` dosyasına da yazılır. Haritayı yeniden çıkarmak için:
+**Fabrikayı değiştirmek:** `tools/generate_factory.py` dosyasındaki istasyonları, rafları ve duvarları düzenleyip çalıştır. İstasyon listesi `movera_fleet_bridge/config/stations.yaml` dosyasına da yazılır. Haritayı yeniden çıkarmak için:
 
 ```bash
-W=$(ros2 pkg prefix yektemak_gazebo)/share/yektemak_gazebo/worlds/factory.world
-ros2 launch yektemak_gazebo sim.launch.py world:=$W x:=0 y:=0
-ros2 launch yektemak_navigation scan_filter.launch.py
-ros2 launch yektemak_navigation slam.launch.py
-ros2 run yektemak_tasks map_explorer --ros-args --params-file \
-  $(ros2 pkg prefix yektemak_tasks)/share/yektemak_tasks/config/factory_explore.yaml
-ros2 run nav2_map_server map_saver_cli -f src/yektemak_navigation/maps/factory
+W=$(ros2 pkg prefix movera_gazebo)/share/movera_gazebo/worlds/factory.world
+ros2 launch movera_gazebo sim.launch.py world:=$W x:=0 y:=0
+ros2 launch movera_navigation scan_filter.launch.py
+ros2 launch movera_navigation slam.launch.py
+ros2 run movera_tasks map_explorer --ros-args --params-file \
+  $(ros2 pkg prefix movera_tasks)/share/movera_tasks/config/factory_explore.yaml
+ros2 run nav2_map_server map_saver_cli -f src/movera_navigation/maps/factory
 ```
 
 **Koridor trafiği.** İki görevdeki robot birbirine 2.4 m'den fazla yaklaşırsa öncelikli olan devam eder, diğeri durup yol verir. Önce yüklü robot geçer, ikisi de aynıysa görevi daha eski olan. Aralarındaki mesafe 3.2 m'yi geçince bekleyen robot devam eder. Panelde bekleyen robotun kartında "Yol veriyor" rozeti ve haritada sarı kesikli halka görünür. Kilitlenmeye karşı bir robot en fazla 25 sn bekletilir. Yol verme sadece Nav2 sürüşünü durdurur, palet altındaki docking ve lift hareketleri asla yarıda kesilmez.
@@ -184,7 +184,7 @@ Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğu
 
 ```bash
 pkill -9 -f 'gz sim'
-ros2 launch yektemak_bringup port_demo.launch.py
+ros2 launch movera_bringup port_demo.launch.py
 # tarayıcıda: http://localhost:8080
 ```
 
@@ -197,7 +197,7 @@ Nav2/Gazebo yükü olmadan 10 robotluk filo ve 5 aktif + 5 şarj yedeği politik
 çalıştırmak için:
 
 ```bash
-ros2 launch yektemak_extensions light_fleet.launch.py
+ros2 launch movera_extensions light_fleet.launch.py
 ```
 
 | Argüman | Etkisi |
@@ -210,13 +210,13 @@ ros2 launch yektemak_extensions light_fleet.launch.py
 | `extensions:=false` / `actors:=false` | Faz 5 modülleri / hareketli aktörler kapalı |
 | `rmw:=fastrtps` | DDS seçimi (varsayılan CycloneDDS, aşağıya bakın) |
 
-**Robot profili (tek doğruluk kaynağı).** `src/yektemak_description/config/profiles/{small,port_large}.yaml`
+**Robot profili (tek doğruluk kaynağı).** `src/movera_description/config/profiles/{small,port_large}.yaml`
 gövde, teker, lift, LiDAR, footprint, yük, docking, hız ve batarya değerlerini tutar.
 URDF (xacro `profile` argümanı), lift PID'i (`kp = m·w²`, `kd = 2·z·w·m`, w≈26 rad/s, z≈0.65),
 `scan_merger`/`laser_filter` kutuları, docking geometrisi, Nav2 footprint ve hızları,
 palet bağlayıcı toleransı, skid modeli ve liman istasyon yerleşimi
 (`tools/generate_port.py`: istasyon aralığı ≥ yük boyu + yüklü dönüş çapı) bundan türetilir
-(`yektemak_tasks/robot_profile.py`, birim testli). Ölçülen: büyük profilde GATE_1 → YARD_3
+(`movera_tasks/robot_profile.py`, birim testli). Ölçülen: büyük profilde GATE_1 → YARD_3
 docking hatası −0.5 / +0.2 cm, boş 1.5 m/s, yüklü 1.0 m/s.
 
 **Güvenlik katmanları (liman).** Nav2 `collision_monitor`: kısa durma çokgeni, uzun yavaşlama
@@ -229,7 +229,7 @@ yavaşlayıp kutuya ~43 cm kala durdu, kutu kalkınca devam etti.
 **DDS: CycloneDDS (varsayılan).** Fast DDS ile 3 robotta gzserver içindeki `cmd_vel`
 aboneliği yük altında mesaj almayı bıraktı; eski `planar_move` son docking komutunu (0.02 m/s)
 sonsuza dek uyguladı, yüklü robot dönemedi ve kapıdan sahanın dışına süründü. Aynı senaryo
-CycloneDDS ile sorunsuz. Ayrıca sürüş artık kendi eklentimiz `yektemak_planar_drive`: komut
+CycloneDDS ile sorunsuz. Ayrıca sürüş artık kendi eklentimiz `movera_planar_drive`: komut
 0.5 s gelmezse robot durur. Komut satırından izlerken: `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`.
 
 **Ek kurulum:** `sudo apt install -y ros-jazzy-robot-localization`
@@ -273,8 +273,8 @@ Filo yöneticisi ERP/WMS sistemleriyle kimlik doğrulamalı bir REST API üzerin
 - **Roller:** `erp` < `operator` < `admin`. API anahtarları repoya girmez (`fleet/scripts/gen_api_key.py`).
 
 ```bash
-uv run --project fleet python fleet/scripts/gen_api_key.py sap erp   # çıkan satırı ~/.config/yektemak/api_keys.yaml'a ekle
-ros2 launch yektemak_extensions light_fleet.launch.py mode:=erp
+uv run --project fleet python fleet/scripts/gen_api_key.py sap erp   # çıkan satırı ~/.config/movera/api_keys.yaml'a ekle
+ros2 launch movera_extensions light_fleet.launch.py mode:=erp
 curl -s -X POST http://127.0.0.1:8091/api/v2/orders -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" -H "Idempotency-Key: SO-1-v1" \
   -d '{"external_ref": "SO-1", "pick_location": "PRT-GATE-01", "drop_location": "PRT-YARD-03"}'
@@ -294,7 +294,7 @@ workspace'tir (içinde `src/` var). Ubuntu 22.04 + Humble için `main` dalını 
 **Tam otonom demo (önerilen):**
 
 ```bash
-ros2 launch yektemak_bringup sim_mission.launch.py
+ros2 launch movera_bringup sim_mission.launch.py
 # başka terminalde durumu izle:
 ros2 topic echo /mission/status
 ```
@@ -308,27 +308,27 @@ ros2 topic pub --once /mission/request std_msgs/msg/String "{data: 'pick_1:drop_
 **Sadece navigasyon** (RViz'de "Nav2 Goal" ile hedef verebilirsin):
 
 ```bash
-ros2 launch yektemak_bringup sim_navigation.launch.py
+ros2 launch movera_bringup sim_navigation.launch.py
 ```
 
 **Haritayı yeniden çıkarma:**
 
 ```bash
-ros2 launch yektemak_bringup sim_mapping.launch.py
-ros2 run yektemak_tasks map_explorer          # robotu rotada otomatik gezdirir
+ros2 launch movera_bringup sim_mapping.launch.py
+ros2 run movera_tasks map_explorer          # robotu rotada otomatik gezdirir
 # (ya da: ros2 run teleop_twist_keyboard teleop_twist_keyboard)
-ros2 run nav2_map_server map_saver_cli -f src/yektemak_navigation/maps/warehouse
+ros2 run nav2_map_server map_saver_cli -f src/movera_navigation/maps/warehouse
 ```
 
 Haritayı yeniden çıkarırsan palet istasyonlarını haritadan temizlemen gerekir (aşağıdaki "Tasarım kararları" bölümüne bak).
 
-**Tek robotlu depo demosu (ilk sürüm):** `ros2 launch yektemak_bringup sim_mission.launch.py`
+**Tek robotlu depo demosu (ilk sürüm):** `ros2 launch movera_bringup sim_mission.launch.py`
 
 **Elle test komutları:**
 
 ```bash
-ros2 launch yektemak_gazebo sim.launch.py                    # sadece Gazebo + robot
-ros2 launch yektemak_description display.launch.py           # sadece RViz'de model
+ros2 launch movera_gazebo sim.launch.py                    # sadece Gazebo + robot
+ros2 launch movera_description display.launch.py           # sadece RViz'de model
 ros2 topic pub --once /lift_controller/commands std_msgs/msg/Float64MultiArray "{data: [0.10]}"
 ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 ```
@@ -339,16 +339,16 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 
 | Paket | İçerik |
 |---|---|
-| `yektemak_description` | URDF/Xacro: gövde, 4 teker, lift (prismatic), LiDAR'lar, IMU, ros2_control; robot profilleri (`config/profiles`) |
-| `yektemak_gazebo` | Depo dünyası, palet ve raf modelleri, simülasyon launch'ı |
-| `yektemak_gazebo_plugins` | Palet bağlayıcı ve komut bekçili düzlemsel sürüş (`planar_drive`) Gazebo plugin'leri (C++) |
-| `yektemak_navigation` | LiDAR filtresi, slam_toolbox, Nav2 parametreleri, harita, RViz |
-| `yektemak_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
-| `yektemak_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
-| `yektemak_gnss` | RTK-GNSS alıcı modeli ve simülatörü, WGS84 ↔ UTM dönüşümü |
-| `yektemak_fleet` | ROS köprüsü (`fleet_bridge`), filo launch dosyaları, istasyon/filo ayarları, ERP lokasyon eşlemesi |
-| `yektemak_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
-| `yektemak_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |
+| `movera_description` | URDF/Xacro: gövde, 4 teker, lift (prismatic), LiDAR'lar, IMU, ros2_control; robot profilleri (`config/profiles`) |
+| `movera_gazebo` | Depo dünyası, palet ve raf modelleri, simülasyon launch'ı |
+| `movera_gazebo_plugins` | Palet bağlayıcı ve komut bekçili düzlemsel sürüş (`planar_drive`) Gazebo plugin'leri (C++) |
+| `movera_navigation` | LiDAR filtresi, slam_toolbox, Nav2 parametreleri, harita, RViz |
+| `movera_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
+| `movera_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
+| `movera_gnss` | RTK-GNSS alıcı modeli ve simülatörü, WGS84 ↔ UTM dönüşümü |
+| `movera_fleet_bridge` | ROS köprüsü (`fleet_bridge`), filo launch dosyaları, istasyon/filo ayarları, ERP lokasyon eşlemesi |
+| `movera_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
+| `movera_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |
 | `fleet/` | Filo backend'i (Python 3.12, FastAPI, ROS'suz): çekirdek, sqlite kalıcılık, REST API v2, canlı WebSocket, webhook/MQTT olayları |
 | `web/` | React operatör panelinin kaynak kodu |
 | `docs/api/` | API sözleşmesi: `openapi.yaml` (koddan üretilir), `asyncapi.yaml`, `events.schema.json` |
@@ -376,18 +376,18 @@ Ek olarak `tools/generate_world.py` depo dünyasını, palet ve raf modellerini 
 
 **Palet istasyonları haritada boş.** Paletler hareket ettiği için haritaya statik engel olarak girmemeli. Aksi halde robot palet altındayken "başlangıç engel içinde" hatası alınır. Paletleri navigasyon sırasında LiDAR anlık olarak görür.
 
-**Neden planar_drive + palet bağlayıcı?** Gazebo'da 4 tekerli skid-steer teması kararsızdır, bu yüzden robotu `yektemak_planar_drive` gz-sim sistemi sürer (navigasyon tarafında `vy = 0` tutulur, yani robot diferansiyel sürüşlü gibi davranır). Classic sürümü gövde hızını doğrudan dayatıyordu; Harmonic'te model hız komutu lift eklemini dondurduğu için eklenti artık gövdeye **kuvvet/tork** uygular ve hızı bir PI denetleyiciyle izler (komut 0.5 s gelmezse durur). Sonuç: ivme sınırlıdır ve robot bir engel tarafından itilebilir; bu bilinçli bir tercihtir. Sürtünme paleti güvenle taşıyamadığı için lift kalkınca `yektemak_gazebo_plugins` paleti gz-sim `DetachableJoint` ile kilitler. Gerçek robotta bu işi yük ağırlığı ve sürtünme yapar, servis yoksa görev yöneticisi bu adımı atlar.
+**Neden planar_drive + palet bağlayıcı?** Gazebo'da 4 tekerli skid-steer teması kararsızdır, bu yüzden robotu `movera_planar_drive` gz-sim sistemi sürer (navigasyon tarafında `vy = 0` tutulur, yani robot diferansiyel sürüşlü gibi davranır). Classic sürümü gövde hızını doğrudan dayatıyordu; Harmonic'te model hız komutu lift eklemini dondurduğu için eklenti artık gövdeye **kuvvet/tork** uygular ve hızı bir PI denetleyiciyle izler (komut 0.5 s gelmezse durur). Sonuç: ivme sınırlıdır ve robot bir engel tarafından itilebilir; bu bilinçli bir tercihtir. Sürtünme paleti güvenle taşıyamadığı için lift kalkınca `movera_gazebo_plugins` paleti gz-sim `DetachableJoint` ile kilitler. Gerçek robotta bu işi yük ağırlığı ve sürtünme yapar, servis yoksa görev yöneticisi bu adımı atlar.
 
-**Docking.** LiDAR iki ray ucunu (aralarında yaklaşık 68 cm) bulur ve aralarındaki açıklığın boş olduğunu doğrular. Bundan palet merkezini ve yönünü hesaplar. Robot palet ekseni boyunca Stanley benzeri bir kontrolcüyle ilerler. Raylara girmeden önce bir hizalama kapısı vardır: yanal hata 3.5 cm'den ya da açı hatası 3°'den büyükse robot geri çekilir, paleti yeniden ölçer ve tekrar dener. Algoritmanın birim testleri `yektemak_tasks/test` altında, `python3 -m pytest src/yektemak_tasks/test` ile çalışır.
+**Docking.** LiDAR iki ray ucunu (aralarında yaklaşık 68 cm) bulur ve aralarındaki açıklığın boş olduğunu doğrular. Bundan palet merkezini ve yönünü hesaplar. Robot palet ekseni boyunca Stanley benzeri bir kontrolcüyle ilerler. Raylara girmeden önce bir hizalama kapısı vardır: yanal hata 3.5 cm'den ya da açı hatası 3°'den büyükse robot geri çekilir, paleti yeniden ölçer ve tekrar dener. Algoritmanın birim testleri `movera_tasks/test` altında, `python3 -m pytest src/movera_tasks/test` ile çalışır.
 
 ## Bilinen tuzaklar (bunlarla karşılaştık)
 
 1. **URDF yorumlarında `: ` ve `'` kullanma.** `gz_ros2_control` (Classic'te gazebo_ros2_control) robot tanımını YAML olarak parse eder. `<!-- IMU: gövde -->` gibi masum bir yorum bile "Couldn't parse parameter override rule" hatasıyla her şeyi çökertir.
 2. **Launch argüman adları çakışabilir.** Classic'te `gzserver.launch.py` da `params_file` adlı bir argüman tanımlıyordu. ROS 2'de launch argümanları include'lar arasında paylaşıldığı için senin argümanın sessizce ezilir. Bu yüzden argümanlar `slam_params_file` ve `nav2_params_file` olarak adlandırıldı.
-3. **Lift PID'i yükü kaldıracak kadar güçlü olmalı.** Düşük kazançla lift 55 kg yük altında sadece 4 cm kalkıyordu. Kazançlar profilden (`config/profiles/*.yaml`) `yektemak_gazebo.xacro` içindeki `LiftController` bloğuna gelir.
+3. **Lift PID'i yükü kaldıracak kadar güçlü olmalı.** Düşük kazançla lift 55 kg yük altında sadece 4 cm kalkıyordu. Kazançlar profilden (`config/profiles/*.yaml`) `movera_gazebo.xacro` içindeki `LiftController` bloğuna gelir.
 4. **Teker sürtünmesi düşük olmalı** (Classic planar_move ile gözlendi), aksi halde tekerler fren yapar ve yüklü robot devrilmeye çalışır.
 5. **Çoklu robotta Gazebo eklenti namespace'i güvenilir değil (Classic).** İkinci robotun `planar_move` ve sensör eklentileri ilk robotun namespace'inde açılıyor, iki robotun odometrisi aynı topic'e akıyordu. Bu yüzden bu eklentilerde topic'ler mutlak adla veriliyor (`/robot2/odom` gibi). Sensör ve eklenti adları da robota özel.
-6. **Spawner yük altında controller'ı aktif etmeden ölebiliyor.** Servis çağrısı zaman aşımına düşünce tekrar deniyor, controller "zaten yüklü" olduğu için hata verip ölüyor. Lift controller yüklü ama aktif olmayan halde kalıyor. Bu yüzden `yektemak_tasks/controller_starter` kullanılıyor: durumu sorup eksik adımları tamamlıyor.
+6. **Spawner yük altında controller'ı aktif etmeden ölebiliyor.** Servis çağrısı zaman aşımına düşünce tekrar deniyor, controller "zaten yüklü" olduğu için hata verip ölüyor. Lift controller yüklü ama aktif olmayan halde kalıyor. Bu yüzden `movera_tasks/controller_starter` kullanılıyor: durumu sorup eksik adımları tamamlıyor.
 7. **Panel derlemesinden sonra `colcon build`.** `npm run build` dosya adlarını değiştirir, ROS paketinin kurulu kopyası güncellenmezse panel boş sayfa açar.
 
 ## Gerçek robota geçiş için notlar

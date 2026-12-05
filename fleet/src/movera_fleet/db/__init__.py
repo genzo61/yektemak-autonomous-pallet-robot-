@@ -25,7 +25,7 @@ def database_url(db_path: str | None = None) -> str:
     url = os.environ.get("DATABASE_URL") or os.environ.get("MOVERA_FLEET_DATABASE_URL")
     if url:
         return url
-    path = os.path.expanduser(db_path or os.path.join("~", ".local", "share", "yektemak", "fleet.db"))
+    path = os.path.expanduser(db_path or os.path.join("~", ".local", "share", "movera", "fleet.db"))
     return f"sqlite:///{path}"
 
 

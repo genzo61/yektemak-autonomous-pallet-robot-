@@ -35,13 +35,13 @@ def test_authenticate_bearer_only_hash_stored():
 def test_load_api_keys_file_and_env(tmp_path):
     f = tmp_path / "keys.yaml"
     f.write_text(yaml.safe_dump({"keys": [{"name": "sap", "role": "erp", "sha256": hash_key("k1")}]}))
-    env = {"YEKTEMAK_API_KEYS_FILE": str(f), "YEKTEMAK_API_KEYS": f"ops:operator:{hash_key('k2')}"}
+    env = {"MOVERA_API_KEYS_FILE": str(f), "MOVERA_API_KEYS": f"ops:operator:{hash_key('k2')}"}
     keys = load_api_keys(env=env)
     assert len(keys) == 2
     assert keys.authenticate("Bearer k1").role == "erp" and keys.authenticate("Bearer k2").role == "operator"
     with pytest.raises(ValueError):
-        load_api_keys(env={"YEKTEMAK_API_KEYS_FILE": str(tmp_path / "yok"), "YEKTEMAK_API_KEYS": "bozuk"})
-    assert len(load_api_keys(env={"YEKTEMAK_API_KEYS_FILE": str(tmp_path / "yok")})) == 0
+        load_api_keys(env={"MOVERA_API_KEYS_FILE": str(tmp_path / "yok"), "MOVERA_API_KEYS": "bozuk"})
+    assert len(load_api_keys(env={"MOVERA_API_KEYS_FILE": str(tmp_path / "yok")})) == 0
 
 
 def test_location_map_both_directions_and_validation():

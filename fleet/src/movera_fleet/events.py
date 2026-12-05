@@ -9,9 +9,9 @@ Teslim kurallari
 * max_attempts dolunca olay 'dead' olur, on_dead cagrilir (alarm) ve siradaki olaya gecilir;
   alici seq boslugunu GET /api/v2/events?after_seq= ile doldurur.
 * 2xx basari. 408/429/5xx ve ag hatalari tekrar denenir; diger 4xx kalici hatadir (dead).
-* En az bir kez teslim: alici X-Yektemak-Delivery (= olay id) ile tekillestirir.
+* En az bir kez teslim: alici X-Movera-Delivery (= olay id) ile tekillestirir.
 
-Imza: X-Yektemak-Signature: sha256=hex(HMAC_SHA256(secret, f"{timestamp}.{govde}"))
+Imza: X-Movera-Signature: sha256=hex(HMAC_SHA256(secret, f"{timestamp}.{govde}"))
 """
 
 import fnmatch
@@ -32,8 +32,8 @@ from datetime import UTC, datetime
 import yaml
 
 SPEC_VERSION = "1.0"
-SOURCE = "yektemak-fleet"
-USER_AGENT = "yektemak-fleet-webhook/1.0"
+SOURCE = "movera-fleet"
+USER_AGENT = "movera-fleet-webhook/1.0"
 SIGNATURE_TOLERANCE = 300
 
 
@@ -131,9 +131,9 @@ def load_events_config(path):
     webhooks:
       - name: erp
         url: https://erp.example/hooks/fleet
-        secret_env: YEKTEMAK_WEBHOOK_SECRET_ERP   # ya da secret: ...
+        secret_env: MOVERA_WEBHOOK_SECRET_ERP   # ya da secret: ...
         events: ["order.*", "pallet.moved"]
-    mqtt: {enabled: false, host: localhost, port: 1883, topic_prefix: yektemak}
+    mqtt: {enabled: false, host: localhost, port: 1883, topic_prefix: movera}
     """
     if not path or not os.path.exists(path):
         return EventsConfig()
@@ -183,13 +183,13 @@ def make_mqtt_transport(cfg):
         import paho.mqtt.client as mqtt  # noqa: PLC0415
     except ImportError as e:
         raise RuntimeError("MQTT acik ama paho-mqtt kurulu degil: pip install paho-mqtt") from e
-    client = mqtt.Client(client_id=cfg.get("client_id", "yektemak-fleet"))
+    client = mqtt.Client(client_id=cfg.get("client_id", "movera-fleet"))
     if cfg.get("username"):
         client.username_pw_set(cfg["username"], cfg.get("password") or os.environ.get(
             cfg.get("password_env", ""), ""))
     client.connect(cfg.get("host", "localhost"), int(cfg.get("port", 1883)))
     client.loop_start()
-    prefix = cfg.get("topic_prefix", "yektemak")
+    prefix = cfg.get("topic_prefix", "movera")
 
     def publish(envelope, body, timeout):
         info = client.publish(f"{prefix}/{envelope['site'] or 'site'}/events/{envelope['type']}",
@@ -251,9 +251,9 @@ class WebhookSender:
                 raise DeliveryError("mqtt tasiyici yok", permanent=False)
             return self.mqtt_publish(envelope, body, sub.timeout)
         headers = {"Content-Type": "application/json; charset=utf-8", "User-Agent": USER_AGENT,
-                   "X-Yektemak-Event": envelope["type"], "X-Yektemak-Delivery": envelope["id"],
-                   "X-Yektemak-Timestamp": str(int(now)),
-                   "X-Yektemak-Signature": sign(sub.secret, now, body)}
+                   "X-Movera-Event": envelope["type"], "X-Movera-Delivery": envelope["id"],
+                   "X-Movera-Timestamp": str(int(now)),
+                   "X-Movera-Signature": sign(sub.secret, now, body)}
         return self.transport(sub.url, headers, body, sub.timeout)
 
     def run_once(self, now=None):

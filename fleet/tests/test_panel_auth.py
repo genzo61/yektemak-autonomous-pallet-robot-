@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ST = yaml.safe_load(open(os.path.join(HERE, "data", "stations.yaml")))
 TOOLS = os.path.normpath(os.path.join(HERE, "..", "scripts"))
 PW = {"ops": "op-parola-123", "boss": "admin-parola-123", "sap": "erp-parola-123"}
-XRW = {"X-Requested-With": "yektemak"}
+XRW = {"X-Requested-With": "movera"}
 
 
 class Clock:
@@ -55,7 +55,7 @@ class Panel:
         c = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)
         h = dict(headers or {})
         if cookie:
-            h["Cookie"] = f"yk_session={cookie}"
+            h["Cookie"] = f"movera_session={cookie}"
         data = json.dumps(body).encode() if body is not None else None
         if data is not None:
             h["Content-Type"] = "application/json"
@@ -202,7 +202,7 @@ def test_migration_v1_to_v2(tmp_path):
 
 def test_add_user_tool_and_loader(tmp_path):
     path = tmp_path / "users.yaml"
-    env = dict(os.environ, YEKTEMAK_USERS_FILE=str(path), YEKTEMAK_NEW_PASSWORD="saha-parola-99")
+    env = dict(os.environ, MOVERA_USERS_FILE=str(path), MOVERA_NEW_PASSWORD="saha-parola-99")
     for args in (["ali", "operator"], ["veli", "admin"], ["ali", "admin"]):   # ali guncellenir
         r = subprocess.run([sys.executable, os.path.join(TOOLS, "add_user.py"), *args], env=env,
                            capture_output=True, text=True)
@@ -213,5 +213,5 @@ def test_add_user_tool_and_loader(tmp_path):
     assert len(u) == 2 and u.check("ali", "saha-parola-99").role == "admin"
     assert u.check("ali", "yanlis") is None
     r = subprocess.run([sys.executable, os.path.join(TOOLS, "add_user.py"), "x", "operator"],
-                       env=dict(env, YEKTEMAK_NEW_PASSWORD="kisa"), capture_output=True, text=True)
+                       env=dict(env, MOVERA_NEW_PASSWORD="kisa"), capture_output=True, text=True)
     assert r.returncode != 0

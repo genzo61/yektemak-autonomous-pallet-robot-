@@ -80,7 +80,7 @@ def make_server(
     if len(keys) == 0 and not (users is not None and len(users) and sessions is not None):
         raise RuntimeError(
             "API v2 icin anahtar ya da panel kullanicisi yok: fleet/scripts/gen_api_key.py / "
-            "fleet/scripts/add_user.py ile uretip ~/.config/yektemak/ altina ekleyin"
+            "fleet/scripts/add_user.py ile uretip ~/.config/movera/ altina ekleyin"
         )
     ctx = ApiContext(
         service=service,

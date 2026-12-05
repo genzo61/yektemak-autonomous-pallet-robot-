@@ -1,0 +1,9 @@
+# Robot ajani ayarlari (tum robotlar icin ortak). home parametresi launch'ta verilir.
+# Robot olculeri, docking, lift, hiz ve batarya degerleri robot profilinden gelir
+# (movera_description/config/profiles, launch'ta profile:=...). Burada sadece senaryo ayarlari.
+/**/robot_agent:
+  ros__parameters:
+    use_sim_time: true
+    dock_retries: 2
+    battery_per_meter: 0.25      # senaryo: fabrikada kisa tur, profil degerini ezer
+    zone_release_distance: 4.0

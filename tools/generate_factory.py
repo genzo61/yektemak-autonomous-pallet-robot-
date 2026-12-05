@@ -1,4 +1,4 @@
-"""Yektemak fabrika dunyasi (filo yonetimi senaryosu) uretici.
+"""Movera fabrika dunyasi (filo yonetimi senaryosu) uretici.
 
 36 x 24 m fabrika, tam malzeme akisi:
     MAL KABUL (IN)  ->  DEPO (ST)  ->  URETIM HATTI (PL)  ->  SEVKIYAT (OUT)
@@ -6,8 +6,8 @@ Ayrica 2 sarj istasyonu (CH), dekor raflari, ofis, kolonlar.
 
 Calistir:  python3 tools/generate_factory.py
 Uretilenler:
-    src/yektemak_gazebo/worlds/factory.world
-    src/yektemak_fleet/config/stations.yaml   (istasyon konumlari, filo yoneticisi okur)
+    src/movera_gazebo/worlds/factory.world
+    src/movera_fleet_bridge/config/stations.yaml   (istasyon konumlari, filo yoneticisi okur)
 
 Istasyon pozu = palet merkezi + robotun palete girerken baktigi yon (yaw).
 Robot paletin "arkasindan" (yaw yonunun tersinden) yaklasir, birakinca ileri cikar.
@@ -248,17 +248,17 @@ def write_world():
     pallets = ""
     for i, n in enumerate(INITIAL_PALLETS, 1):
         x, y, yaw, _ = STATIONS[n]
-        pallets += include("yektemak_pallet", f"pallet_{i}", x, y, yaw)
+        pallets += include("movera_pallet", f"pallet_{i}", x, y, yaw)
     racks = ""
     rack_poses = [(4.5, 6.0), (9.0, 6.0), (4.5, 10.0), (9.0, 10.0),
                   (17.5, -10.4), (22.0, -10.4), (26.5, -10.4)]
     for i, (x, y) in enumerate(rack_poses, 1):
-        racks += include("yektemak_warehouse_rack", f"rack_{i}", x, y)
+        racks += include("movera_warehouse_rack", f"rack_{i}", x, y)
 
     world = f"""<?xml version="1.0"?>
 <!-- Bu dosya tools/generate_factory.py ile uretildi. Elle duzenlemek yerine uretici dosyayi degistirin. -->
 <sdf version="1.9">
-  <world name="yektemak_factory">
+  <world name="movera_factory">
     <gravity>0 0 -9.81</gravity>
     <!-- Gazebo Harmonic sistemleri. Varlik servisleri (/world/W/set_pose, create, remove)
          UserCommands ile gelir; ros_gz_bridge bunlari /gz/... olarak ROS a aktarir. -->
@@ -306,7 +306,7 @@ def write_world():
   </world>
 </sdf>
 """
-    path = os.path.join(SRC, "yektemak_gazebo", "worlds", "factory.world")
+    path = os.path.join(SRC, "movera_gazebo", "worlds", "factory.world")
     open(path, "w").write(world)
     print("yazildi:", path)
 
@@ -315,7 +315,7 @@ def write_stations():
     d = {"stations": {n: {"x": x, "y": y, "yaw": round(yaw, 5), "type": k}
                       for n, (x, y, yaw, k) in STATIONS.items()},
          "initial_pallets": {n: f"pallet_{i}" for i, n in enumerate(INITIAL_PALLETS, 1)}}
-    path = os.path.join(SRC, "yektemak_fleet", "config", "stations.yaml")
+    path = os.path.join(SRC, "movera_fleet_bridge", "config", "stations.yaml")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
         f.write("# tools/generate_factory.py ile uretildi. Dunya ile ayni olmali.\n")

@@ -1,11 +1,11 @@
 # BU DOSYA URETILIR - elle duzenlemeyin: cd fleet && uv run python -m movera_fleet.api.export
 openapi: 3.1.0
 info:
-  title: Yektemak Filo API v2
+  title: Movera Filo API v2
   description: "ERP/WMS entegrasyonu ve operator paneli icin senkron, kimlik dogrulamali filo API'si.\n\n* Butun\
     \ uclar (`/healthz`, `/auth/login`, `/auth/logout` haric) kimlik ister: `Authorization: Bearer <api-key>`\n\
-    \  (ERP) **ya da** panel oturum cerezi `yk_session`. Roller hiyerarsiktir: `erp` < `operator` < `admin`.\n*\
-    \ Cerezle gelen degistirici isteklerde (GET disi) `X-Requested-With` basligi zorunludur (yoksa 403 `CSRF`).\n\
+    \  (ERP) **ya da** panel oturum cerezi `movera_session`. Roller hiyerarsiktir: `erp` < `operator` < `admin`.\n\
+    * Cerezle gelen degistirici isteklerde (GET disi) `X-Requested-With` basligi zorunludur (yoksa 403 `CSRF`).\n\
     \  `Authorization` basligi varsa cerez dikkate alinmaz.\n* Hata govdesi her zaman `Error` semasindadir; `error.code`\
     \ makine, `error.message` operator icin Turkcedir.\n* Yol sonundaki `/` yok sayilir. Bilinmeyen yol 404 `NOT_FOUND`;\
     \ bilinen yol + desteklenmeyen metot\n  405 `METHOD_NOT_ALLOWED` + `Allow` basligi. Govde en fazla 64 KiB (413);\
@@ -1147,7 +1147,7 @@ paths:
       tags:
       - panel
       summary: Operator paneli girisi (kullanici/parola)
-      description: 'Basarili giriste HttpOnly, SameSite=Strict `yk_session` cerezi doner (12 saat, 30 dk hareketsizlik).
+      description: 'Basarili giriste HttpOnly, SameSite=Strict `movera_session` cerezi doner (12 saat, 30 dk hareketsizlik).
 
         `X-Requested-With` basligi zorunludur. IP basina 5 basarisiz denemeden sonra 1 dk 429 `TOO_MANY_ATTEMPTS`.'
       operationId: login_api_v2_auth_login_post
@@ -1258,13 +1258,13 @@ webhooks:
   fleetEvent:
     post:
       summary: Filo olayi (aboneye POST)
-      description: 'En az bir kez teslim edilir; alici `X-Yektemak-Delivery` (= olay id) ile tekillestirir. Abone
+      description: 'En az bir kez teslim edilir; alici `X-Movera-Delivery` (= olay id) ile tekillestirir. Abone
         basina `seq`
 
         sirasi korunur; `max_attempts` sonra `dead` olan olay atlanir ve `webhook_dead` alarmi acilir. Alici `seq`
         boslugunu
 
-        `GET /events?after_seq=` ile doldurur. Imza: `X-Yektemak-Signature: sha256=<hex(HMAC_SHA256(secret,
+        `GET /events?after_seq=` ile doldurur. Imza: `X-Movera-Signature: sha256=<hex(HMAC_SHA256(secret,
 
         "<timestamp>.<ham govde>"))>`, zaman damgasi +/-300 s. 2xx basari; 408/429/5xx ve ag hatalari ustel bekleme
         ile
@@ -1275,22 +1275,22 @@ webhooks:
       - required: true
         schema:
           type: string
-        name: X-Yektemak-Event
+        name: X-Movera-Event
         in: header
       - required: true
         schema:
           type: string
-        name: X-Yektemak-Delivery
+        name: X-Movera-Delivery
         in: header
       - required: true
         schema:
           type: integer
-        name: X-Yektemak-Timestamp
+        name: X-Movera-Timestamp
         in: header
       - required: true
         schema:
           type: string
-        name: X-Yektemak-Signature
+        name: X-Movera-Signature
         in: header
       requestBody:
         content:
@@ -1614,7 +1614,7 @@ components:
           type: string
           title: Source
           examples:
-          - yektemak-fleet
+          - movera-fleet
         data:
           anyOf:
           - $ref: '#/components/schemas/OrderEventData'
@@ -2761,7 +2761,7 @@ components:
     cookieAuth:
       type: apiKey
       in: cookie
-      name: yk_session
+      name: movera_session
       description: Panel oturumu (POST /auth/login). 12 saat, 30 dk hareketsizlikte biter.
 tags:
 - name: orders

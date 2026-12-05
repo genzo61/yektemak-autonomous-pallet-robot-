@@ -32,11 +32,11 @@ from movera_fleet.fleet_service import FleetService, error
 
 PREFIX = "/api/v2"
 API_VERSION = "2.0.0"
-COOKIE = "yk_session"
+COOKIE = "movera_session"
 MAX_BODY = 64 * 1024
 ALLOWED_HEADERS = "Authorization, Content-Type, Idempotency-Key, X-Requested-With"
-SERVER = "yektemak-fleet/2"
-REALM = 'Bearer realm="yektemak-fleet"'
+SERVER = "movera-fleet/2"
+REALM = 'Bearer realm="movera-fleet"'
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -214,7 +214,7 @@ class ApiMiddleware:
 # ---------------------------------------------------------------------- uygulama
 def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     app = FastAPI(
-        title="Yektemak Filo API v2",
+        title="Movera Filo API v2",
         version=API_VERSION,
         description=_DESCRIPTION,
         redirect_slashes=False,
@@ -874,7 +874,7 @@ def _install_openapi(app: FastAPI) -> None:
                     "required": True,
                     "schema": {"type": "integer" if n.endswith("Timestamp") else "string"},
                 }
-                for n in ("X-Yektemak-Event", "X-Yektemak-Delivery", "X-Yektemak-Timestamp", "X-Yektemak-Signature")
+                for n in ("X-Movera-Event", "X-Movera-Delivery", "X-Movera-Timestamp", "X-Movera-Signature")
             ],
             "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Event"}}}},
         },
@@ -889,7 +889,7 @@ def _install_openapi(app: FastAPI) -> None:
 _DESCRIPTION = """ERP/WMS entegrasyonu ve operator paneli icin senkron, kimlik dogrulamali filo API'si.
 
 * Butun uclar (`/healthz`, `/auth/login`, `/auth/logout` haric) kimlik ister: `Authorization: Bearer <api-key>`
-  (ERP) **ya da** panel oturum cerezi `yk_session`. Roller hiyerarsiktir: `erp` < `operator` < `admin`.
+  (ERP) **ya da** panel oturum cerezi `movera_session`. Roller hiyerarsiktir: `erp` < `operator` < `admin`.
 * Cerezle gelen degistirici isteklerde (GET disi) `X-Requested-With` basligi zorunludur (yoksa 403 `CSRF`).
   `Authorization` basligi varsa cerez dikkate alinmaz.
 * Hata govdesi her zaman `Error` semasindadir; `error.code` makine, `error.message` operator icin Turkcedir.
@@ -912,10 +912,10 @@ gider, durum `cancelling` (202); sonuc `order.cancelled` olayi ile bildirilir. B
 _RELOCATE = """Rol operator+. `station` ya da `location` (ERP kodu) zorunlu. Ilgili `pallet_recovery` alarmi cozulur,
 `pallet.moved` (reason=manual) yayinlanir. Robot hala yuklu bildiriyorsa 409 `ROBOT_STILL_LOADED`; istasyon doluysa
 409 `DROP_OCCUPIED`."""
-_LOGIN = """Basarili giriste HttpOnly, SameSite=Strict `yk_session` cerezi doner (12 saat, 30 dk hareketsizlik).
+_LOGIN = """Basarili giriste HttpOnly, SameSite=Strict `movera_session` cerezi doner (12 saat, 30 dk hareketsizlik).
 `X-Requested-With` basligi zorunludur. IP basina 5 basarisiz denemeden sonra 1 dk 429 `TOO_MANY_ATTEMPTS`."""
-_WEBHOOK = """En az bir kez teslim edilir; alici `X-Yektemak-Delivery` (= olay id) ile tekillestirir. Abone basina `seq`
+_WEBHOOK = """En az bir kez teslim edilir; alici `X-Movera-Delivery` (= olay id) ile tekillestirir. Abone basina `seq`
 sirasi korunur; `max_attempts` sonra `dead` olan olay atlanir ve `webhook_dead` alarmi acilir. Alici `seq` boslugunu
-`GET /events?after_seq=` ile doldurur. Imza: `X-Yektemak-Signature: sha256=<hex(HMAC_SHA256(secret,
+`GET /events?after_seq=` ile doldurur. Imza: `X-Movera-Signature: sha256=<hex(HMAC_SHA256(secret,
 "<timestamp>.<ham govde>"))>`, zaman damgasi +/-300 s. 2xx basari; 408/429/5xx ve ag hatalari ustel bekleme ile
 tekrar denenir; diger 4xx kalici hatadir."""

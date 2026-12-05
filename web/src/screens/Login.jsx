@@ -23,7 +23,7 @@ export default function Login() {
   return (
     <div className="login">
       <form className="card" onSubmit={submit} aria-labelledby="login-title">
-        <div className="brand"><span>YK</span><div><h1 id="login-title">{t("app.title")}</h1>
+        <div className="brand"><span>MV</span><div><h1 id="login-title">{t("app.title")}</h1>
           <div className="muted">{t("login.title")}</div></div></div>
         <label className="field">{t("login.user")}
           <input autoComplete="username" required autoFocus value={form.username}

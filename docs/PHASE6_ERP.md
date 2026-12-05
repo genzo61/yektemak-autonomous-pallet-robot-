@@ -19,7 +19,7 @@ ERP ──HTTPS (reverse proxy)──► API v2 :8091 ─┐
 Ek paket gerekmez; kullanılan her şey Python stdlib'de var (sqlite3, http.server, hmac). MQTT için isteğe bağlı olarak `pip install paho-mqtt` kurulabilir.
 
 ```bash
-colcon build --symlink-install --packages-select yektemak_fleet yektemak_extensions yektemak_tasks yektemak_description
+colcon build --symlink-install --packages-select movera_fleet_bridge movera_extensions movera_tasks movera_description
 ```
 
 ### 1.1 API anahtarları
@@ -32,7 +32,7 @@ uv run --project fleet python fleet/scripts/gen_api_key.py kontrol-odasi operato
 uv run --project fleet python fleet/scripts/gen_api_key.py bt-yonetici admin
 ```
 
-Komutun yazdığı satırları `~/.config/yektemak/api_keys.yaml` dosyasına ekleyin:
+Komutun yazdığı satırları `~/.config/movera/api_keys.yaml` dosyasına ekleyin:
 
 ```yaml
 keys:
@@ -41,10 +41,10 @@ keys:
 ```
 
 ```bash
-chmod 600 ~/.config/yektemak/api_keys.yaml
+chmod 600 ~/.config/movera/api_keys.yaml
 ```
 
-Dosya yerine ortam değişkeni de kullanılabilir: `YEKTEMAK_API_KEYS="ad:rol:sha256,..."`. Dosyanın yerini değiştirmek için `YEKTEMAK_API_KEYS_FILE` ayarlanır.
+Dosya yerine ortam değişkeni de kullanılabilir: `MOVERA_API_KEYS="ad:rol:sha256,..."`. Dosyanın yerini değiştirmek için `MOVERA_API_KEYS_FILE` ayarlanır.
 
 Hiç anahtar tanımlı değilse API v2 açılmaz ve log'a hata yazılır. Filo yöneticisi yine de çalışmaya devam eder.
 
@@ -58,7 +58,7 @@ Anahtar gönderilmezse 401, rol yetmezse 403 döner.
 
 ### 1.2 ERP lokasyon eşlemesi
 
-İstasyonların ERP'deki lokasyon kodları `src/yektemak_fleet/config/erp_locations.yaml` (fabrika) ve `port_erp_locations.yaml` (liman) dosyalarında tutulur:
+İstasyonların ERP'deki lokasyon kodları `src/movera_fleet_bridge/config/erp_locations.yaml` (fabrika) ve `port_erp_locations.yaml` (liman) dosyalarında tutulur:
 
 ```yaml
 site: FAC01
@@ -71,34 +71,34 @@ API ve olaylar her konumu iki koddan biriyle değil ikisiyle birlikte taşır (`
 
 ### 1.3 Webhook / MQTT
 
-Ayarlar `~/.config/yektemak/webhooks.yaml` dosyasındadır (git dışı). Başka bir dosya kullanmak için `events_file` parametresi verilir.
+Ayarlar `~/.config/movera/webhooks.yaml` dosyasındadır (git dışı). Başka bir dosya kullanmak için `events_file` parametresi verilir.
 
 ```yaml
 webhooks:
   - name: sap
-    url: https://erp.example.com/hooks/yektemak
-    secret_env: YEKTEMAK_WEBHOOK_SECRET_SAP   # ya da secret: ...
+    url: https://erp.example.com/hooks/movera
+    secret_env: MOVERA_WEBHOOK_SECRET_SAP   # ya da secret: ...
     events: ["order.*", "pallet.moved"]       # varsayılan: hepsi
     max_attempts: 20
 mqtt:
   enabled: false
   host: localhost
   port: 1883
-  topic_prefix: yektemak                      # yektemak/<site>/events/<tip>, QoS 1
+  topic_prefix: movera                      # movera/<site>/events/<tip>, QoS 1
 ```
 
 ### 1.4 Çalıştırma
 
 ```bash
-ros2 launch yektemak_bringup port_demo.launch.py profile:=port_large gui:=false   # ya da fleet_demo
+ros2 launch movera_bringup port_demo.launch.py profile:=port_large gui:=false   # ya da fleet_demo
 # Gazebo'suz, 10 robotluk hafif filo:
-ros2 launch yektemak_extensions light_fleet.launch.py mode:=erp
+ros2 launch movera_extensions light_fleet.launch.py mode:=erp
 ```
 
 | Argüman (`fleet.launch.py`) | Varsayılan | Etkisi |
 |---|---|---|
 | `mode` | `manual` | `manual`: otomatik üretimi operatör açıp kapatır, ERP siparişleri kabul edilir. `erp`: otomatik üretim hiç çalışmaz. `auto`: ERP siparişleri 409 `MODE_CONFLICT` ile reddedilir. Mod kalıcıdır. |
-| `db_path` | `~/.local/share/yektemak/fleet_<senaryo>.db` | Kalıcı verinin yeri. Boş verilirse bellekte çalışır (eski davranış). |
+| `db_path` | `~/.local/share/movera/fleet_<senaryo>.db` | Kalıcı verinin yeri. Boş verilirse bellekte çalışır (eski davranış). |
 | `fresh_db` | `false` | Açılışta veritabanını siler (demo için) |
 | `resume_dispatch_on_restore` | `false` | Yeniden başlatmadan sonra görev atamanın operatör onayını beklemeden başlaması |
 | `sync_sim_pallets` | `true` | Gazebo baştan açıldıysa paletleri kayıtlı konumlarına taşır |
@@ -234,7 +234,7 @@ Otomatik üretim, tır sevkiyatı ve operatör kurtarması da `pallet.moved` ür
 
 ```json
 {"id": "evt_8f2c...", "seq": 1042, "type": "pallet.moved", "spec": "1.0",
- "occurred_at": "2026-11-21T12:00:03.120Z", "sim_t": 512.5, "site": "FAC01", "source": "yektemak-fleet",
+ "occurred_at": "2026-11-21T12:00:03.120Z", "sim_t": 512.5, "site": "FAC01", "source": "movera-fleet",
  "data": {"pallet": {"id": "pallet_3", "sku": "SKU-42", "lot": "L2026-11", "weight_kg": 640},
           "from": {"kind": "robot", "station": null, "robot": "robot2", "erp_location": null},
           "to":   {"kind": "station", "station": "ST_2", "robot": null, "erp_location": "FAC-ST-02"},
@@ -244,7 +244,7 @@ Otomatik üretim, tır sevkiyatı ve operatör kurtarması da `pallet.moved` ür
 **Teslim kuralları:**
 
 - Olay, durum değişikliğiyle aynı transaction'da outbox'a yazılır.
-- Teslim garantisi en az bir kezdir. Alıcı tekrarları olayın `id` alanıyla (`X-Yektemak-Delivery` başlığıyla aynı değer) ayıklamalıdır.
+- Teslim garantisi en az bir kezdir. Alıcı tekrarları olayın `id` alanıyla (`X-Movera-Delivery` başlığıyla aynı değer) ayıklamalıdır.
 - Her abone olayları `seq` sırasıyla alır. Teslim edilemeyen olay tekrar denenirken sonraki olaylar bekler. Bekleme süreleri 2 s, 4 s, 8 s… diye katlanır, en fazla 5 dk olur (±%20 sapma ile).
 - `max_attempts` dolunca olay `dead` olur ve `webhook_dead` alarmı açılır (abone başına tek alarm). Sonraki olaylar gönderilmeye devam eder. ERP, `seq` değerindeki boşluğu fark edip eksikleri `GET /events?after_seq=<son seq>` ile çekmelidir.
 - Başarı 2xx cevabıdır. 408, 429, 5xx ve ağ hataları tekrar denenir; diğer 4xx cevapları kalıcı hata sayılır.
@@ -255,14 +255,14 @@ Otomatik üretim, tır sevkiyatı ve operatör kurtarması da `pallet.moved` ür
 import hashlib, hmac, time
 
 def verify(secret: str, headers: dict, body: bytes, tolerance=300) -> bool:
-    ts = headers["X-Yektemak-Timestamp"]
+    ts = headers["X-Movera-Timestamp"]
     if abs(time.time() - int(ts)) > tolerance:          # tekrar oynatma koruması
         return False
     mac = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest("sha256=" + mac, headers["X-Yektemak-Signature"])
+    return hmac.compare_digest("sha256=" + mac, headers["X-Movera-Signature"])
 ```
 
-Başlıklar: `X-Yektemak-Event` (tip), `X-Yektemak-Delivery` (olay id), `X-Yektemak-Timestamp` (unix sn), `X-Yektemak-Signature`. İmza, gövdenin JSON'a çözülmüş ve yeniden kodlanmış hâli üzerinden değil, ham gövde baytları üzerinden doğrulanmalıdır.
+Başlıklar: `X-Movera-Event` (tip), `X-Movera-Delivery` (olay id), `X-Movera-Timestamp` (unix sn), `X-Movera-Signature`. İmza, gövdenin JSON'a çözülmüş ve yeniden kodlanmış hâli üzerinden değil, ham gövde baytları üzerinden doğrulanmalıdır.
 
 ## 5. Mock ERP
 
@@ -277,7 +277,7 @@ Başlıklar: `X-Yektemak-Event` (tip), `X-Yektemak-Delivery` (olay id), `X-Yekte
 **Uçtan uca kabul testi** (Gazebo ve ROS gerekmez; sahte saat ve sahte ajanlarla çalışır):
 
 ```bash
-python3 -m pytest src/yektemak_fleet/test/test_erp_e2e.py -q -s
+python3 -m pytest src/movera_fleet_bridge/test/test_erp_e2e.py -q -s
 # E2E: 24 siparis {'done': 22, 'cancelled': 1, 'failed': 1}, ... outbox {... 'dead': 2 ...}, erp {... 'gap_fills': 1 ...}
 ```
 
@@ -297,16 +297,16 @@ Sonunda ERP stok defteri ile filonun palet konumları birebir eşit olmalıdır.
 # 1) webhooks.yaml'a mock ERP'yi ekleyin:
 #    webhooks: [{name: mock-erp, url: http://127.0.0.1:8099/hook, secret_env: MOCK_ERP_SECRET}]
 export MOCK_ERP_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(16))")
-ros2 launch yektemak_extensions light_fleet.launch.py mode:=erp fresh_db:=true
+ros2 launch movera_extensions light_fleet.launch.py mode:=erp fresh_db:=true
 # 2) başka terminalde (erp rollü anahtar):
-MOCK_ERP_KEY=yk_... python3 fleet/scripts/mock_erp.py --orders 20
+MOCK_ERP_KEY=mv_... python3 fleet/scripts/mock_erp.py --orders 20
 # MUTABAKAT: ERP stogu == filo palet konumlari
 ```
 
 ## 6. Yedekleme ve bakım
 
 ```bash
-sqlite3 ~/.local/share/yektemak/fleet_port_large.db ".backup /yedek/fleet-$(date +%F).db"
+sqlite3 ~/.local/share/movera/fleet_port_large.db ".backup /yedek/fleet-$(date +%F).db"
 ```
 
 - WAL modu açık olduğu için yedek, filo çalışırken alınabilir.

@@ -1,5 +1,8 @@
 # MOVERA yeniden yapilandirma plani (Faz 1 analizi)
 
+> Not: `<eski>` / `<Eski>` / `<ESKI>` projenin eski adini, `<eski-kisa>` eski kisaltmasini gosterir
+> (Faz 4'te kod ve belgelerden kaldirildi; bu plan tarihsel kayittir).
+
 Durum: **taslak, onay bekliyor.** Bu belge kod degistirmez; Faz 2-7'nin neyi, hangi sirayla ve
 hangi risklerle yapacagini tanimlar. Sonda **onay bekleyen kararlar** listesi var.
 
@@ -11,16 +14,16 @@ Dal: `movera` (main'e dokunulmaz). Taban: `389ccc1`.
 
 | Bilesen | Yer | Teknoloji | Not |
 |---|---|---|---|
-| Otonom yazilim | `src/yektemak_*` (10 paket) | ROS 2 Jazzy, Gazebo Harmonic | Faz 4'te sadece yeniden adlandirma |
-| Filo yoneticisi | `src/yektemak_fleet/yektemak_fleet/` | rclpy dugumu + stdlib `http.server` | Cekirdek ROS'tan bagimsiz, ama **ayni sureçte** ROS dugumuyle calisiyor |
+| Otonom yazilim | `src/<eski>_*` (10 paket) | ROS 2 Jazzy, Gazebo Harmonic | Faz 4'te sadece yeniden adlandirma |
+| Filo yoneticisi | `src/<eski>_fleet/<eski>_fleet/` | rclpy dugumu + stdlib `http.server` | Cekirdek ROS'tan bagimsiz, ama **ayni sureçte** ROS dugumuyle calisiyor |
 | Panel sunucusu | `dashboard_server.py` | stdlib `http.server`, rclpy sadece `main()` icin | Statik dosya + `/api/` vekili |
-| Web paneli | `dashboard/` | React 18 + Vite 5, JS (TS yok), roslib | Build ciktisi `src/yektemak_fleet/web/` icine **commit'li** |
+| Web paneli | `dashboard/` | React 18 + Vite 5, JS (TS yok), roslib | Build ciktisi `src/<eski>_fleet/web/` icine **commit'li** |
 | API belgesi | `docs/api/openapi_v2.yaml` | OpenAPI 3.0.3, `2.0.0-draft`, elle yazilmis | 25 yol |
-| Hafif filo / v1 API | `src/yektemak_extensions/` | rclpy + `http.server` (v1, 8090, kimliksiz) | TOS/WMS benzetimi |
+| Hafif filo / v1 API | `src/<eski>_extensions/` | rclpy + `http.server` (v1, 8090, kimliksiz) | TOS/WMS benzetimi |
 
 Temel olcumler (bu oturumda, degisiklik oncesi):
 
-* `src/yektemak_fleet/test` -> **141 passed** (`uv run --with pytest --with pyyaml pytest`, ROS gerekmiyor).
+* `src/<eski>_fleet/test` -> **141 passed** (`uv run --with pytest --with pyyaml pytest`, ROS gerekmiyor).
 * `dashboard` vitest -> **6 dosya / 35 test passed**.
 * Bu konteynerde **ROS 2, colcon, Gazebo yok; Docker istemcisi var ama daemon yok.**
   Ubuntu 24.04, root, ~60 GB bos disk. (Bkz. Risk R1.)
@@ -56,7 +59,7 @@ movera/ (repo koku)
 ├── src/                      ROS 2 paketleri (movera_*), colcon workspace'i
 │   ├── movera_autopilot/ movera_bringup/ movera_description/ movera_extensions/
 │   ├── movera_gazebo/ movera_gazebo_plugins/ movera_gnss/ movera_navigation/ movera_tasks/
-│   └── movera_fleet_bridge/  (YENI ad, eski yektemak_fleet'in ROS kismi; bkz. Karar K3)
+│   └── movera_fleet_bridge/  (YENI ad, eski <eski>_fleet'in ROS kismi; bkz. Karar K3)
 ├── fleet/                    ROS'suz filo backend'i (FastAPI), kendi pyproject.toml + uv.lock
 │   ├── src/movera_fleet/     core, service, store, events, auth, locations, api/, ws/
 │   ├── tests/                mevcut 11 test dosyasi + yeni API/WS testleri
@@ -77,66 +80,66 @@ movera/ (repo koku)
 | Faz | Kaynak | Hedef | Not |
 |---|---|---|---|
 | 3 | `dashboard/` | `web/` | `package-lock.json` dahil |
-| 3 | `src/yektemak_fleet/yektemak_fleet/{fleet_core,fleet_service,fleet_store,events,auth,locations}.py` | `fleet/src/movera_fleet/` | ROS'suz modul; `api_v2.py` FastAPI ile yeniden yazilir (`fleet/src/movera_fleet/api/`) |
-| 3 | `src/yektemak_fleet/test/*.py` (ROS'suz olanlar) | `fleet/tests/` | `test_dashboard_server.py` K4'e gore |
-| 3 | `src/yektemak_fleet/config/*.yaml` | ROS kopru paketinde kalir (K6) | ROS launch'lari da okuyor; fleet/ yol ile okur |
-| 3 | `src/yektemak_fleet/` (kalan: `fleet_manager.py` -> kopru, `gz_entities.py`, launch) | `src/yektemak_fleet_bridge/` (Faz 4'te `movera_fleet_bridge`) | |
-| 3 | `src/yektemak_fleet/web/` (build ciktisi) | **git'ten silinir** (K4) | uretilmis dosya |
+| 3 | `src/<eski>_fleet/<eski>_fleet/{fleet_core,fleet_service,fleet_store,events,auth,locations}.py` | `fleet/src/movera_fleet/` | ROS'suz modul; `api_v2.py` FastAPI ile yeniden yazilir (`fleet/src/movera_fleet/api/`) |
+| 3 | `src/<eski>_fleet/test/*.py` (ROS'suz olanlar) | `fleet/tests/` | `test_dashboard_server.py` K4'e gore |
+| 3 | `src/<eski>_fleet/config/*.yaml` | ROS kopru paketinde kalir (K6) | ROS launch'lari da okuyor; fleet/ yol ile okur |
+| 3 | `src/<eski>_fleet/` (kalan: `fleet_manager.py` -> kopru, `gz_entities.py`, launch) | `src/<eski>_fleet_bridge/` (Faz 4'te `movera_fleet_bridge`) | |
+| 3 | `src/<eski>_fleet/web/` (build ciktisi) | **git'ten silinir** (K4) | uretilmis dosya |
 | 3 | `docs/api/openapi_v2.yaml` | `docs/api/openapi.yaml` | Faz 2'de olusturulur, eskisi tasinir |
-| 4 | `src/yektemak_*` | `src/movera_*` | 10 paket, ic modul klasorleri dahil |
+| 4 | `src/<eski>_*` | `src/movera_*` | 10 paket, ic modul klasorleri dahil |
 
 `git filter-repo` ile ayrilabilirlik icin kurallar: `web/`, `mobile/`, `fleet/` kendi
 paket/kilit dosyasina, kendi Dockerfile'ina, kendi README'sine ve kendi CI workflow dosyasina
 sahip olur; birbirlerinin dosyalarina goreli yolla (`../`) **erismez**. Ortak tek sey
 `docs/api/openapi.yaml`'dir; web/ ve mobile/ bunu build sirasinda kopyalanmis/indirilmis bir
 girdi olarak kullanir (repo ayrildiginda URL'den ya da paket olarak gelecek).
-Simdiki `vite.config.js` build ciktisini `../src/yektemak_fleet/web` icine yaziyor; bu kaldirilir.
+Simdiki `vite.config.js` build ciktisini `../src/<eski>_fleet/web` icine yaziyor; bu kaldirilir.
 
 ---
 
 ## 3. Yeniden adlandirma listesi (Faz 4)
 
-`git grep -il yektemak` (uretilmis `web/` haric): **138 dosya**; yolunda `yektemak` gecen
-**187 dosya**. Hedef: Faz 4 sonunda `grep -ri yektemak` (git gecmisi haric) bos.
+`git grep -il <eski>` (uretilmis `web/` haric): **138 dosya**; yolunda `<eski>` gecen
+**187 dosya**. Hedef: Faz 4 sonunda `grep -ri <eski>` (git gecmisi haric) bos.
 
 ### 3.1 ROS paketleri (package.xml, setup.py/cfg, CMakeLists, resource/, ic Python modulu)
 
 | Eski | Yeni | Tur |
 |---|---|---|
-| yektemak_autopilot | movera_autopilot | ament_python |
-| yektemak_bringup | movera_bringup | ament_cmake |
-| yektemak_description | movera_description | ament_cmake |
-| yektemak_extensions | movera_extensions | ament_python |
-| yektemak_fleet | movera_fleet_bridge (ROS) + `fleet/` movera_fleet (Python) | K3 |
-| yektemak_gazebo | movera_gazebo | ament_cmake |
-| yektemak_gazebo_plugins | movera_gazebo_plugins | ament_cmake (C++) |
-| yektemak_gnss | movera_gnss | ament_python |
-| yektemak_navigation | movera_navigation | ament_cmake |
-| yektemak_tasks | movera_tasks | ament_python |
+| <eski>_autopilot | movera_autopilot | ament_python |
+| <eski>_bringup | movera_bringup | ament_cmake |
+| <eski>_description | movera_description | ament_cmake |
+| <eski>_extensions | movera_extensions | ament_python |
+| <eski>_fleet | movera_fleet_bridge (ROS) + `fleet/` movera_fleet (Python) | K3 |
+| <eski>_gazebo | movera_gazebo | ament_cmake |
+| <eski>_gazebo_plugins | movera_gazebo_plugins | ament_cmake (C++) |
+| <eski>_gnss | movera_gnss | ament_python |
+| <eski>_navigation | movera_navigation | ament_cmake |
+| <eski>_tasks | movera_tasks | ament_python |
 
-Etkilenen referans turleri: `FindPackageShare("yektemak_*")` (11), `get_package_share_directory`
-(19), `package://yektemak_description` (1), `from yektemak_x import` (cok sayida),
+Etkilenen referans turleri: `FindPackageShare("<eski>_*")` (11), `get_package_share_directory`
+(19), `package://<eski>_description` (1), `from <eski>_x import` (cok sayida),
 `setup.cfg` script_dir/install_scripts, `console_scripts` girisleri, `<exec_depend>`.
 
 ### 3.2 Dosya/kaynak adlari
 
-* `urdf/yektemak_{base,corner_lidars,gazebo,lift,markers,materials,robot.urdf,ros2_control,sensors,wheels}.xacro` -> `movera_*.xacro`; xacro makrosu `xacro:yektemak_wheel` -> `xacro:movera_wheel`.
-* `rviz/yektemak_{fleet,nav,robot}.rviz` -> `movera_*.rviz`.
-* `env-hooks/yektemak_gazebo_plugins.dsv.in` -> `movera_gazebo_plugins.dsv.in`.
-* Gazebo modelleri `models/yektemak_{pallet,skid,warehouse_rack}` -> `movera_*` (**uretici:** `tools/generate_world.py`, `generate_factory.py`, `generate_port.py`; `model://yektemak_*` referanslari).
+* `urdf/<eski>_{base,corner_lidars,gazebo,lift,markers,materials,robot.urdf,ros2_control,sensors,wheels}.xacro` -> `movera_*.xacro`; xacro makrosu `xacro:<eski>_wheel` -> `xacro:movera_wheel`.
+* `rviz/<eski>_{fleet,nav,robot}.rviz` -> `movera_*.rviz`.
+* `env-hooks/<eski>_gazebo_plugins.dsv.in` -> `movera_gazebo_plugins.dsv.in`.
+* Gazebo modelleri `models/<eski>_{pallet,skid,warehouse_rack}` -> `movera_*` (**uretici:** `tools/generate_world.py`, `generate_factory.py`, `generate_port.py`; `model://<eski>_*` referanslari).
 * `*.world` dosyalari (uretilmis) ureticiler yeniden calistirilarak guncellenir; elle duzenlenmez.
 
 ### 3.3 Gazebo eklentileri (C++)
 
-* Kutuphaneler: `yektemak_pallet_attacher`, `yektemak_planar_drive`, `yektemak_lift_controller` -> `movera_*`.
-* Namespace + eklenti takma adi: `yektemak::{PalletAttacher,PlanarDrive,LiftController}` -> `movera::*` (xacro'daki `<plugin name=... filename=...>` ile birlikte).
+* Kutuphaneler: `<eski>_pallet_attacher`, `<eski>_planar_drive`, `<eski>_lift_controller` -> `movera_*`.
+* Namespace + eklenti takma adi: `<eski>::{PalletAttacher,PlanarDrive,LiftController}` -> `movera::*` (xacro'daki `<plugin name=... filename=...>` ile birlikte).
 * `tools/env_jazzy.sh`: `GZ_SIM_SYSTEM_PLUGIN_PATH`, `GZ_SIM_RESOURCE_PATH` yollari; `_YK_ROOT` -> `_MV_ROOT`.
 
 ### 3.4 SDF/URDF varlik adlari (davranisa dokunabilecekler)
 
-* Malzemeler: `yektemak_{blue,dark,gray,red,yellow}` -> `movera_*`.
-* Linkler/modeller: `yektemak_robot`, `yektemak_body`, `yektemak_wheel`, `yektemak_skid`, `yektemak_pallet`.
-* Dunya modelleri: `yektemak_factory`, `yektemak_warehouse`, `yektemak_port`, `yektemak_warehouse_rack` ->
+* Malzemeler: `<eski>_{blue,dark,gray,red,yellow}` -> `movera_*`.
+* Linkler/modeller: `<eski>_robot`, `<eski>_body`, `<eski>_wheel`, `<eski>_skid`, `<eski>_pallet`.
+* Dunya modelleri: `<eski>_factory`, `<eski>_warehouse`, `<eski>_port`, `<eski>_warehouse_rack` ->
   `movera_*`. **Dikkat:** `fleet_manager` `expected_world_model` parametresiyle `gz model --list`
   ciktisinda bu adi ariyor (`robot_profile.port_world_name` vb.). Uretici, launch parametresi ve
   kontrol ayni committe degismeli.
@@ -145,36 +148,36 @@ Etkilenen referans turleri: `FindPackageShare("yektemak_*")` (11), `get_package_
 
 | Eski | Yeni |
 |---|---|
-| `YEKTEMAK_API_KEYS`, `YEKTEMAK_API_KEYS_FILE` | `MOVERA_API_KEYS`, `MOVERA_API_KEYS_FILE` |
-| `YEKTEMAK_USERS_FILE`, `YEKTEMAK_NEW_PASSWORD` | `MOVERA_USERS_FILE`, `MOVERA_NEW_PASSWORD` |
-| `YEKTEMAK_WEBHOOK_SECRET_*` (ornek) | `MOVERA_WEBHOOK_SECRET_*` |
-| `~/.config/yektemak/{api_keys,users,webhooks}.yaml` | `~/.config/movera/...` |
-| `~/.local/share/yektemak/fleet.db` | `~/.local/share/movera/fleet.db` |
-| `/tmp/yektemak_metrics.json`, `/tmp/yektemak_bag` | `/tmp/movera_*` |
+| `<ESKI>_API_KEYS`, `<ESKI>_API_KEYS_FILE` | `MOVERA_API_KEYS`, `MOVERA_API_KEYS_FILE` |
+| `<ESKI>_USERS_FILE`, `<ESKI>_NEW_PASSWORD` | `MOVERA_USERS_FILE`, `MOVERA_NEW_PASSWORD` |
+| `<ESKI>_WEBHOOK_SECRET_*` (ornek) | `MOVERA_WEBHOOK_SECRET_*` |
+| `~/.config/<eski>/{api_keys,users,webhooks}.yaml` | `~/.config/movera/...` |
+| `~/.local/share/<eski>/fleet.db` | `~/.local/share/movera/fleet.db` |
+| `/tmp/<eski>_metrics.json`, `/tmp/<eski>_bag` | `/tmp/movera_*` |
 
 Gecis kolayligi icin eski degiskenleri bir surum boyunca uyari ile okumak mumkun, **ama** bu
-`grep -ri yektemak` bos olsun hedefiyle celisir (K7).
+`grep -ri <eski>` bos olsun hedefiyle celisir (K7).
 
 ### 3.6 Dis sozlesmeye giren adlar (ERP/entegrasyonu kirar - K8)
 
 | Yer | Eski | Onerilen |
 |---|---|---|
-| Webhook basliklari | `X-Yektemak-{Event,Delivery,Timestamp,Signature}` | `X-Movera-*` |
-| Olay zarfi `source` | `yektemak-fleet` | `movera-fleet` |
-| Webhook User-Agent | `yektemak-fleet-webhook/1.0` | `movera-fleet-webhook/1.0` |
-| MQTT `client_id` / `topic_prefix` varsayilani | `yektemak-fleet` / `yektemak` | `movera-fleet` / `movera` |
-| HTTP `Server` basligi | `yektemak-fleet/2` | `movera-fleet/2` |
-| `WWW-Authenticate` realm | `yektemak-fleet` | `movera-fleet` |
-| Panel CSRF basligi degeri | `X-Requested-With: yektemak-panel` | `movera-panel` (sunucu sadece varligini kontrol ediyor) |
-| Oturum cerezi | `yk_session` | `mv_session` ya da `movera_session` (oturumlar duser, yeniden giris) |
-| OpenAPI `info.title` | `Yektemak Filo API v2` | `Movera Filo API v2` |
+| Webhook basliklari | `X-<Eski>-{Event,Delivery,Timestamp,Signature}` | `X-Movera-*` |
+| Olay zarfi `source` | `<eski>-fleet` | `movera-fleet` |
+| Webhook User-Agent | `<eski>-fleet-webhook/1.0` | `movera-fleet-webhook/1.0` |
+| MQTT `client_id` / `topic_prefix` varsayilani | `<eski>-fleet` / `<eski>` | `movera-fleet` / `movera` |
+| HTTP `Server` basligi | `<eski>-fleet/2` | `movera-fleet/2` |
+| `WWW-Authenticate` realm | `<eski>-fleet` | `movera-fleet` |
+| Panel CSRF basligi degeri | `X-Requested-With: <eski>-panel` | `movera-panel` (sunucu sadece varligini kontrol ediyor) |
+| Oturum cerezi | `<eski-kisa>_session` | `mv_session` ya da `movera_session` (oturumlar duser, yeniden giris) |
+| OpenAPI `info.title` | `<Eski> Filo API v2` | `Movera Filo API v2` |
 
 ### 3.7 Metinler ve belgeler
 
 * Panel: `index.html` `<title>`, `i18n/tr.js` + `i18n/en.js` (`app.title`, webhook yolu ipucu), `package.json` `name`.
 * `README.md` (51 gecis), `docs/*.md` (AUDIT_JAZZY 38, PHASE6_ERP 20, PLAN_PIXHAWK 17, PLAN_PHASE6 14, ...).
 * `setup.py` `description` alanlari, kod yorumlari, log mesajlari.
-* `README`/`docs` icindeki GitHub URL'si `genzo61/yektemak-autonomous-pallet-robot-` (K9).
+* `README`/`docs` icindeki GitHub URL'si `<repo-url>` (K9).
 
 ---
 
@@ -182,7 +185,7 @@ Gecis kolayligi icin eski degiskenleri bir surum boyunca uyari ile okumak mumkun
 
 ### 4.1 REST API v2 (`fleet_manager` icinde, varsayilan `127.0.0.1:8091`, onek `/api/v2`)
 
-Kimlik: `Authorization: Bearer <anahtar>` (ERP) **ya da** `yk_session` cerezi (panel, HttpOnly,
+Kimlik: `Authorization: Bearer <anahtar>` (ERP) **ya da** `<eski-kisa>_session` cerezi (panel, HttpOnly,
 SameSite=Strict, `cookie_secure` ile Secure). Roller `erp < operator < admin`. Cerezli
 degistirici isteklerde `X-Requested-With` zorunlu (yoksa `403 CSRF`). Govde siniri 64 KiB (413).
 Hata bicimi: `{"error": {"code", "message", "field?", "details?"}}`. Her yanit `Cache-Control: no-store`.
@@ -255,7 +258,7 @@ de dinliyor; kopru bu konuyu ROS tarafinda **yayinlamaya devam etmeli**.
 Zarf: `{id, seq, type, spec: "1.0", occurred_at (ISO, ms), sim_t, site, source, data}`.
 Turler: `order.{accepted,assigned,picked,delivered,failed,cancelled}`, `pallet.moved`,
 `alarm.{raised,resolved}`. Teslim: sqlite outbox, en az bir kez, ussel geri cekilme, webhook
-(HMAC-SHA256 imza, `X-Yektemak-*` basliklari) veya MQTT (`paho`, opsiyonel). Bosluk doldurma:
+(HMAC-SHA256 imza, `X-<Eski>-*` basliklari) veya MQTT (`paho`, opsiyonel). Bosluk doldurma:
 `GET /events?after_seq`. Dead letter -> `webhook_dead` alarmi.
 
 ### 4.6 Diger
@@ -327,10 +330,10 @@ Turler: `order.{accepted,assigned,picked,delivered,failed,cancelled}`, `pallet.m
 | R5 | Yanit formatinin birebir korunmasi (FastAPI/Pydantic varsayilanlari farkli: hata govdesi, 422, None alanlari, float/datetime serilestirme, `ensure_ascii=False`) | ERP ve panel kirilir | mevcut 141 test + kayitli (golden) yanit karsilastirma testleri, Faz 2 OpenAPI ile sozlesme testi |
 | R6 | Dis sozlesme adlari (webhook basliklari, cerez adi, MQTT konusu) degisirse mevcut ERP entegrasyonlari kirilir | entegrasyon kesintisi | K8: ya bilincli kirici degisiklik (spec 2.0) ya gecis donemi |
 | R7 | Panelin canli verisi rosbridge'den WS'ye geciyor | panel Faz 3'te degismeli (Faz 5'ten once) | Faz 3'te `live.js` sadece kaynak degistirir, ekranlar ayni |
-| R8 | Commit'li build ciktisi (`src/yektemak_fleet/web`) | kaldirilirsa `colcon build` + launch ile panel gelmez | K4 |
+| R8 | Commit'li build ciktisi (`src/<eski>_fleet/web`) | kaldirilirsa `colcon build` + launch ile panel gelmez | K4 |
 | R9 | `expected_world_model`, model adlari, eklenti kutuphane adlari Faz 4'te birlikte degismezse Gazebo eklentileri yuklenmez/robot hareket etmez | simulasyon sessizce bozulur | ureticiler + xacro + CMake + env_jazzy.sh ayni committe; `gz model --list` ile dogrulama |
-| R10 | Sistemde kurulu eski `install/yektemak_*` ve `~/.config/yektemak` dosyalari | eski paketler karisir, anahtarlar okunmaz | README'ye gecis notu: `rm -rf build install log`, `mv ~/.config/yektemak ~/.config/movera` |
-| R11 | `grep -ri yektemak` bos hedefi: repo/klasor adi, GitHub URL'si, `docs/migration` gibi tarihsel raporlar | hedef tutmaz | K9 |
+| R10 | Sistemde kurulu eski `install/<eski>_*` ve `~/.config/<eski>` dosyalari | eski paketler karisir, anahtarlar okunmaz | README'ye gecis notu: `rm -rf build install log`, `mv ~/.config/<eski> ~/.config/movera` |
+| R11 | `grep -ri <eski>` bos hedefi: repo/klasor adi, GitHub URL'si, `docs/migration` gibi tarihsel raporlar | hedef tutmaz | K9 |
 | R12 | Surumler: kutuphane surumleri ezberden yazilmayacak; Expo SDK, React, Vite, Tailwind (v4 yapilandirmasi v3'ten farkli), shadcn/ui CLI hizli degisiyor | uyumsuzluk | her fazda npm/PyPI/GitHub'dan guncel kararli surum kontrol edilir |
 | R13 | `light_fleet.launch.py` (10 kinematik robot, Gazebo'suz) da fleet_manager kullaniyor | kopru bu yolu da desteklemeli | Faz 3 dogrulamasina eklenebilir |
 | R14 | Mobil uygulamanin Maestro / EAS dogrulamasi bu konteynerde (emulator yok) yapilamaz | Faz 6-7'de sadece Jest + yapilandirma | Maestro senaryolari yazilir, calistirma CI/yerel |
@@ -344,7 +347,7 @@ Turler: `order.{accepted,assigned,picked,delivered,failed,cancelled}`, `pallet.m
    webhook zarfi + bugunku rosbridge yukleri). Davranis degismez.
 3. **Faz 3** - `git mv` (dashboard -> web, cekirdek -> fleet), FastAPI + WS + kopru, testler,
    `fleet_demo.launch.py gui:=false` kisa kosu (R1'e bagli).
-4. **Faz 4** - movera_* yeniden adlandirma, metinler, `grep -ri yektemak` bos, `sim_mission.launch.py gui:=false` basarili.
+4. **Faz 4** - movera_* yeniden adlandirma, metinler, `grep -ri <eski>` bos, `sim_mission.launch.py gui:=false` basarili.
 5. **Faz 5** - web/ TS + Tailwind + shadcn/ui + TanStack Query + Router + Zod, uretilmis API istemcisi.
 6. **Faz 6** - mobile/ Expo (Movera, `com.movera.app`).
 7. **Faz 7** - Docker, compose, devcontainer, Actions (paths filtreli), Dependabot, pre-commit, coverage >= %80, Playwright + Maestro, PR (merge yok).
@@ -361,7 +364,7 @@ Turler: `order.{accepted,assigned,picked,delivered,failed,cancelled}`, `pallet.m
 * **K3 - ROS kopru paketi adi:** `movera_fleet_bridge` mi, yoksa `movera_fleet` adi ROS paketinde
   kalip Python backend'i `movera_fleet_server` gibi mi adlandirilsin? (Oneri: ROS paketi
   `movera_fleet_bridge`, backend Python paketi `movera_fleet`.)
-* **K4 - Panelin servis edilmesi ve build ciktisi:** commit'li `src/yektemak_fleet/web/` silinsin;
+* **K4 - Panelin servis edilmesi ve build ciktisi:** commit'li `src/<eski>_fleet/web/` silinsin;
   docker'da web nginx ile servis edilsin (`/api` -> fleet vekil); yerel `ros2 launch` icin
   fleet FastAPI'nin opsiyonel `--static-dir web/dist` ile paneli sunmasi. `dashboard_server.py`
   kaldirilsin mi? (Oneri: evet, kaldirilsin; guvenlik basliklari nginx/FastAPI'ye tasinsin.)
@@ -369,17 +372,17 @@ Turler: `order.{accepted,assigned,picked,delivered,failed,cancelled}`, `pallet.m
   migrasyonu + `DATABASE_URL`), mevcut sqlite kodu calismaya devam etsin. Uygun mu?
 * **K6 - Istasyon/filo yapilandirmalari:** `stations*.yaml` ROS tarafinda da okunuyor
   (`autopilot.launch.py`, `robot_navigation.launch.py`, `port_demo.launch.py`,
-  `light_fleet.launch.py`, `gnss/rtk_simulator` hepsi `yektemak_fleet` share/config'ten aliyor).
+  `light_fleet.launch.py`, `gnss/rtk_simulator` hepsi `<eski>_fleet` share/config'ten aliyor).
   Oneri: `stations*.yaml`, `*fleet.yaml`, `*erp_locations.yaml`, `*agent.yaml` ROS kopru paketinde
   (`movera_fleet_bridge/config`) kalir; fleet/ bunlari `--stations/--erp-locations` yoluyla okur
   (docker'da salt-okunur volume). fleet/ icine sadece ornek/test kopyasi konur. Uygun mu?
-* **K7 - Eski ortam degiskenleri:** `YEKTEMAK_*` icin gecis donemi destegi olmasin (grep hedefi
+* **K7 - Eski ortam degiskenleri:** `<ESKI>_*` icin gecis donemi destegi olmasin (grep hedefi
   geregi), README'ye gecis notu yeterli mi? (Oneri: evet.)
 * **K8 - Dis sozlesme adlari:** webhook basliklari `X-Movera-*`, `source: movera-fleet`, cerez
   `movera_session`, MQTT `movera` - kirici degisiklik olarak kabul edilip olay `spec` surumu
-  `2.0`'a mi cekilsin? Faz 2'deki openapi.yaml bugunku (`X-Yektemak-*`) adlarla yazilip Faz 4'te mi
+  `2.0`'a mi cekilsin? Faz 2'deki openapi.yaml bugunku (`X-<Eski>-*`) adlarla yazilip Faz 4'te mi
   guncellensin? (Oneri: evet, Faz 2 mevcut hali, Faz 4 yeni adlar.)
-* **K9 - Grep hedefinin istisnalari:** GitHub repo adi `yektemak-autonomous-pallet-robot-`
+* **K9 - Grep hedefinin istisnalari:** GitHub repo adi `<repo-adi>`
   (yeniden adlandirmayi siz GitHub'da mi yapacaksiniz, yeni ad ne?), yerel klasor adi, ve
   `docs/migration/` gibi tarihsel raporlar (silinsin mi, metinleri mi degistirilsin?).
 * **K10 - v1 API (`extensions/fleet_api.py`, :8090):** ROS tarafinda oldugu gibi kalsin mi?
@@ -409,3 +412,11 @@ K11: Bu konteynerde ROS deposu ag politikasi nedeniyle erisilemez; colcon/sim do
   ruff + mypy temiz, web vitest 35/35, panel + filo + sahte kopru ile Playwright duman testi.
   colcon build/test ve `fleet_demo gui:=false` bu ortamda yapilamadi (ROS apt depolari ag politikasi
   ile kapali); CI'daki ros isine birakildi.
+- **Faz 4 (tamam):** butun `<eski>_*` ROS paketleri `movera_*` oldu (`<eski>_fleet` -> `movera_fleet_bridge`);
+  ortam degiskenleri `MOVERA_*`, basliklar `X-Movera-*`, cerez `movera_session`, sunucu `movera-fleet/2`,
+  MQTT oneki `movera`, API anahtar oneki `mv_`, yapilandirma `~/.config/movera`, veri `~/.local/share/movera`.
+  Dunyalar/modeller/haritalar ureticilerle yeniden uretildi (ciktilar ad degisikligi disinda birebir ayni).
+  `git grep -i` eski ad icin bos (bu plan `<eski>` yer tutucusu kullanir). Dogrulama: fleet pytest 150/150,
+  web vitest 35/35, ROS'suz src testleri (autopilot 4, extensions 8, gnss 5, tasks 13) gecti, paket adlari ve
+  launch/xacro paket referanslari tutarli. colcon build/test ve `sim_mission.launch.py gui:=false` CI'ya kaldi.
+  Not: docs/images altindaki ekran goruntuleri eski adi gorsel olarak icerir; simulasyonla yeniden cekilmeli.

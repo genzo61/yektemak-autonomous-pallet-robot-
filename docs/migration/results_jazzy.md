@@ -11,7 +11,7 @@ Ortam: `source tools/env_jazzy.sh`, tüm koşular `gui:=false`, her koşu önces
 | `colcon test` + `colcon test-result --verbose` | 171 test, 0 hata |
 | `pytest src` | 171 geçti |
 | `dashboard: npm ci && npm test` | 35/35 (6 dosya) |
-| `dashboard: npm run build` | Commit'li `src/yektemak_fleet/web` ile birebir aynı çıktı |
+| `dashboard: npm run build` | Commit'li `src/movera_fleet_bridge/web` ile birebir aynı çıktı |
 | `rosdep check --from-paths src --ignore-src` | Tüm bağımlılıklar kurulu |
 
 ## Senaryolar
@@ -19,7 +19,7 @@ Ortam: `source tools/env_jazzy.sh`, tüm koşular `gui:=false`, her koşu önces
 | Senaryo | Sonuç | Ölçümler | Not |
 |---------|-------|----------|-----|
 | S1 Tek robot temel | GEÇTİ | `/gz/{set_pose,create,remove}` var. scan_raw 9.8 Hz, scan_rear_raw 9.9 Hz, imu 97 Hz, odom 48 Hz. TF: odom→base_footprint→base_link→{lidar_link, rear_lidar_link, imu_link, lift_platform_link, camera_link}. 0.5 m/s × 3 s → 1.50 m (sim zamanı), %13 aşım, ~2 s'de oturur. 0.5 rad/s × 3 s → 84.4°. Komut kesilince 0.5 s bekçi + ~0.15 s fren. RTF ~1.0, gz CPU ~%100 | warehouse |
-| S2 Lift | GEÇTİ | Yüksüz 0→0.18 m 1.84 s, aşım yok; 0.18→0 1.84 s. Yük altında 0.17 m hedefe oturdu. | Lift `yektemak_lift_controller` gz eklentisinde (karar). controller_starter yalnız joint_state_broadcaster başlatır. |
+| S2 Lift | GEÇTİ | Yüksüz 0→0.18 m 1.84 s, aşım yok; 0.18→0 1.84 s. Yük altında 0.17 m hedefe oturdu. | Lift `movera_lift_controller` gz eklentisinde (karar). controller_starter yalnız joint_state_broadcaster başlatır. |
 | S3 Palet | GEÇTİ | Bağlama başarılı. Bağlıyken 2.06 m ileri (0.4 m/s, yavaşlama yok), 90° dönüş, 2.03 m geri. Palet-robot ofseti <0.4 mm. 0.045 m'ye iniş, ayırma başarılı; robot 1.1 m uzaklaştı, palet yerinde kaldı. FCL ve bullet ile aynı. | Robot `/gz/set_pose` ile palet altına konuldu |
 | S4 SLAM | GEÇTİ | slam_toolbox lifecycle `active`. map_explorer 13/13 nokta. /map 402×243 @0.05 m, %91.3 bilinen. map→odom TF yayınlanıyor. | K1 düzeltmesi doğrulandı |
 | S5 sim_mission | GEÇTİ (koşullu) | 2 koşu, 4/4 görev başarılı. Altına girme hatası 0.4 cm (README <0.5 cm ✓). Bırakma 12.8 / 5.4 / 3.4 / 7.2 cm (README 1–7 cm; 1 örnek dışarıda). Park 5.9 / 6.1 cm (README ~6 cm ✓). RTF 0.4–0.7 | Bırakmada robot durmuş (v≈0). Sapma AMCL kaynaklı: o anda AMCL hatası 8–11 cm. Nav2 lifecycle (route_server, docking_server dahil) aktif. |

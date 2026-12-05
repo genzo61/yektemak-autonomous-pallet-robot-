@@ -1,6 +1,6 @@
 // English. Keys must match tr.js (checked by i18n.test.js).
 export default {
-  "app.title": "Yektemak Fleet Control",
+  "app.title": "Movera Fleet Control",
   "app.factory": "Factory", "app.port": "Port",
 
   "nav.overview": "Overview", "nav.orders": "Orders", "nav.alarms": "Alarms", "nav.robots": "Robots",
@@ -133,7 +133,7 @@ export default {
   "int.events": "Recent events", "int.event_type": "Type", "int.mode": "Operating mode",
   "int.mode_title": "Switch operating mode to {mode}?",
   "int.mode_body": "manual: operator toggles auto production, ERP orders accepted · automatic: ERP orders rejected · ERP: auto production off.",
-  "int.no_webhooks": "No webhook subscribers configured (~/.config/yektemak/webhooks.yaml).",
+  "int.no_webhooks": "No webhook subscribers configured (~/.config/movera/webhooks.yaml).",
 
   "an.title": "Analytics", "an.window": "Time range", "an.h": "{n} hours", "an.throughput": "Hourly throughput (completed orders)",
   "an.utilization": "Robot utilization", "an.duration": "Order duration (accepted to delivered)", "an.failures": "Failure codes",
