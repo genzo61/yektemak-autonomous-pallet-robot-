@@ -1,0 +1,60 @@
+# Movera tum sistem, basliksiz (Gazebo gui:=false). Tek komut:
+#   docker compose up --build
+# Panel: http://localhost:8080 (kullanici: admin, parola: MOVERA_ADMIN_PASSWORD). Sadece backend + panel
+# (simulasyonsuz, duvar saati): docker compose up --build fleet web  (MOVERA_FLEET_CLOCK=wall ile).
+# Gizli degerler icin .env.example'i .env olarak kopyalayip degistirin.
+name: movera
+
+x-bridge-token: &bridge-token ${MOVERA_BRIDGE_TOKEN:-movera-dev-bridge-token}
+
+services:
+  fleet:
+    build: ./fleet
+    image: ${MOVERA_REGISTRY:-ghcr.io/movera}/movera-fleet:${MOVERA_TAG:-latest}
+    restart: unless-stopped
+    command:
+      - movera-fleet
+      - --config=/etc/movera/ros/fleet.yaml
+      - --stations=/etc/movera/ros/stations.yaml
+      - --erp-locations=/etc/movera/ros/erp_locations.yaml
+      - --host=0.0.0.0
+      - --port=8091
+    environment:
+      MOVERA_FLEET_CLOCK: ${MOVERA_FLEET_CLOCK:-bridge}
+      MOVERA_FLEET_BRIDGE_TOKEN: *bridge-token
+      MOVERA_FLEET_SYNC_SIM_PALLETS: "true"
+      MOVERA_ADMIN_PASSWORD: ${MOVERA_ADMIN_PASSWORD:-movera-admin}
+    volumes:
+      - ./src/movera_fleet_bridge/config:/etc/movera/ros:ro
+      - fleet-data:/data
+    expose: ["8091"]
+
+  web:
+    build: ./web
+    image: ${MOVERA_REGISTRY:-ghcr.io/movera}/movera-web:${MOVERA_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      FLEET_UPSTREAM: fleet:8091
+    ports:
+      - "${MOVERA_WEB_PORT:-8080}:8080"
+    depends_on:
+      fleet:
+        condition: service_healthy
+
+  ros:
+    build:
+      context: ./src
+      dockerfile: docker/Dockerfile
+    image: ${MOVERA_REGISTRY:-ghcr.io/movera}/movera-ros:${MOVERA_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      FLEET_URL: ws://fleet:8091
+      MOVERA_BRIDGE_TOKEN: *bridge-token
+      MOVERA_AUTO: ${MOVERA_AUTO:-false}
+    shm_size: 1gb
+    depends_on:
+      fleet:
+        condition: service_healthy
+
+volumes:
+  fleet-data:

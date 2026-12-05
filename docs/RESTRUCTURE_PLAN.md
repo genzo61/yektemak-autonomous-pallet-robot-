@@ -438,3 +438,12 @@ K11: Bu konteynerde ROS deposu ag politikasi nedeniyle erisilemez; colcon/sim do
   web paketleri derlendi, web paketi gercek filo backend'ine karsi Playwright ile uctan uca denendi (giris
   ekrani, backend ayari, canli robotlar, siparis, alarmlar, ayarlar, kalicilik). Maestro emulator gerektirdigi
   icin bu ortamda calistirilamadi.
+- **Faz 7 (tamam, CI'da dogrulanacak kisimlar var):** cok asamali Dockerfile'lar (fleet: uv + python slim,
+  root olmayan, healthcheck; web: node derleme + nginx-unprivileged, /api ve WS vekili; ros: ros:jazzy-ros-base,
+  rosdep + colcon, root olmayan, healthcheck, `external_fleet:=true` ile ayri filo konteynerine baglanir),
+  `compose.yaml` (tek komut, basliksiz), `.devcontainer/`, GitHub Actions (yol filtreli fleet/web/mobile/ros
+  isleri, GHCR, elle `sim-smoke`), Dependabot, pre-commit. Kapsam: fleet %86.8 (esik %80), mobil satir %85.
+  Test senaryolari: web Playwright (4), mobil Maestro (5 akis). Bu ortamda dogrulanamayanlar: Docker
+  derlemeleri ve compose (Docker daemon yok; fleet imaj adimlari ve entrypoint elle taklit edilerek denendi),
+  colcon/ROS testleri ve simulasyon (ROS apt depolari kapali), Maestro (emulator yok). docs/images ekran
+  goruntuleri eski adi icerir; simulasyonla yeniden cekilmeli.

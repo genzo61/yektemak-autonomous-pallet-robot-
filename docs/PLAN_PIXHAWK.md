@@ -174,5 +174,3 @@ EKF3 konumu --MAVROS--> ROS: map -> robotX/odom TF
 - Neyi doğrulayamadın ve neden.
 - Bilinen sorunlar ve sonraki adım önerisi.
 - Commit hash'i.
-
-

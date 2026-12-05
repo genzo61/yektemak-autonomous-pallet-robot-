@@ -58,6 +58,31 @@ paletler için kurtarma alarmı açılır. Temiz başlangıç için `fresh_db:=t
 Hibrit dizüstünde (Intel + NVIDIA, PRIME on-demand) launch dosyaları Gazebo'yu NVIDIA'da render eder.
 `gui:=false` iken sunucu `--headless-rendering` ile çalışır (LiDAR'lar GPU'da render edilir).
 
+## Docker ile (başlıksız, tek komut)
+
+```bash
+cp .env.example .env        # parolaları değiştirin (isteğe bağlı; varsayılanlar sadece yerel deneme içindir)
+docker compose up --build   # fleet (FastAPI) + web (nginx) + ros (Gazebo gui:=false, Nav2, ajanlar, köprü)
+```
+
+Panel: http://localhost:8080 (kullanıcı `admin`, parola `MOVERA_ADMIN_PASSWORD`). Simülasyonsuz, sadece
+backend + panel: `MOVERA_FLEET_CLOCK=wall docker compose up --build fleet web`.
+
+| İmaj | Dockerfile | Notlar |
+|---|---|---|
+| `movera-fleet` | `fleet/Dockerfile` | çok aşamalı (uv), root olmayan, `/healthz` sağlık kontrolü, veri `/data` biriminde |
+| `movera-web` | `web/Dockerfile` | Vite derlemesi + nginx-unprivileged; `/api/` (REST + WS) `FLEET_UPSTREAM`'e aktarılır |
+| `movera-ros` | `src/docker/Dockerfile` | `ros:jazzy-ros-base`, rosdep, colcon; root olmayan, Gazebo + köprü süreç sağlık kontrolü |
+
+Geliştirme ortamı: `.devcontainer/` (ROS 2 Jazzy + uv + Node 22; VS Code "Reopen in Container").
+
+**CI** (`.github/workflows/ci.yml`): yol filtreleriyle yalnız değişen parça çalışır; fleet (ruff, mypy, pytest
+kapsam ≥ %80, OpenAPI güncel mi), web (eslint, tsc, Vitest, üretilmiş istemci güncel mi, derleme, Playwright),
+mobile (eslint, tsc, Jest, Android paketi), ros (colcon build + test). main ve movera dallarına push'ta imajlar
+GHCR'a (`ghcr.io/<sahip>/movera-*`) yayınlanır. Elle tetiklenen `sim-smoke` işi compose ile başlıksız
+simülasyonu kaldırıp robotların hazır olmasını bekler. `pre-commit install` yerel kontrolleri kurar
+(`.pre-commit-config.yaml`); Dependabot haftalık güncelleme açar.
+
 ## Ne yapıyor?
 
 Tek komutla robot şu döngüyü insan müdahalesi olmadan tamamlar: park alanından çıkar, Nav2 ile paletin önüne gider, ön LiDAR ile paletin iki rayını bulup konumunu ölçer, rayların arasından paletin altına girer, lift'i kaldırır, yük moduna geçer (büyük footprint, %60 hız), paleti bırakma istasyonuna taşır, indirir, altından çıkar ve sıradaki göreve geçer. Bütün görevler bitince parka döner.

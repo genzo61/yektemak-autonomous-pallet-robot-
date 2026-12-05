@@ -1,0 +1,53 @@
+# Haftalik bagimlilik guncellemeleri; kucuk/yama surumleri tek PR'da gruplanir.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /fleet
+    schedule: { interval: weekly, day: monday }
+    groups:
+      python-minor:
+        update-types: [minor, patch]
+    commit-message: { prefix: "chore(fleet)" }
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly, day: monday }
+    groups:
+      web-minor:
+        update-types: [minor, patch]
+    commit-message: { prefix: "chore(web)" }
+
+  # Expo SDK ile kilitli paketler (expo, react-native, expo-*, react) SDK yukseltmesiyle (npx expo install --fix)
+  # birlikte guncellenir; Dependabot onlari tek tek yukseltmez.
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule: { interval: weekly, day: monday }
+    ignore:
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+      - dependency-name: "@react-native-async-storage/async-storage"
+      - dependency-name: "@expo/*"
+      - dependency-name: "jest-expo"
+      - dependency-name: "babel-preset-expo"
+      - dependency-name: "eslint-config-expo"
+    groups:
+      mobile-minor:
+        update-types: [minor, patch]
+    commit-message: { prefix: "chore(mobile)" }
+
+  - package-ecosystem: docker
+    directories: [/fleet, /web, /src/docker, /.devcontainer]
+    schedule: { interval: weekly, day: monday }
+    commit-message: { prefix: "chore(docker)" }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message: { prefix: "chore(ci)" }
