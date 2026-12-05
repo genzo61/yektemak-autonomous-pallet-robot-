@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { Station } from './station';
+import type { Station } from './station.ts';
 
 export interface StationList {
   items: Station[];

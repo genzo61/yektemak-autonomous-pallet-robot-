@@ -42,15 +42,24 @@ import type {
   AlarmList,
   AlarmResolve,
   Analytics,
+  AnomalyReport,
+  BatteryReport,
+  DemandForecast,
   Error,
   EstopRequest,
   EstopState,
+  EtaPredictions,
   EventList,
   FleetControl,
+  FleetSizing,
   GetAnalyticsParams,
+  GetDemandForecastParams,
+  GetFleetSizingParams,
   GotoRequest,
   GotoResult,
   Health,
+  Heatmap,
+  InsightsSummary,
   ListAlarmsParams,
   ListEventsParams,
   ListOrdersParams,
@@ -58,6 +67,7 @@ import type {
   ListPalletsParams,
   LoginRequest,
   LoginResult,
+  MaintenanceView,
   Me,
   ModeRequest,
   Ok,
@@ -71,11 +81,15 @@ import type {
   Pallet,
   PalletList,
   Relocate,
+  RetrainResult,
   RobotList,
   SimCommand,
   SimResult,
   StationList,
-  Timeline
+  Timeline,
+  WorkOrder,
+  WorkOrderComplete,
+  WorkOrderCreate
 } from './model';
 
 import { apiFetch } from '../fetcher';
@@ -2177,6 +2191,1108 @@ export const useRetryOutbox = <TError = Error,
         TContext
       > => {
       return useMutation(getRetryOutboxMutationOptions(options), queryClient);
+    }
+
+export const getGetInsightsSummaryUrl = () => {
+
+
+
+
+  return `/api/v2/insights/summary`
+}
+
+/**
+ * Gorev gecmisi ve telemetriden egitilen modeller (yalniz numpy; ~60 sn onbellek):
+ *
+ * * **ETA**: ridge regresyon (mesafe, bolge, oncelik, gunun saati), 5 katli capraz dogrulamali MAE / R2.
+ * * **Talep tahmini**: Holt-Winters, hafta ici/sonu profil regresyonu ve mevsimsel naif arasindan son gun geri
+ *   testiyle otomatik secim; %80 tahmin araligi.
+ * * **Anomali**: robot basina gunluk ozelliklerin (gorev suresi / ETA, hata orani, batarya tuketimi) medyan/MAD
+ *   z skoru; referans robotun kendi gecmisi ve ayni gun filo.
+ * * **Batarya sagligi**: gorevde tuketim hizindan SoH egilimi ve %80 esigine kalan gun.
+ * * **Filo boyutlandirma**: M/M/c (Erlang C) ile robot sayisina gore kullanim ve bekleme.
+ *
+ * Oneriler danismandir; filo cekirdeginin davranisini degistirmez. `demo: true`: sentetik gecmis kullaniliyor.
+ * @summary Ongoru ozeti: KPI'lar ve oneriler
+ */
+export const getInsightsSummary = async ( options?: Parameters<typeof apiFetch>[1]): Promise<InsightsSummary> => {
+
+  return apiFetch<InsightsSummary>(getGetInsightsSummaryUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetInsightsSummaryQueryKey = () => {
+    return [
+    `/api/v2/insights/summary`
+    ] as const;
+    }
+
+
+export const getGetInsightsSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getInsightsSummary>>, TError = Error>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInsightsSummary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetInsightsSummaryQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getInsightsSummary>>> = ({ signal }) => getInsightsSummary({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInsightsSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetInsightsSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getInsightsSummary>>>
+export type GetInsightsSummaryQueryError = Error
+
+
+/**
+ * Gorev gecmisi ve telemetriden egitilen modeller (yalniz numpy; ~60 sn onbellek):
+ *
+ * * **ETA**: ridge regresyon (mesafe, bolge, oncelik, gunun saati), 5 katli capraz dogrulamali MAE / R2.
+ * * **Talep tahmini**: Holt-Winters, hafta ici/sonu profil regresyonu ve mevsimsel naif arasindan son gun geri
+ *   testiyle otomatik secim; %80 tahmin araligi.
+ * * **Anomali**: robot basina gunluk ozelliklerin (gorev suresi / ETA, hata orani, batarya tuketimi) medyan/MAD
+ *   z skoru; referans robotun kendi gecmisi ve ayni gun filo.
+ * * **Batarya sagligi**: gorevde tuketim hizindan SoH egilimi ve %80 esigine kalan gun.
+ * * **Filo boyutlandirma**: M/M/c (Erlang C) ile robot sayisina gore kullanim ve bekleme.
+ *
+ * Oneriler danismandir; filo cekirdeginin davranisini degistirmez. `demo: true`: sentetik gecmis kullaniliyor.
+ * @summary Ongoru ozeti: KPI'lar ve oneriler
+ */
+export function useGetInsightsSummary<TData = Awaited<ReturnType<typeof getInsightsSummary>>, TError = Error>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInsightsSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInsightsSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getInsightsSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Gorev gecmisi ve telemetriden egitilen modeller (yalniz numpy; ~60 sn onbellek):
+ *
+ * * **ETA**: ridge regresyon (mesafe, bolge, oncelik, gunun saati), 5 katli capraz dogrulamali MAE / R2.
+ * * **Talep tahmini**: Holt-Winters, hafta ici/sonu profil regresyonu ve mevsimsel naif arasindan son gun geri
+ *   testiyle otomatik secim; %80 tahmin araligi.
+ * * **Anomali**: robot basina gunluk ozelliklerin (gorev suresi / ETA, hata orani, batarya tuketimi) medyan/MAD
+ *   z skoru; referans robotun kendi gecmisi ve ayni gun filo.
+ * * **Batarya sagligi**: gorevde tuketim hizindan SoH egilimi ve %80 esigine kalan gun.
+ * * **Filo boyutlandirma**: M/M/c (Erlang C) ile robot sayisina gore kullanim ve bekleme.
+ *
+ * Oneriler danismandir; filo cekirdeginin davranisini degistirmez. `demo: true`: sentetik gecmis kullaniliyor.
+ * @summary Ongoru ozeti: KPI'lar ve oneriler
+ */
+export function useGetInsightsSummary<TData = Awaited<ReturnType<typeof getInsightsSummary>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInsightsSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInsightsSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getInsightsSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Gorev gecmisi ve telemetriden egitilen modeller (yalniz numpy; ~60 sn onbellek):
+ *
+ * * **ETA**: ridge regresyon (mesafe, bolge, oncelik, gunun saati), 5 katli capraz dogrulamali MAE / R2.
+ * * **Talep tahmini**: Holt-Winters, hafta ici/sonu profil regresyonu ve mevsimsel naif arasindan son gun geri
+ *   testiyle otomatik secim; %80 tahmin araligi.
+ * * **Anomali**: robot basina gunluk ozelliklerin (gorev suresi / ETA, hata orani, batarya tuketimi) medyan/MAD
+ *   z skoru; referans robotun kendi gecmisi ve ayni gun filo.
+ * * **Batarya sagligi**: gorevde tuketim hizindan SoH egilimi ve %80 esigine kalan gun.
+ * * **Filo boyutlandirma**: M/M/c (Erlang C) ile robot sayisina gore kullanim ve bekleme.
+ *
+ * Oneriler danismandir; filo cekirdeginin davranisini degistirmez. `demo: true`: sentetik gecmis kullaniliyor.
+ * @summary Ongoru ozeti: KPI'lar ve oneriler
+ */
+export function useGetInsightsSummary<TData = Awaited<ReturnType<typeof getInsightsSummary>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInsightsSummary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Gorev gecmisi ve telemetriden egitilen modeller (yalniz numpy; ~60 sn onbellek):
+ *
+ * * **ETA**: ridge regresyon (mesafe, bolge, oncelik, gunun saati), 5 katli capraz dogrulamali MAE / R2.
+ * * **Talep tahmini**: Holt-Winters, hafta ici/sonu profil regresyonu ve mevsimsel naif arasindan son gun geri
+ *   testiyle otomatik secim; %80 tahmin araligi.
+ * * **Anomali**: robot basina gunluk ozelliklerin (gorev suresi / ETA, hata orani, batarya tuketimi) medyan/MAD
+ *   z skoru; referans robotun kendi gecmisi ve ayni gun filo.
+ * * **Batarya sagligi**: gorevde tuketim hizindan SoH egilimi ve %80 esigine kalan gun.
+ * * **Filo boyutlandirma**: M/M/c (Erlang C) ile robot sayisina gore kullanim ve bekleme.
+ *
+ * Oneriler danismandir; filo cekirdeginin davranisini degistirmez. `demo: true`: sentetik gecmis kullaniliyor.
+ * @summary Ongoru ozeti: KPI'lar ve oneriler
+ */
+export function useGetInsightsSummary<TData = Awaited<ReturnType<typeof getInsightsSummary>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInsightsSummary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetInsightsSummaryQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetEtaPredictionsUrl = () => {
+
+
+
+
+  return `/api/v2/insights/eta`
+}
+
+/**
+ * @summary Acik siparisler icin ML teslim zamani tahmini
+ */
+export const getEtaPredictions = async ( options?: Parameters<typeof apiFetch>[1]): Promise<EtaPredictions> => {
+
+  return apiFetch<EtaPredictions>(getGetEtaPredictionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEtaPredictionsQueryKey = () => {
+    return [
+    `/api/v2/insights/eta`
+    ] as const;
+    }
+
+
+export const getGetEtaPredictionsQueryOptions = <TData = Awaited<ReturnType<typeof getEtaPredictions>>, TError = Error>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEtaPredictions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEtaPredictionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEtaPredictions>>> = ({ signal }) => getEtaPredictions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEtaPredictions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetEtaPredictionsQueryResult = NonNullable<Awaited<ReturnType<typeof getEtaPredictions>>>
+export type GetEtaPredictionsQueryError = Error
+
+
+/** @summary Acik siparisler icin ML teslim zamani tahmini */
+export function useGetEtaPredictions<TData = Awaited<ReturnType<typeof getEtaPredictions>>, TError = Error>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEtaPredictions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEtaPredictions>>,
+          TError,
+          Awaited<ReturnType<typeof getEtaPredictions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Acik siparisler icin ML teslim zamani tahmini */
+export function useGetEtaPredictions<TData = Awaited<ReturnType<typeof getEtaPredictions>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEtaPredictions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEtaPredictions>>,
+          TError,
+          Awaited<ReturnType<typeof getEtaPredictions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Acik siparisler icin ML teslim zamani tahmini */
+export function useGetEtaPredictions<TData = Awaited<ReturnType<typeof getEtaPredictions>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEtaPredictions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Acik siparisler icin ML teslim zamani tahmini */
+export function useGetEtaPredictions<TData = Awaited<ReturnType<typeof getEtaPredictions>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEtaPredictions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetEtaPredictionsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetDemandForecastUrl = (params?: GetDemandForecastParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v2/insights/forecast?${stringifiedParams}` : `/api/v2/insights/forecast`
+}
+
+/**
+ * @summary Saatlik siparis talebi tahmini
+ */
+export const getDemandForecast = async (params?: GetDemandForecastParams, options?: Parameters<typeof apiFetch>[1]): Promise<DemandForecast> => {
+
+  return apiFetch<DemandForecast>(getGetDemandForecastUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDemandForecastQueryKey = (params?: GetDemandForecastParams,) => {
+    return [
+    `/api/v2/insights/forecast`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetDemandForecastQueryOptions = <TData = Awaited<ReturnType<typeof getDemandForecast>>, TError = Error>(params?: GetDemandForecastParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDemandForecast>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDemandForecastQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDemandForecast>>> = ({ signal }) => getDemandForecast(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDemandForecast>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetDemandForecastQueryResult = NonNullable<Awaited<ReturnType<typeof getDemandForecast>>>
+export type GetDemandForecastQueryError = Error
+
+
+/** @summary Saatlik siparis talebi tahmini */
+export function useGetDemandForecast<TData = Awaited<ReturnType<typeof getDemandForecast>>, TError = Error>(
+ params: undefined |  GetDemandForecastParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDemandForecast>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDemandForecast>>,
+          TError,
+          Awaited<ReturnType<typeof getDemandForecast>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Saatlik siparis talebi tahmini */
+export function useGetDemandForecast<TData = Awaited<ReturnType<typeof getDemandForecast>>, TError = Error>(
+ params?: GetDemandForecastParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDemandForecast>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDemandForecast>>,
+          TError,
+          Awaited<ReturnType<typeof getDemandForecast>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Saatlik siparis talebi tahmini */
+export function useGetDemandForecast<TData = Awaited<ReturnType<typeof getDemandForecast>>, TError = Error>(
+ params?: GetDemandForecastParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDemandForecast>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Saatlik siparis talebi tahmini */
+export function useGetDemandForecast<TData = Awaited<ReturnType<typeof getDemandForecast>>, TError = Error>(
+ params?: GetDemandForecastParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDemandForecast>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetDemandForecastQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListAnomaliesUrl = () => {
+
+
+
+
+  return `/api/v2/insights/anomalies`
+}
+
+/**
+ * @summary Robot davranis anomalileri (dayanikli z skoru)
+ */
+export const listAnomalies = async ( options?: Parameters<typeof apiFetch>[1]): Promise<AnomalyReport> => {
+
+  return apiFetch<AnomalyReport>(getListAnomaliesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAnomaliesQueryKey = () => {
+    return [
+    `/api/v2/insights/anomalies`
+    ] as const;
+    }
+
+
+export const getListAnomaliesQueryOptions = <TData = Awaited<ReturnType<typeof listAnomalies>>, TError = Error>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAnomalies>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAnomaliesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAnomalies>>> = ({ signal }) => listAnomalies({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAnomalies>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAnomaliesQueryResult = NonNullable<Awaited<ReturnType<typeof listAnomalies>>>
+export type ListAnomaliesQueryError = Error
+
+
+/** @summary Robot davranis anomalileri (dayanikli z skoru) */
+export function useListAnomalies<TData = Awaited<ReturnType<typeof listAnomalies>>, TError = Error>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAnomalies>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnomalies>>,
+          TError,
+          Awaited<ReturnType<typeof listAnomalies>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Robot davranis anomalileri (dayanikli z skoru) */
+export function useListAnomalies<TData = Awaited<ReturnType<typeof listAnomalies>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAnomalies>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAnomalies>>,
+          TError,
+          Awaited<ReturnType<typeof listAnomalies>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Robot davranis anomalileri (dayanikli z skoru) */
+export function useListAnomalies<TData = Awaited<ReturnType<typeof listAnomalies>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAnomalies>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Robot davranis anomalileri (dayanikli z skoru) */
+export function useListAnomalies<TData = Awaited<ReturnType<typeof listAnomalies>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAnomalies>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAnomaliesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetBatteryHealthUrl = () => {
+
+
+
+
+  return `/api/v2/insights/battery`
+}
+
+/**
+ * @summary Batarya saglik durumu (SoH) ve omur tahmini
+ */
+export const getBatteryHealth = async ( options?: Parameters<typeof apiFetch>[1]): Promise<BatteryReport> => {
+
+  return apiFetch<BatteryReport>(getGetBatteryHealthUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetBatteryHealthQueryKey = () => {
+    return [
+    `/api/v2/insights/battery`
+    ] as const;
+    }
+
+
+export const getGetBatteryHealthQueryOptions = <TData = Awaited<ReturnType<typeof getBatteryHealth>>, TError = Error>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBatteryHealth>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetBatteryHealthQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getBatteryHealth>>> = ({ signal }) => getBatteryHealth({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getBatteryHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetBatteryHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getBatteryHealth>>>
+export type GetBatteryHealthQueryError = Error
+
+
+/** @summary Batarya saglik durumu (SoH) ve omur tahmini */
+export function useGetBatteryHealth<TData = Awaited<ReturnType<typeof getBatteryHealth>>, TError = Error>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBatteryHealth>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBatteryHealth>>,
+          TError,
+          Awaited<ReturnType<typeof getBatteryHealth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Batarya saglik durumu (SoH) ve omur tahmini */
+export function useGetBatteryHealth<TData = Awaited<ReturnType<typeof getBatteryHealth>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBatteryHealth>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBatteryHealth>>,
+          TError,
+          Awaited<ReturnType<typeof getBatteryHealth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Batarya saglik durumu (SoH) ve omur tahmini */
+export function useGetBatteryHealth<TData = Awaited<ReturnType<typeof getBatteryHealth>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBatteryHealth>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Batarya saglik durumu (SoH) ve omur tahmini */
+export function useGetBatteryHealth<TData = Awaited<ReturnType<typeof getBatteryHealth>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getBatteryHealth>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetBatteryHealthQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetHeatmapUrl = () => {
+
+
+
+
+  return `/api/v2/insights/heatmap`
+}
+
+/**
+ * @summary Trafik isi haritasi ve sikisiklik noktalari
+ */
+export const getHeatmap = async ( options?: Parameters<typeof apiFetch>[1]): Promise<Heatmap> => {
+
+  return apiFetch<Heatmap>(getGetHeatmapUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHeatmapQueryKey = () => {
+    return [
+    `/api/v2/insights/heatmap`
+    ] as const;
+    }
+
+
+export const getGetHeatmapQueryOptions = <TData = Awaited<ReturnType<typeof getHeatmap>>, TError = Error>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHeatmap>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHeatmapQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHeatmap>>> = ({ signal }) => getHeatmap({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHeatmap>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetHeatmapQueryResult = NonNullable<Awaited<ReturnType<typeof getHeatmap>>>
+export type GetHeatmapQueryError = Error
+
+
+/** @summary Trafik isi haritasi ve sikisiklik noktalari */
+export function useGetHeatmap<TData = Awaited<ReturnType<typeof getHeatmap>>, TError = Error>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHeatmap>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHeatmap>>,
+          TError,
+          Awaited<ReturnType<typeof getHeatmap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Trafik isi haritasi ve sikisiklik noktalari */
+export function useGetHeatmap<TData = Awaited<ReturnType<typeof getHeatmap>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHeatmap>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHeatmap>>,
+          TError,
+          Awaited<ReturnType<typeof getHeatmap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Trafik isi haritasi ve sikisiklik noktalari */
+export function useGetHeatmap<TData = Awaited<ReturnType<typeof getHeatmap>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHeatmap>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Trafik isi haritasi ve sikisiklik noktalari */
+export function useGetHeatmap<TData = Awaited<ReturnType<typeof getHeatmap>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHeatmap>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetHeatmapQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetFleetSizingUrl = (params?: GetFleetSizingParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v2/insights/sizing?${stringifiedParams}` : `/api/v2/insights/sizing`
+}
+
+/**
+ * @summary Filo boyutlandirma (M/M/c, Erlang C) - ne olur analizi
+ */
+export const getFleetSizing = async (params?: GetFleetSizingParams, options?: Parameters<typeof apiFetch>[1]): Promise<FleetSizing> => {
+
+  return apiFetch<FleetSizing>(getGetFleetSizingUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFleetSizingQueryKey = (params?: GetFleetSizingParams,) => {
+    return [
+    `/api/v2/insights/sizing`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetFleetSizingQueryOptions = <TData = Awaited<ReturnType<typeof getFleetSizing>>, TError = Error>(params?: GetFleetSizingParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFleetSizing>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFleetSizingQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFleetSizing>>> = ({ signal }) => getFleetSizing(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFleetSizing>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetFleetSizingQueryResult = NonNullable<Awaited<ReturnType<typeof getFleetSizing>>>
+export type GetFleetSizingQueryError = Error
+
+
+/** @summary Filo boyutlandirma (M/M/c, Erlang C) - ne olur analizi */
+export function useGetFleetSizing<TData = Awaited<ReturnType<typeof getFleetSizing>>, TError = Error>(
+ params: undefined |  GetFleetSizingParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFleetSizing>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFleetSizing>>,
+          TError,
+          Awaited<ReturnType<typeof getFleetSizing>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Filo boyutlandirma (M/M/c, Erlang C) - ne olur analizi */
+export function useGetFleetSizing<TData = Awaited<ReturnType<typeof getFleetSizing>>, TError = Error>(
+ params?: GetFleetSizingParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFleetSizing>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFleetSizing>>,
+          TError,
+          Awaited<ReturnType<typeof getFleetSizing>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Filo boyutlandirma (M/M/c, Erlang C) - ne olur analizi */
+export function useGetFleetSizing<TData = Awaited<ReturnType<typeof getFleetSizing>>, TError = Error>(
+ params?: GetFleetSizingParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFleetSizing>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Filo boyutlandirma (M/M/c, Erlang C) - ne olur analizi */
+export function useGetFleetSizing<TData = Awaited<ReturnType<typeof getFleetSizing>>, TError = Error>(
+ params?: GetFleetSizingParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFleetSizing>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFleetSizingQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRetrainModelsUrl = () => {
+
+
+
+
+  return `/api/v2/insights/retrain`
+}
+
+/**
+ * @summary Modelleri hemen yeniden egit
+ */
+export const retrainModels = async ( options?: Parameters<typeof apiFetch>[1]): Promise<RetrainResult> => {
+
+  return apiFetch<RetrainResult>(getRetrainModelsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetrainModelsMutationKey = () => ['retrainModels'] as const;
+
+export const getRetrainModelsMutationOptions = <TError = Error,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retrainModels>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retrainModels>>, TError,void, TContext> => {
+
+const mutationKey = getRetrainModelsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retrainModels>>, void> = () => {
+
+
+          return  retrainModels(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetrainModelsMutationResult = NonNullable<Awaited<ReturnType<typeof retrainModels>>>
+
+    export type RetrainModelsMutationError = Error
+
+
+    /** @summary Modelleri hemen yeniden egit */
+export const useRetrainModels = <TError = Error,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retrainModels>>, TError,void, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof retrainModels>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRetrainModelsMutationOptions(options), queryClient);
+    }
+
+export const getGetMaintenanceUrl = () => {
+
+
+
+
+  return `/api/v2/maintenance`
+}
+
+/**
+ * @summary Bakim planlari, sayaclar ve is emirleri
+ */
+export const getMaintenance = async ( options?: Parameters<typeof apiFetch>[1]): Promise<MaintenanceView> => {
+
+  return apiFetch<MaintenanceView>(getGetMaintenanceUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMaintenanceQueryKey = () => {
+    return [
+    `/api/v2/maintenance`
+    ] as const;
+    }
+
+
+export const getGetMaintenanceQueryOptions = <TData = Awaited<ReturnType<typeof getMaintenance>>, TError = Error>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMaintenanceQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMaintenance>>> = ({ signal }) => getMaintenance({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMaintenanceQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenance>>>
+export type GetMaintenanceQueryError = Error
+
+
+/** @summary Bakim planlari, sayaclar ve is emirleri */
+export function useGetMaintenance<TData = Awaited<ReturnType<typeof getMaintenance>>, TError = Error>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMaintenance>>,
+          TError,
+          Awaited<ReturnType<typeof getMaintenance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Bakim planlari, sayaclar ve is emirleri */
+export function useGetMaintenance<TData = Awaited<ReturnType<typeof getMaintenance>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMaintenance>>,
+          TError,
+          Awaited<ReturnType<typeof getMaintenance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Bakim planlari, sayaclar ve is emirleri */
+export function useGetMaintenance<TData = Awaited<ReturnType<typeof getMaintenance>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Bakim planlari, sayaclar ve is emirleri */
+export function useGetMaintenance<TData = Awaited<ReturnType<typeof getMaintenance>>, TError = Error>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenance>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMaintenanceQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateWorkOrderUrl = () => {
+
+
+
+
+  return `/api/v2/maintenance/work-orders`
+}
+
+/**
+ * @summary Is emri ac
+ */
+export const createWorkOrder = async (workOrderCreate: WorkOrderCreate, options?: Parameters<typeof apiFetch>[1]): Promise<WorkOrder> => {
+
+  return apiFetch<WorkOrder>(getCreateWorkOrderUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(workOrderCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateWorkOrderMutationKey = () => ['createWorkOrder'] as const;
+
+export const getCreateWorkOrderMutationOptions = <TError = Error,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorkOrder>>, TError,CreateWorkOrderMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createWorkOrder>>, TError,CreateWorkOrderMutationVariables, TContext> => {
+
+const mutationKey = getCreateWorkOrderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createWorkOrder>>, CreateWorkOrderMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createWorkOrder(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateWorkOrderMutationResult = NonNullable<Awaited<ReturnType<typeof createWorkOrder>>>
+    export type CreateWorkOrderMutationBody = WorkOrderCreate
+    export type CreateWorkOrderMutationError = Error
+    export type CreateWorkOrderMutationVariables = {data: WorkOrderCreate}
+
+    /** @summary Is emri ac */
+export const useCreateWorkOrder = <TError = Error,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorkOrder>>, TError,CreateWorkOrderMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createWorkOrder>>,
+        TError,
+        CreateWorkOrderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateWorkOrderMutationOptions(options), queryClient);
+    }
+
+export const getCompleteWorkOrderUrl = (id: string,) => {
+
+
+
+
+  return `/api/v2/maintenance/work-orders/${id}/complete`
+}
+
+/**
+ * @summary Is emrini tamamla (ilgili plan sayaci sifirlanir)
+ */
+export const completeWorkOrder = async (id: string,
+    workOrderComplete?: WorkOrderComplete, options?: Parameters<typeof apiFetch>[1]): Promise<WorkOrder> => {
+
+  return apiFetch<WorkOrder>(getCompleteWorkOrderUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(workOrderComplete)
+  }
+);}
+
+
+
+
+
+export const getCompleteWorkOrderMutationKey = () => ['completeWorkOrder'] as const;
+
+export const getCompleteWorkOrderMutationOptions = <TError = Error,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeWorkOrder>>, TError,CompleteWorkOrderMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeWorkOrder>>, TError,CompleteWorkOrderMutationVariables, TContext> => {
+
+const mutationKey = getCompleteWorkOrderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeWorkOrder>>, CompleteWorkOrderMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  completeWorkOrder(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompleteWorkOrderMutationResult = NonNullable<Awaited<ReturnType<typeof completeWorkOrder>>>
+    export type CompleteWorkOrderMutationBody = WorkOrderComplete | undefined
+    export type CompleteWorkOrderMutationError = Error
+    export type CompleteWorkOrderMutationVariables = {id: string;data?: WorkOrderComplete}
+
+    /** @summary Is emrini tamamla (ilgili plan sayaci sifirlanir) */
+export const useCompleteWorkOrder = <TError = Error,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeWorkOrder>>, TError,CompleteWorkOrderMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof completeWorkOrder>>,
+        TError,
+        CompleteWorkOrderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCompleteWorkOrderMutationOptions(options), queryClient);
     }
 
 export const getHealthUrl = () => {

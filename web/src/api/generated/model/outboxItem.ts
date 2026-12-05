@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { OutboxItemStatus } from './outboxItemStatus';
+import type { OutboxItemStatus } from './outboxItemStatus.ts';
 
 export interface OutboxItem {
   id: number;

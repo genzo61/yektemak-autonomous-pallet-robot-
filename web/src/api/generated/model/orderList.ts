@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { Order } from './order';
+import type { Order } from './order.ts';
 
 export interface OrderList {
   items: Order[];

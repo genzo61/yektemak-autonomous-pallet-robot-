@@ -18,10 +18,10 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { AlarmEventData } from './alarmEventData';
-import type { EventType } from './eventType';
-import type { OrderEventData } from './orderEventData';
-import type { PalletMovedData } from './palletMovedData';
+import type { AlarmEventData } from './alarmEventData.ts';
+import type { EventType } from './eventType.ts';
+import type { OrderEventData } from './orderEventData.ts';
+import type { PalletMovedData } from './palletMovedData.ts';
 
 export interface Event {
   id: string;

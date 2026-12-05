@@ -18,8 +18,8 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { ErrorBodyCode } from './errorBodyCode';
-import type { ErrorBodyDetails } from './errorBodyDetails';
+import type { ErrorBodyCode } from './errorBodyCode.ts';
+import type { ErrorBodyDetails } from './errorBodyDetails.ts';
 
 export interface ErrorBody {
   code: ErrorBodyCode;

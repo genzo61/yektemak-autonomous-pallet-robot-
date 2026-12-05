@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { AlarmLevel } from './alarmLevel';
+import type { AlarmLevel } from './alarmLevel.ts';
 
 export interface Alarm {
   id: number;

@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { FleetControlMode } from './fleetControlMode';
+import type { FleetControlMode } from './fleetControlMode.ts';
 
 export interface FleetControl {
   mode: FleetControlMode;

@@ -18,8 +18,8 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { OperatorOrderCreateMetadata } from './operatorOrderCreateMetadata';
-import type { PalletInfo } from './palletInfo';
+import type { OperatorOrderCreateMetadata } from './operatorOrderCreateMetadata.ts';
+import type { PalletInfo } from './palletInfo.ts';
 
 /**
  * OrderCreate ile ayni; `external_ref` istege bagli (kaynak: operator).

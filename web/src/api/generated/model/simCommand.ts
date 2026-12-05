@@ -18,8 +18,8 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { SimCommandObstacle } from './simCommandObstacle';
-import type { SimCommandWeather } from './simCommandWeather';
+import type { SimCommandObstacle } from './simCommandObstacle.ts';
+import type { SimCommandWeather } from './simCommandWeather.ts';
 
 export interface SimCommand {
   /** base_station icin zorunlu */

@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { LoginResultRole } from './loginResultRole';
+import type { LoginResultRole } from './loginResultRole.ts';
 
 export interface LoginResult {
   user: string;

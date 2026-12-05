@@ -18,10 +18,10 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { AnalyticsFailureCodes } from './analyticsFailureCodes';
-import type { Durations } from './durations';
-import type { RobotUsage } from './robotUsage';
-import type { ThroughputBucket } from './throughputBucket';
+import type { AnalyticsFailureCodes } from './analyticsFailureCodes.ts';
+import type { Durations } from './durations.ts';
+import type { RobotUsage } from './robotUsage.ts';
+import type { ThroughputBucket } from './throughputBucket.ts';
 
 export interface Analytics {
   hours: number;

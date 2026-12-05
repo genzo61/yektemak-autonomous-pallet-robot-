@@ -15,6 +15,7 @@ const NAV: [string, string, string, Role?][] = [
   ["/overview", "overview", "nav.overview"], ["/orders", "orders", "nav.orders"], ["/alarms", "alarm", "nav.alarms"],
   ["/robots", "robot", "nav.robots"], ["/inventory", "inventory", "nav.inventory"],
   ["/integration", "integration", "nav.integration", "admin"], ["/analytics", "analytics", "nav.analytics"],
+  ["/insights", "insights", "nav.insights"], ["/maintenance", "wrench", "nav.maintenance"],
 ];
 
 function ConnChip() {

@@ -1057,6 +1057,409 @@ export const RetryOutboxResponse = zod.object({
 
 
 /**
+ * Gorev gecmisi ve telemetriden egitilen modeller (yalniz numpy; ~60 sn onbellek):
+ *
+ * * **ETA**: ridge regresyon (mesafe, bolge, oncelik, gunun saati), 5 katli capraz dogrulamali MAE / R2.
+ * * **Talep tahmini**: Holt-Winters, hafta ici/sonu profil regresyonu ve mevsimsel naif arasindan son gun geri
+ *   testiyle otomatik secim; %80 tahmin araligi.
+ * * **Anomali**: robot basina gunluk ozelliklerin (gorev suresi / ETA, hata orani, batarya tuketimi) medyan/MAD
+ *   z skoru; referans robotun kendi gecmisi ve ayni gun filo.
+ * * **Batarya sagligi**: gorevde tuketim hizindan SoH egilimi ve %80 esigine kalan gun.
+ * * **Filo boyutlandirma**: M/M/c (Erlang C) ile robot sayisina gore kullanim ve bekleme.
+ *
+ * Oneriler danismandir; filo cekirdeginin davranisini degistirmez. `demo: true`: sentetik gecmis kullaniliyor.
+ * @summary Ongoru ozeti: KPI'lar ve oneriler
+ */
+export const GetInsightsSummaryResponse = zod.object({
+  "generated_at": zod.string(),
+  "trained_at": zod.string(),
+  "train_ms": zod.number(),
+  "demo": zod.boolean(),
+  "kpis": zod.object({
+  "orders_next_24h": zod.union([zod.number(),zod.null()]),
+  "peak_hour": zod.union([zod.string(),zod.null()]),
+  "forecast_method": zod.union([zod.string(),zod.null()]),
+  "eta_mae_s": zod.union([zod.number(),zod.null()]),
+  "eta_improvement": zod.union([zod.number(),zod.null()]).describe('Capraz dogrulamada taban cizgisine gore MAE iyilesmesi (0..1)'),
+  "eta_samples": zod.union([zod.int(),zod.null()]),
+  "anomalies": zod.int(),
+  "warnings": zod.int(),
+  "battery_attention": zod.int(),
+  "maintenance_due": zod.int(),
+  "open_work_orders": zod.int(),
+  "recommended_robots": zod.union([zod.int(),zod.null()]),
+  "current_robots": zod.int(),
+  "availability": zod.number()
+}),
+  "recommendations": zod.array(zod.object({
+  "severity": zod.enum(['critical', 'warning', 'info']),
+  "kind": zod.enum(['anomaly', 'battery', 'capacity', 'demand']),
+  "robot": zod.union([zod.string(),zod.null()]),
+  "title": zod.string(),
+  "text": zod.string()
+}))
+})
+
+
+/**
+ * @summary Acik siparisler icin ML teslim zamani tahmini
+ */
+export const GetEtaPredictionsResponse = zod.object({
+  "model": zod.object({
+  "status": zod.enum(['ok', 'insufficient_data']),
+  "samples": zod.int(),
+  "min_samples": zod.union([zod.int(),zod.null()]).optional(),
+  "mae_s": zod.union([zod.number(),zod.null()]).optional(),
+  "baseline_mae_s": zod.union([zod.number(),zod.null()]).optional(),
+  "improvement": zod.union([zod.number(),zod.null()]).optional(),
+  "r2": zod.union([zod.number(),zod.null()]).optional(),
+  "mean_exec_s": zod.union([zod.number(),zod.null()]).optional(),
+  "mean_wait_s": zod.union([zod.number(),zod.null()]).optional(),
+  "importance": zod.union([zod.array(zod.object({
+  "feature": zod.string(),
+  "weight": zod.number()
+})),zod.null()]).optional()
+}),
+  "trained_at": zod.string(),
+  "demo": zod.boolean(),
+  "predictions": zod.array(zod.object({
+  "order": zod.string(),
+  "state": zod.enum(['queued', 'assigned', 'running', 'cancelling', 'done', 'failed', 'cancelled']),
+  "robot": zod.union([zod.string(),zod.null()]),
+  "pick": zod.union([zod.string(),zod.null()]),
+  "drop": zod.union([zod.string(),zod.null()]),
+  "priority": zod.union([zod.int(),zod.null()]),
+  "wait_s": zod.number(),
+  "remaining_s": zod.number(),
+  "eta": zod.string(),
+  "eta_low": zod.string(),
+  "eta_high": zod.string()
+}))
+})
+
+
+/**
+ * @summary Saatlik siparis talebi tahmini
+ */
+export const getDemandForecastQueryHoursDefault = 24;
+export const getDemandForecastQueryHoursMin = 1;
+export const getDemandForecastQueryHoursMax = 24;
+
+
+
+export const GetDemandForecastQueryParams = zod.object({
+  "hours": zod.int().min(getDemandForecastQueryHoursMin).max(getDemandForecastQueryHoursMax).default(getDemandForecastQueryHoursDefault)
+})
+
+export const GetDemandForecastResponse = zod.object({
+  "history": zod.array(zod.object({
+  "hour": zod.string(),
+  "orders": zod.int()
+})),
+  "horizon_h": zod.int(),
+  "method": zod.enum(['holt_winters', 'profile_regression', 'seasonal_naive', 'mean']),
+  "status": zod.enum(['ok', 'insufficient_data']),
+  "forecast": zod.array(zod.object({
+  "hour": zod.string(),
+  "orders": zod.number(),
+  "low": zod.number(),
+  "high": zod.number()
+})),
+  "total_next_24h": zod.union([zod.number(),zod.null()]).optional(),
+  "peak": zod.union([zod.object({
+  "hour": zod.string(),
+  "orders": zod.number()
+}),zod.null()]).optional(),
+  "backtest": zod.union([zod.record(zod.string(), zod.number()),zod.null()]).optional().describe('Aday model -> son gun geri test MAE'),
+  "demo": zod.boolean(),
+  "trained_at": zod.string()
+})
+
+
+/**
+ * @summary Robot davranis anomalileri (dayanikli z skoru)
+ */
+export const ListAnomaliesResponse = zod.object({
+  "day": zod.union([zod.string(),zod.null()]),
+  "threshold": zod.number(),
+  "robots": zod.array(zod.object({
+  "robot": zod.string(),
+  "score": zod.number(),
+  "level": zod.enum(['anomaly', 'warning', 'normal']),
+  "day": zod.string(),
+  "findings": zod.array(zod.object({
+  "feature": zod.enum(['exec_ratio', 'failure_rate', 'drain_rate']),
+  "label": zod.string(),
+  "value": zod.number(),
+  "baseline": zod.number(),
+  "z": zod.number(),
+  "reference": zod.enum(['own', 'fleet']),
+  "text": zod.string()
+})),
+  "trend": zod.array(zod.object({
+  "day": zod.string(),
+  "exec_ratio": zod.union([zod.number(),zod.null()]),
+  "failure_rate": zod.union([zod.number(),zod.null()]),
+  "drain_rate": zod.union([zod.number(),zod.null()]),
+  "tasks": zod.union([zod.number(),zod.null()])
+}))
+})),
+  "demo": zod.boolean()
+})
+
+
+/**
+ * @summary Batarya saglik durumu (SoH) ve omur tahmini
+ */
+export const GetBatteryHealthResponse = zod.object({
+  "eol_soh": zod.number(),
+  "robots": zod.array(zod.object({
+  "robot": zod.string(),
+  "cycles": zod.int(),
+  "soh": zod.union([zod.number(),zod.null()]),
+  "trend_per_day": zod.union([zod.number(),zod.null()]),
+  "days_to_eol": zod.union([zod.number(),zod.null()]),
+  "status": zod.enum(['good', 'watch', 'replace', 'insufficient_data']),
+  "history": zod.array(zod.object({
+  "day": zod.string(),
+  "soh": zod.number()
+})),
+  "fit_r2": zod.union([zod.number(),zod.null()]).optional()
+})),
+  "demo": zod.boolean()
+})
+
+
+/**
+ * @summary Trafik isi haritasi ve sikisiklik noktalari
+ */
+export const GetHeatmapResponse = zod.object({
+  "cell": zod.number(),
+  "x0": zod.number(),
+  "y0": zod.number(),
+  "width": zod.int(),
+  "height": zod.int(),
+  "occupancy": zod.array(zod.int()).describe('Satir oncelikli (y sonra x) hucre gecis sayilari'),
+  "congestion": zod.array(zod.int()).describe('Iki robotun 2.5 m\'den yakin gectigi orneklerin sayisi'),
+  "max_occupancy": zod.int(),
+  "max_congestion": zod.int(),
+  "samples": zod.int(),
+  "stations": zod.array(zod.object({
+  "name": zod.string(),
+  "x": zod.number(),
+  "y": zod.number(),
+  "zone": zod.union([zod.string(),zod.null()])
+})),
+  "hotspots": zod.array(zod.object({
+  "x": zod.number(),
+  "y": zod.number(),
+  "occupancy": zod.int(),
+  "congestion": zod.int(),
+  "near": zod.union([zod.string(),zod.null()])
+})),
+  "demo": zod.boolean()
+})
+
+
+/**
+ * @summary Filo boyutlandirma (M/M/c, Erlang C) - ne olur analizi
+ */
+export const getFleetSizingQueryRateOneMin = 0;
+export const getFleetSizingQueryRateOneMax = 10000;
+
+export const getFleetSizingQueryTargetWaitSDefault = 120;
+export const getFleetSizingQueryTargetWaitSExclusiveMin = 0;
+export const getFleetSizingQueryTargetWaitSMax = 86400;
+
+export const getFleetSizingQueryMaxRobotsDefault = 12;
+export const getFleetSizingQueryMaxRobotsMin = 1;
+export const getFleetSizingQueryMaxRobotsMax = 50;
+
+
+
+export const GetFleetSizingQueryParams = zod.object({
+  "rate": zod.union([zod.number().min(getFleetSizingQueryRateOneMin).max(getFleetSizingQueryRateOneMax),zod.null()]).optional().describe('Siparis/saat; bos: tahmini tepe saat'),
+  "target_wait_s": zod.number().gt(getFleetSizingQueryTargetWaitSExclusiveMin).max(getFleetSizingQueryTargetWaitSMax).default(getFleetSizingQueryTargetWaitSDefault),
+  "max_robots": zod.int().min(getFleetSizingQueryMaxRobotsMin).max(getFleetSizingQueryMaxRobotsMax).default(getFleetSizingQueryMaxRobotsDefault)
+})
+
+export const GetFleetSizingResponse = zod.object({
+  "rate_per_h": zod.number(),
+  "service_s": zod.number(),
+  "availability": zod.number(),
+  "target_wait_s": zod.number(),
+  "max_utilization": zod.number(),
+  "current_robots": zod.int(),
+  "recommended_robots": zod.union([zod.int(),zod.null()]),
+  "rate_source": zod.enum(['forecast_peak', 'input']),
+  "table": zod.array(zod.object({
+  "robots": zod.int(),
+  "utilization": zod.number(),
+  "p_wait": zod.number(),
+  "mean_wait_s": zod.union([zod.number(),zod.null()]),
+  "p_wait_over_target": zod.number(),
+  "meets_target": zod.boolean()
+})),
+  "demo": zod.boolean()
+})
+
+
+/**
+ * @summary Modelleri hemen yeniden egit
+ */
+export const RetrainModelsResponse = zod.object({
+  "trained_at": zod.string(),
+  "train_ms": zod.number(),
+  "samples": zod.int(),
+  "eta": zod.object({
+  "status": zod.enum(['ok', 'insufficient_data']),
+  "samples": zod.int(),
+  "min_samples": zod.union([zod.int(),zod.null()]).optional(),
+  "mae_s": zod.union([zod.number(),zod.null()]).optional(),
+  "baseline_mae_s": zod.union([zod.number(),zod.null()]).optional(),
+  "improvement": zod.union([zod.number(),zod.null()]).optional(),
+  "r2": zod.union([zod.number(),zod.null()]).optional(),
+  "mean_exec_s": zod.union([zod.number(),zod.null()]).optional(),
+  "mean_wait_s": zod.union([zod.number(),zod.null()]).optional(),
+  "importance": zod.union([zod.array(zod.object({
+  "feature": zod.string(),
+  "weight": zod.number()
+})),zod.null()]).optional()
+}),
+  "forecast": zod.object({
+  "method": zod.union([zod.string(),zod.null()]),
+  "backtest": zod.union([zod.record(zod.string(), zod.number()),zod.null()])
+})
+})
+
+
+/**
+ * @summary Bakim planlari, sayaclar ve is emirleri
+ */
+export const GetMaintenanceResponse = zod.object({
+  "plans": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.enum(['inspection', 'battery', 'drive', 'repair', 'other']),
+  "title": zod.string(),
+  "metric": zod.enum(['hours', 'km', 'cycles']),
+  "interval": zod.number()
+})),
+  "robots": zod.array(zod.object({
+  "robot": zod.string(),
+  "counters": zod.object({
+  "hours": zod.number(),
+  "km": zod.number(),
+  "cycles": zod.int()
+}),
+  "plans": zod.array(zod.object({
+  "plan": zod.string(),
+  "kind": zod.enum(['inspection', 'battery', 'drive', 'repair', 'other']),
+  "title": zod.string(),
+  "metric": zod.enum(['hours', 'km', 'cycles']),
+  "interval": zod.number(),
+  "used": zod.number(),
+  "remaining": zod.number(),
+  "ratio": zod.number(),
+  "status": zod.enum(['ok', 'due_soon', 'overdue'])
+})),
+  "open_orders": zod.int()
+})),
+  "work_orders": zod.array(zod.object({
+  "id": zod.string(),
+  "robot": zod.string(),
+  "kind": zod.enum(['inspection', 'battery', 'drive', 'repair', 'other']),
+  "title": zod.string(),
+  "priority": zod.enum(['low', 'normal', 'high']),
+  "status": zod.enum(['open', 'done']),
+  "source": zod.enum(['manual', 'schedule', 'predictive']),
+  "note": zod.string(),
+  "plan": zod.union([zod.string(),zod.null()]),
+  "created_at": zod.number(),
+  "created_by": zod.union([zod.string(),zod.null()]),
+  "completed_at": zod.union([zod.number(),zod.null()]),
+  "completed_by": zod.union([zod.string(),zod.null()]),
+  "resolution": zod.union([zod.string(),zod.null()]),
+  "meta": zod.record(zod.string(), zod.unknown())
+})),
+  "demo": zod.boolean()
+})
+
+
+/**
+ * @summary Is emri ac
+ */
+export const createWorkOrderBodyKindDefault = `other`;
+export const createWorkOrderBodyTitleMin = 1;
+export const createWorkOrderBodyTitleMax = 120;
+
+export const createWorkOrderBodyPriorityDefault = `normal`;
+export const createWorkOrderBodyNoteDefault = ``;
+export const createWorkOrderBodyNoteMax = 1000;
+
+
+
+export const CreateWorkOrderBody = zod.object({
+  "robot": zod.string(),
+  "kind": zod.enum(['inspection', 'battery', 'drive', 'repair', 'other']).default(createWorkOrderBodyKindDefault),
+  "title": zod.string().min(createWorkOrderBodyTitleMin).max(createWorkOrderBodyTitleMax),
+  "priority": zod.enum(['low', 'normal', 'high']).default(createWorkOrderBodyPriorityDefault),
+  "note": zod.string().max(createWorkOrderBodyNoteMax).default(createWorkOrderBodyNoteDefault)
+})
+
+export const CreateWorkOrderResponse = zod.object({
+  "id": zod.string(),
+  "robot": zod.string(),
+  "kind": zod.enum(['inspection', 'battery', 'drive', 'repair', 'other']),
+  "title": zod.string(),
+  "priority": zod.enum(['low', 'normal', 'high']),
+  "status": zod.enum(['open', 'done']),
+  "source": zod.enum(['manual', 'schedule', 'predictive']),
+  "note": zod.string(),
+  "plan": zod.union([zod.string(),zod.null()]),
+  "created_at": zod.number(),
+  "created_by": zod.union([zod.string(),zod.null()]),
+  "completed_at": zod.union([zod.number(),zod.null()]),
+  "completed_by": zod.union([zod.string(),zod.null()]),
+  "resolution": zod.union([zod.string(),zod.null()]),
+  "meta": zod.record(zod.string(), zod.unknown())
+})
+
+
+/**
+ * @summary Is emrini tamamla (ilgili plan sayaci sifirlanir)
+ */
+export const CompleteWorkOrderParams = zod.object({
+  "id": zod.string()
+})
+
+export const completeWorkOrderBodyResolutionOneMax = 1000;
+
+export const completeWorkOrderBodyResolutionDefault = null;
+
+export const CompleteWorkOrderBody = zod.object({
+  "resolution": zod.union([zod.string().max(completeWorkOrderBodyResolutionOneMax),zod.null()]).default(completeWorkOrderBodyResolutionDefault)
+})
+
+export const CompleteWorkOrderResponse = zod.object({
+  "id": zod.string(),
+  "robot": zod.string(),
+  "kind": zod.enum(['inspection', 'battery', 'drive', 'repair', 'other']),
+  "title": zod.string(),
+  "priority": zod.enum(['low', 'normal', 'high']),
+  "status": zod.enum(['open', 'done']),
+  "source": zod.enum(['manual', 'schedule', 'predictive']),
+  "note": zod.string(),
+  "plan": zod.union([zod.string(),zod.null()]),
+  "created_at": zod.number(),
+  "created_by": zod.union([zod.string(),zod.null()]),
+  "completed_at": zod.union([zod.number(),zod.null()]),
+  "completed_by": zod.union([zod.string(),zod.null()]),
+  "resolution": zod.union([zod.string(),zod.null()]),
+  "meta": zod.record(zod.string(), zod.unknown())
+})
+
+
+/**
  * @summary Saglik (anahtarsiz, ic detay yok)
  */
 export const HealthResponse = zod.object({

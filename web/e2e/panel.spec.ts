@@ -34,6 +34,8 @@ test("giris, tum ekranlarda gezinme ve cikis", async ({ page }) => {
     ["Robotlar", "robots"],
     ["Envanter", "inventory"],
     ["Analitik", "analytics"],
+    ["Öngörüler", "insights"],
+    ["Bakım", "maintenance"],
     ["Genel bakış", "overview"],
   ] as const) {
     await nav.getByRole("link", { name: label }).click();

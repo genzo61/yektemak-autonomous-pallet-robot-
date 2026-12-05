@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { Event } from './event';
+import type { Event } from './event.ts';
 
 export interface EventList {
   items: Event[];
