@@ -306,9 +306,9 @@ def daily_robot_features(
 
 
 FEATURE_INFO = {
-    "exec_ratio": ("Gorev suresi / ETA tahmini", 0.05, "gorevleri beklenenden yavas tamamliyor", "beklenenden hizli"),
-    "failure_rate": ("Basarisiz gorev orani", 0.03, "basarisiz gorev orani yukseldi", "basarisizlik azaldi"),
-    "drain_rate": ("Gorevde batarya tuketimi (%/saat)", 1.0, "batarya normalden hizli tukeniyor", "tuketim dustu"),
+    "exec_ratio": ("Görev süresi / ETA tahmini", 0.05, "görevleri beklenenden yavaş tamamlıyor", "beklenenden hızlı"),
+    "failure_rate": ("Başarısız görev oranı", 0.03, "başarısız görev oranı yükseldi", "başarısızlık azaldı"),
+    "drain_rate": ("Görevde batarya tüketimi (%/saat)", 1.0, "batarya normalden hızlı tükeniyor", "tüketim düştü"),
 }
 
 

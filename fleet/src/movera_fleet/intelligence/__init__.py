@@ -112,7 +112,7 @@ class Intelligence:
                     wo.id,
                     now=now - back * 3600 + 5400,
                     by="demo",
-                    resolution="Sensor temizligi, fren testi, teker kontrolu yapildi",
+                    resolution="Sensör temizliği, fren testi, teker kontrolü yapıldı",
                     counters={"hours": cv["hours"] - back},
                 )
         self.invalidate()
@@ -197,8 +197,8 @@ class Intelligence:
                 self.maintenance.create(
                     b["robot"],
                     "battery",
-                    f"Batarya sagligi %{b['soh']}"
-                    + (f", %80 esigine ~{b['days_to_eol']:.0f} gun" if b["days_to_eol"] else ""),
+                    f"Batarya sağlığı %{b['soh']}"
+                    + (f", %80 eşiğine ~{b['days_to_eol']:.0f} gün" if b["days_to_eol"] else ""),
                     now=now,
                     by="movera-ml",
                     priority="high" if b["status"] == "replace" else "normal",
@@ -212,7 +212,7 @@ class Intelligence:
                     self.maintenance.create(
                         r,
                         p["kind"],
-                        f"Periyodik bakim: {p['title']}",
+                        f"Periyodik bakım: {p['title']}",
                         now=now,
                         by="movera-ml",
                         source="schedule",
@@ -455,7 +455,7 @@ class Intelligence:
                     "severity": "critical" if a["level"] == "anomaly" else "warning",
                     "kind": "anomaly",
                     "robot": a["robot"],
-                    "title": f"{a['robot']}: davranis anomalisi (skor {a['score']})",
+                    "title": f"{a['robot']}: davranış anomalisi (skor {a['score']})",
                     "text": (top["text"] + f" ({top['label']}: {top['value']} / normal {top['baseline']})")
                     if top
                     else "",
@@ -463,14 +463,14 @@ class Intelligence:
             )
         for b in c["battery"]:
             if b["status"] in ("watch", "replace"):
-                eol = f"; %80 esigine ~{b['days_to_eol']:.0f} gun" if b["days_to_eol"] else ""
+                eol = f"; %80 eşiğine ~{b['days_to_eol']:.0f} gün" if b["days_to_eol"] else ""
                 recs.append(
                     {
                         "severity": "critical" if b["status"] == "replace" else "warning",
                         "kind": "battery",
                         "robot": b["robot"],
-                        "title": f"{b['robot']}: batarya sagligi %{b['soh']}",
-                        "text": f"Gunluk egilim {b['trend_per_day']} puan{eol}. Batarya kontrolu planlayin.",
+                        "title": f"{b['robot']}: batarya sağlığı %{b['soh']}",
+                        "text": f"Günlük eğilim {b['trend_per_day']} puan{eol}. Batarya kontrolü planlayın.",
                     }
                 )
         rec_n, cur = size["recommended_robots"], size["current_robots"]
@@ -481,13 +481,13 @@ class Intelligence:
                     "severity": "warning" if more else "info",
                     "kind": "capacity",
                     "robot": None,
-                    "title": f"Tepe talep icin {rec_n} robot onerilir (su an {cur})",
+                    "title": f"Tepe talep için {rec_n} robot önerilir (şu an {cur})",
                     "text": (
-                        f"Tahmini tepe {size['rate_per_h']} siparis/saat, ortalama gorev {size['service_s']:.0f} sn. "
+                        f"Tahmini tepe {size['rate_per_h']} sipariş/saat, ortalama görev {size['service_s']:.0f} sn. "
                         + (
                             "Bekleme hedefi mevcut filoyla tutmuyor."
                             if more
-                            else "Fazla kapasite: robotlar bakim/sarj icin donusumlu ayrilabilir."
+                            else "Fazla kapasite: robotlar bakım/şarj için dönüşümlü ayrılabilir."
                         )
                     ),
                 }
@@ -498,10 +498,10 @@ class Intelligence:
                     "severity": "info",
                     "kind": "demand",
                     "robot": None,
-                    "title": f"Tepe saat {f['peak']['hour'][11:16]} UTC (~{f['peak']['orders']:.1f} siparis)",
+                    "title": f"Tepe saat {f['peak']['hour'][11:16]} UTC (~{f['peak']['orders']:.1f} sipariş)",
                     "text": (
-                        "Sarjlari tepe saatten once tamamlayacak sekilde planlayin; "
-                        "bakimlari dusuk talep saatlerine kaydirin."
+                        "Şarjları tepe saatten önce tamamlayacak şekilde planlayın; "
+                        "bakımları düşük talep saatlerine kaydırın."
                     ),
                 }
             )

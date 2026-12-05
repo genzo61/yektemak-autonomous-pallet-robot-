@@ -104,7 +104,19 @@ class TelemetryRecorder:
             c = self.robots[name] = RobotCounters()
         return c
 
-    def observe(self, robots: list[dict[str, Any]], t: float, max_jump: float = MAX_JUMP) -> None:
+    def trace(self, pts: list[tuple[float, float]]) -> None:
+        """Bir kirik cizgi boyunca gecilen hucreler (her hucre bir kez). Seyrek ornekli kaynaklar (simulasyon)
+        rotayi bununla verir; dogrudan iki ornek arasi dogru cizgi koseleri keserdi."""
+        cells: set[int | None] = set()
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
+            steps = max(1, int(math.hypot(x1 - x0, y1 - y0) / (self.grid.cell / 2)))
+            cells |= {self.grid.index(x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps) for k in range(steps + 1)}
+        with self.lock:
+            for idx in cells:
+                if idx is not None:
+                    self.grid.occupancy[idx] += 1
+
+    def observe(self, robots: list[dict[str, Any]], t: float, max_jump: float = MAX_JUMP, trail: bool = True) -> None:
         """Bir durum ornegi: robots = fleet.state['robots'] (name, state, battery, x, y)."""
         with self.lock:
             self.samples += 1
@@ -129,7 +141,8 @@ class TelemetryRecorder:
                             c.km += d / 1000
                             if d > 0.05:
                                 moving.append((x, y))
-                                segments.append((c.last_x, c.last_y, x, y))
+                                if trail:
+                                    segments.append((c.last_x, c.last_y, x, y))
                 if state == "charging" and c.last_state not in (None, "charging"):
                     c.cycles += 1
                 if t - c.last_sample_t >= SAMPLE_PERIOD:

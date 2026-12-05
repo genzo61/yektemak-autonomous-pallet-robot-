@@ -17,8 +17,8 @@ SOURCES = ("manual", "schedule", "predictive")
 # Varsayilan periyotlar (uretici bakim kilavuzlarindaki tipik AMR araliklari)
 DEFAULT_PLANS: tuple[dict[str, Any], ...] = (
     {"id": "inspection", "kind": "inspection", "title": "Genel muayene", "metric": "hours", "interval": 250.0},
-    {"id": "drive", "kind": "drive", "title": "Tahrik / teker bakimi", "metric": "km", "interval": 150.0},
-    {"id": "battery", "kind": "battery", "title": "Batarya kontrolu", "metric": "cycles", "interval": 300.0},
+    {"id": "drive", "kind": "drive", "title": "Tahrik / teker bakımı", "metric": "km", "interval": 150.0},
+    {"id": "battery", "kind": "battery", "title": "Batarya kontrolü", "metric": "cycles", "interval": 300.0},
 )
 DUE_SOON = 0.85
 

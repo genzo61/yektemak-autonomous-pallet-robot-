@@ -70,6 +70,7 @@ class _Bot:
     route_len: float = 0.0
     start: float = 0.0
     worked: float = 0.0
+    done_dist: float = 0.0  # rotada kat edilen mesafe (isi haritasi izi)
 
 
 def _route(a: tuple[float, float], b: tuple[float, float], corridor_y: float) -> list[tuple[float, float]]:
@@ -89,6 +90,18 @@ def _at(pts: list[tuple[float, float]], dist: float) -> tuple[float, float]:
             return x1 + f * (x2 - x1), y1 + f * (y2 - y1)
         dist -= seg
     return pts[-1]
+
+
+def _sub(pts: list[tuple[float, float]], d0: float, d1: float) -> list[tuple[float, float]]:
+    """Rotanin [d0, d1] araligi kirik cizgi olarak (aradaki koseler dahil)."""
+    out = [_at(pts, d0)]
+    acc = 0.0
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:], strict=False):
+        acc += math.hypot(x2 - x1, y2 - y1)
+        if d0 < acc < d1:
+            out.append((x2, y2))
+    out.append(_at(pts, d1))
+    return out
 
 
 def generate(
@@ -149,12 +162,27 @@ def generate(
                     task.update(state="failed" if failed else "done", finished_at=b.end)
                     if failed:
                         task["failure_code"] = str(rng.choice(["NAV_FAILED", "PICK_FAILED"]))
+                    recorder.trace(_sub(b.route, b.done_dist, b.route_len))
                     b.x, b.y = b.route[-1]
                     b.state, b.task, b.route = "idle", None, None
                 else:
                     frac = (t - b.start) / max(b.end - b.start, 1.0)
-                    b.x, b.y = _at(b.route, frac * b.route_len)
+                    recorder.trace(_sub(b.route, b.done_dist, frac * b.route_len))
+                    b.done_dist = frac * b.route_len
+                    b.x, b.y = _at(b.route, b.done_dist)
                     b.battery -= BUSY_DRAIN * drain_mul * STEP / 3600
+            if b.state == "returning" and b.route is not None:
+                # Sarj istasyonuna surus (isinlanma yok: isi haritasinda sahte izler olusmasin)
+                if t >= b.end:
+                    recorder.trace(_sub(b.route, b.done_dist, b.route_len))
+                    b.x, b.y = b.route[-1]
+                    b.state, b.route = "charging", None
+                else:
+                    frac = (t - b.start) / max(b.end - b.start, 1.0)
+                    recorder.trace(_sub(b.route, b.done_dist, frac * b.route_len))
+                    b.done_dist = frac * b.route_len
+                    b.x, b.y = _at(b.route, b.done_dist)
+                    b.battery -= IDLE_DRAIN * 2 * STEP / 3600
             if b.state == "charging":
                 b.battery = min(100.0, b.battery + CHARGE_RATE * STEP / 3600)
                 if b.battery >= OK:
@@ -162,10 +190,14 @@ def generate(
             if b.state == "idle":
                 b.battery -= IDLE_DRAIN * STEP / 3600
                 if b.battery < LOW:
-                    b.state = "charging"
                     home = stations.get(homes.get(b.name, ""))
-                    if home:
-                        b.x, b.y = home.x, home.y
+                    if home is None:
+                        b.state = "charging"
+                    else:
+                        route = _route((b.x, b.y), (home.x, home.y), corridor_y)
+                        length = _length(route)
+                        b.state, b.route, b.route_len, b.done_dist = "returning", route, length, 0.0
+                        b.start, b.end = t, t + length / SPEED
                 elif queue:
                     task = queue.pop(0)
                     a, p, d = (b.x, b.y), stations[task["pick"]], stations[task["drop"]]
@@ -174,15 +206,25 @@ def generate(
                     speed = SPEED * (0.62 if slow else 1.0) * float(rng.uniform(0.9, 1.1))
                     dur = length / speed + HANDLING * float(rng.uniform(0.8, 1.3))
                     task.update(state="running", robot=b.name, started_at=max(t, task["created_at"]))
-                    b.state, b.task, b.route, b.route_len = "busy", task, route, length
+                    b.state, b.task, b.route, b.route_len, b.done_dist = "busy", task, route, length, 0.0
                     b.start, b.end = task["started_at"], task["started_at"] + dur
                     b.worked += dur
                     tasks.append(task)
             b.battery = max(5.0, b.battery)
         recorder.observe(
-            [{"name": b.name, "state": b.state, "battery": b.battery, "x": b.x, "y": b.y} for b in bots],
+            [
+                {
+                    "name": b.name,
+                    "state": "idle" if b.state == "returning" else b.state,
+                    "battery": b.battery,
+                    "x": b.x,
+                    "y": b.y,
+                }
+                for b in bots
+            ],
             t,
             max_jump=SPEED * STEP * 2,
+            trail=False,
         )
         t += STEP
     # Hala kuyrukta / yurutulen olanlar acik kalir

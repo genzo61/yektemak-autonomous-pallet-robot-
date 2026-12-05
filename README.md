@@ -304,6 +304,10 @@ Filo backend'i görev geçmişi ve telemetriden modeller eğitir. Bunlar `fleet/
 
 Panelde **Öngörüler** ve **Bakım** ekranları var; mobil uygulamada da aynı adlı sekmeler bulunuyor (teknisyen iş emrini sahadan kapatabilir). Durum, veritabanının yanındaki `<db>.insights.json` dosyasına yazılır.
 
+| Panel: Öngörüler | Panel: Bakım | Mobil |
+|---|---|---|
+| ![Öngörüler](docs/images/insights/web-insights.png) | ![Bakım](docs/images/insights/web-maintenance.png) | ![Mobil öngörüler](docs/images/insights/mobile-insights.png) ![Mobil bakım](docs/images/insights/mobile-maintenance.png) |
+
 Boş bir sistemde modelleri görmek için sentetik geçmiş üretilebilir. Son robota bilerek batarya yıpranması ve yavaşlama eklenir; modellerin bunu bulması beklenir:
 
 ```bash
