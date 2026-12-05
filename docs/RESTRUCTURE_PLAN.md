@@ -428,3 +428,13 @@ K11: Bu konteynerde ROS deposu ag politikasi nedeniyle erisilemez; colcon/sim do
   detay, alarmlar + kurtarma sihirbazi, robotlar, envanter, entegrasyon, analitik). TS 7 yerine TS 6.0
   secildi (typescript-eslint ve kod uretecleri TS 7'yi henuz desteklemiyor). Dogrulama: tsc + eslint temiz,
   vitest 41/41, Playwright e2e 4/4 (gercek filo backend'i, `e2e/fixtures/fleet.yaml`).
+- **Faz 6 (tamam):** `mobile/` Expo SDK 58 uygulamasi (ad Movera, `com.movera.app`): Expo Router (sekmeler +
+  `Stack.Protected` oturum korumasi), TanStack Query, Zustand (ayarlar AsyncStorage, API anahtari
+  expo-secure-store), NativeWind 4 (Tailwind 3.4; NativeWind 5 henuz RC), web ile ayni OpenAPI'den orval
+  istemcisi. Ekranlar: giris, robot listesi (canli WS), siparis olusturma, alarmlar, ayarlar (backend adresi).
+  Jest (jest-expo) + RNTL 22/22 (kapsam satir %85), Maestro akislari (`.maestro/`), `eas.json`.
+  Surumler `expo install` (cevrimdisi, SDK'nin bundledNativeModules tablosu) ile SDK'ya uyumlu secildi
+  (api.expo.dev ag politikasi ile kapali). Dogrulama: tsc + eslint temiz, `expo export` Android (Hermes) ve
+  web paketleri derlendi, web paketi gercek filo backend'ine karsi Playwright ile uctan uca denendi (giris
+  ekrani, backend ayari, canli robotlar, siparis, alarmlar, ayarlar, kalicilik). Maestro emulator gerektirdigi
+  icin bu ortamda calistirilamadi.

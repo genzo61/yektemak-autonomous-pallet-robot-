@@ -1,0 +1,20 @@
+appId: com.movera.app
+name: Ayarlar - baglanti denenir, cikis yapilir
+---
+- runFlow: ../subflows/login.yaml
+- extendedWaitUntil:
+    visible:
+      id: "robot-list"
+    timeout: 15000
+- tapOn: "Ayarlar"
+- assertVisible: "ops · Operatör"
+- tapOn:
+    id: "settings-test"
+- extendedWaitUntil:
+    visible: "Bağlantı tamam.*"
+    timeout: 10000
+- tapOn:
+    id: "settings-logout"
+- extendedWaitUntil:
+    visible: "Operatör girişi"
+    timeout: 10000

@@ -1,0 +1,31 @@
+appId: com.movera.app
+env:
+  BACKEND_URL: ${BACKEND_URL || "http://10.0.2.2:18091"}
+  USERNAME: ${USERNAME || "ops"}
+  PASSWORD: ${PASSWORD || "e2e-ops-pass"}
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Operatör girişi"
+    timeout: 20000
+- tapOn:
+    id: "login-backend"
+- tapOn:
+    id: "settings-url"
+- eraseText: 60
+- inputText: ${BACKEND_URL}
+- tapOn:
+    id: "settings-save"
+- extendedWaitUntil:
+    visible: "Operatör girişi"
+    timeout: 10000
+- tapOn:
+    id: "login-username"
+- inputText: ${USERNAME}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"

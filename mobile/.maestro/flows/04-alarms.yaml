@@ -1,0 +1,13 @@
+appId: com.movera.app
+name: Alarm ekrani acilir
+---
+- runFlow: ../subflows/login.yaml
+- extendedWaitUntil:
+    visible:
+      id: "robot-list"
+    timeout: 15000
+- tapOn: "Alarmlar"
+- extendedWaitUntil:
+    visible:
+      id: "alarm-list"
+    timeout: 10000

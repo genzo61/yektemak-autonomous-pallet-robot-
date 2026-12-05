@@ -1,0 +1,14 @@
+# Maestro akislari: `maestro test .maestro` (npm run e2e).
+# On kosul: uygulama (com.movera.app) emulatore kurulu, filo backend'i calisiyor:
+#   cd web && npm run build && uv run --project ../fleet movera-fleet --config e2e/fixtures/fleet.yaml --host 0.0.0.0
+# Android emulatorunden ana makine: 10.0.2.2. Degiskenler: -e BACKEND_URL=... -e USERNAME=... -e PASSWORD=...
+flows:
+  - "flows/*"
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 01-login
+    - 02-robots
+    - 03-order
+    - 04-alarms
+    - 05-settings-logout

@@ -361,6 +361,7 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `movera_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |
 | `fleet/` | Filo backend'i (Python 3.12, FastAPI, ROS'suz): çekirdek, sqlite kalıcılık, REST API v2, canlı WebSocket, webhook/MQTT olayları |
 | `web/` | React + TypeScript operatör paneli (Tailwind, shadcn/ui, TanStack Query/Router, üretilmiş API istemcisi) |
+| `mobile/` | Expo (React Native) operatör uygulaması: giriş, canlı robotlar, sipariş, alarmlar, ayarlar ([mobile/README.md](mobile/README.md)) |
 | `docs/api/` | API sözleşmesi: `openapi.yaml` (koddan üretilir), `asyncapi.yaml`, `events.schema.json` |
 
 `fleet/scripts/mock_erp.py` Mock ERP'dir; `fleet/scripts/gen_api_key.py` API anahtarı, `fleet/scripts/add_user.py` panel kullanıcısı üretir.

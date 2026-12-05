@@ -1,0 +1,10 @@
+appId: com.movera.app
+name: Robot listesi canli durumu gosterir
+tags: [smoke]
+---
+- runFlow: ../subflows/login.yaml
+- extendedWaitUntil:
+    visible: "Canlı"
+    timeout: 15000
+- assertVisible: "robot1"
+- assertVisible: "robot2"

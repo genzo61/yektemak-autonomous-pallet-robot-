@@ -1,0 +1,22 @@
+{
+  "cli": { "version": ">= 28.1.1", "appVersionSource": "remote" },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": { "EXPO_PUBLIC_API_URL": "http://10.0.2.2:8091" }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "channel": "preview"
+    },
+    "e2e": {
+      "extends": "preview",
+      "ios": { "simulator": true },
+      "env": { "EXPO_PUBLIC_API_URL": "http://10.0.2.2:18091" }
+    },
+    "production": { "autoIncrement": true, "channel": "production" }
+  },
+  "submit": { "production": {} }
+}

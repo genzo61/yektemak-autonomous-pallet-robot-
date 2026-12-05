@@ -1,0 +1,14 @@
+appId: com.movera.app
+name: Giris - hatali parola reddedilir, dogru parola ile robotlar acilir
+tags: [smoke]
+---
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      PASSWORD: "yanlis-parola"
+- assertVisible: "Kullanıcı adı ya da parola hatalı."
+- runFlow: ../subflows/login.yaml
+- extendedWaitUntil:
+    visible:
+      id: "robot-list"
+    timeout: 15000

@@ -1,0 +1,19 @@
+appId: com.movera.app
+name: Operator siparis olusturur
+---
+- runFlow: ../subflows/login.yaml
+- extendedWaitUntil:
+    visible: "Canlı"
+    timeout: 15000
+- tapOn: "Yeni sipariş"
+- tapOn:
+    id: "pick-IN_1"
+- tapOn:
+    id: "drop-ST_3"
+- tapOn:
+    id: "order-submit"
+- extendedWaitUntil:
+    visible:
+      id: "order-created"
+    timeout: 10000
+- assertVisible: ".*oluşturuldu"
