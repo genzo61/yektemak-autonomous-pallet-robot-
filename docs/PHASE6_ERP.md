@@ -6,7 +6,7 @@ Filo yöneticisi ERP/WMS sistemleriyle (SAP, Odoo, Logo, Mikro, Netsis…) şu y
 - **Olaylar**: Sipariş ve palet hareketleri webhook ile itilir (HMAC-SHA256 imzalı). İstenirse MQTT ile de yayınlanır. Kaçırılan olaylar `GET /events` ile çekilir.
 - **Kalıcı veri**: Görevler, palet konumları, ID sayacı, e-stop ve alarmlar sqlite'ta tutulur. Yeniden başlatmada hiçbiri kaybolmaz.
 
-Tasarım ve gerekçeler: [PLAN_PHASE6.md](PLAN_PHASE6.md). API sözleşmesi: [api/openapi_v2.yaml](api/openapi_v2.yaml).
+Tasarım ve gerekçeler: [PLAN_PHASE6.md](PLAN_PHASE6.md). API sözleşmesi: [api/openapi.yaml](api/openapi.yaml).
 
 ```
 ERP ──HTTPS (reverse proxy)──► API v2 :8091 ─┐

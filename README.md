@@ -280,7 +280,7 @@ python3 tools/mock_erp.py --orders 20     # Mock ERP: sipariş + webhook + stok 
 ```
 
 Kurulum, curl örnekleri, webhook doğrulama ve Mock ERP: [docs/PHASE6_ERP.md](docs/PHASE6_ERP.md).
-Tasarım: [docs/PLAN_PHASE6.md](docs/PLAN_PHASE6.md). API sözleşmesi: [docs/api/openapi_v2.yaml](docs/api/openapi_v2.yaml).
+Tasarım: [docs/PLAN_PHASE6.md](docs/PLAN_PHASE6.md). API sözleşmesi: [docs/api/openapi.yaml](docs/api/openapi.yaml).
 
 ## Kurulum
 

@@ -183,7 +183,7 @@ class FleetService:
     # ------------------------------------------------------------------ siparisler
     def create_order(self, principal, body, idem_key=None):
         """201 yeni, 200 tekrar (Idempotent-Replayed), 409/422 kodlu red.
-        Idempotency kurallari: docs/api/openapi_v2.yaml POST /orders."""
+        Idempotency kurallari: docs/api/openapi.yaml POST /orders."""
         if idem_key is not None and not (8 <= len(idem_key) <= 128):
             return error(422, "INVALID_FIELD", "Idempotency-Key 8-128 karakter olmali", "Idempotency-Key")
         h = request_hash(body)

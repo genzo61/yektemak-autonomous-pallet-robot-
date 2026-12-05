@@ -1,6 +1,6 @@
 """Filo REST API v2 (stdlib http.server). ROS bagimsiz; fleet_manager surecinde calisir.
 
-Sozlesme: docs/api/openapi_v2.yaml. Her istek Bearer API anahtari ister (/healthz haric);
+Sozlesme: docs/api/openapi.yaml. Her istek Bearer API anahtari ister (/healthz haric);
 roller erp < operator < admin. Varsayilan bind 127.0.0.1; disari TLS'li reverse proxy ile.
 """
 

@@ -1,11 +1,24 @@
 openapi: 3.0.3
 info:
   title: Yektemak Filo API v2
-  version: 2.0.0-draft
+  version: 2.0.0
   description: |
-    ERP/WMS entegrasyonu icin senkron, kimlik dogrulamali filo API'si (Faz 6 taslagi).
+    ERP/WMS entegrasyonu ve operator paneli icin senkron, kimlik dogrulamali filo API'si.
+    Bu belge sunucunun **mevcut** davranisini tanimlar (sozlesme); web, mobil ve ROS koprusu
+    istemcileri bu dosyadan uretilir.
 
-    * Butun uclar (`/healthz` haric) `Authorization: Bearer <api-key>` ister.
+    * Butun uclar (`/healthz`, `/auth/login`, `/auth/logout` haric) kimlik ister:
+      `Authorization: Bearer <api-key>` (ERP) **ya da** panel oturum cerezi `yk_session`.
+    * Cerezle gelen degistirici isteklerde (GET disi) `X-Requested-With` basligi zorunludur
+      (yoksa 403 `CSRF`). `Authorization` basligi varsa cerez dikkate alinmaz.
+    * Yol sonundaki `/` yok sayilir. Bilinmeyen yol 404 `NOT_FOUND`; bilinen yol + desteklenmeyen
+      metot 405 `METHOD_NOT_ALLOWED` + `Allow` basligi.
+    * Istek govdesi en fazla 64 KiB (413 `PAYLOAD_TOO_LARGE`); gecersiz JSON 422 `INVALID_JSON`;
+      bos POST govdesi `{}` sayilir. Beklenmeyen hata 500 `INTERNAL`.
+    * Her yanit `Cache-Control: no-store` tasir; JSON `application/json; charset=utf-8`, UTF-8 (ASCII kacissiz).
+    * CORS yalniz yapilandirilmis origin'lere acilir (`Access-Control-Expose-Headers: Location, Idempotent-Replayed`,
+      preflight `Max-Age: 600`).
+    * `/healthz` ayrica onek olmadan (`GET /healthz`) da sunulur.
     * Roller hiyerarsiktir: `erp` < `operator` < `admin`. Anahtarsiz istek 401, yetersiz rol 403 alir.
     * Hata govdesi her zaman `Error` semasindadir; `error.code` makine tarafindan okunur,
       `error.message` operator icin Turkce aciklamadir.
@@ -14,9 +27,12 @@ info:
 servers:
   - url: http://127.0.0.1:8091/api/v2
     description: Varsayilan (yalniz yerel). Disariya TLS'li reverse proxy ile acilir.
+  - url: http://localhost:8080/api/v2
+    description: Operator paneli uzerinden (ayni koken vekil)
 
 security:
   - bearerAuth: []
+  - cookieAuth: []
 
 tags:
   - name: orders
@@ -378,7 +394,7 @@ paths:
 
   /admin/auto:
     post:
-      tags: [admin]
+      tags: [operator]
       summary: Otomatik uretim bayragi (sadece manual modda; rol operator+)
       requestBody:
         required: true
@@ -433,13 +449,18 @@ paths:
       - {name: id, in: path, required: true, schema: {type: integer}}
     post:
       tags: [admin]
-      summary: Dead olayi yeniden kuyruga al
+      summary: Dead/skipped olayi yeniden kuyruga al
       responses:
         '200':
           description: Kuyruga alindi
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/OutboxItem'}
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: {type: integer}
+                  status: {type: string, enum: [pending]}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -462,17 +483,54 @@ paths:
               properties:
                 username: {type: string}
                 password: {type: string, format: password}
+      parameters:
+        - $ref: '#/components/parameters/XRequestedWith'
       responses:
-        '200': {description: 'Giris basarili (Set-Cookie: yk_session=...)'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '403': {description: X-Requested-With basligi eksik (CSRF)}
-        '429': {description: Cok fazla basarisiz deneme}
+        '200':
+          description: 'Giris basarili (`Set-Cookie: yk_session=<token>; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200[; Secure]`)'
+          headers:
+            Set-Cookie: {schema: {type: string}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, role, expires]
+                properties:
+                  user: {type: string}
+                  role: {$ref: '#/components/schemas/Role'}
+                  expires: {type: number, description: Oturum bitisi (Unix saniye)}
+        '401':
+          description: Kullanici adi ya da parola hatali (`INVALID_CREDENTIALS`)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403': {$ref: '#/components/responses/Csrf'}
+        '404': {description: Panel girisi kapali (kullanici dosyasi yok), content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '429':
+          description: Cok fazla basarisiz deneme (`TOO_MANY_ATTEMPTS`)
+          headers:
+            Retry-After: {schema: {type: integer, example: 60}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
   /auth/logout:
     post:
       tags: [panel]
-      summary: Oturumu kapat (cerez silinir)
+      summary: Oturumu kapat (cerez silinir, `Max-Age=0`)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XRequestedWith'
       responses:
-        '200': {description: Cikis yapildi}
+        '200':
+          description: Cikis yapildi
+          headers:
+            Set-Cookie: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ok'}
+        '403': {$ref: '#/components/responses/Csrf'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
   /auth/me:
     get:
       tags: [panel]
@@ -486,7 +544,7 @@ paths:
                 type: object
                 properties:
                   user: {type: string}
-                  role: {type: string, enum: [erp, operator, admin]}
+                  role: {$ref: '#/components/schemas/Role'}
                   via: {type: string, enum: [session, key]}
         '401': {$ref: '#/components/responses/Unauthorized'}
   /operator/orders:
@@ -498,13 +556,17 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/OrderCreate'}
+            schema: {$ref: '#/components/schemas/OperatorOrderCreate'}
       responses:
         '201':
-          description: Olusturuldu
+          description: Olusturuldu (`metadata.created_by` = kullanici adi)
+          headers:
+            Location: {schema: {type: string}, description: '/api/v2/orders/{id}'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/Unprocessable'}
   /orders/{id}/timeline:
@@ -522,6 +584,7 @@ paths:
                 type: object
                 properties:
                   items: {type: array, items: {$ref: '#/components/schemas/Event'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
   /analytics:
     get:
@@ -530,7 +593,13 @@ paths:
       parameters:
         - {name: hours, in: query, schema: {type: integer, minimum: 1, maximum: 336, default: 24}}
       responses:
-        '200': {description: 'throughput[], done, failed, cancelled, duration_s{mean,p50,p90}, failure_codes{}, robots[]'}
+        '200':
+          description: Ozet
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Analytics'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
   /robots/{name}/goto:
     parameters:
       - {name: name, in: path, required: true, schema: {type: string}}
@@ -545,7 +614,20 @@ paths:
               properties:
                 target: {type: string}
       responses:
-        '201': {description: Gorev olusturuldu}
+        '201':
+          description: Gorev olusturuldu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, robot, target, state]
+                properties:
+                  id: {type: string, example: T12}
+                  robot: {type: string}
+                  target: {type: string}
+                  state: {$ref: '#/components/schemas/OrderState'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '422': {$ref: '#/components/responses/Unprocessable'}
   /sim/{kind}:
@@ -554,9 +636,25 @@ paths:
     post:
       tags: [operator]
       summary: Simulasyon kontrolleri (RTK baz istasyonu, hava, test engeli, aktorler)
-      description: 'base_station: {"down": bool}; environment: {"weather": clear|rain|fog, "obstacle": spawn|remove, "x", "y", "actors": bool}. Simulasyon yoksa 409 SIM_UNAVAILABLE.'
+      description: 'base_station: {"down": bool}; environment: en az biri {"weather": clear|rain|fog, "obstacle": spawn|remove, "x", "y", "actors": bool}. Simulasyon yoksa 409 SIM_UNAVAILABLE.'
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SimCommand'}
       responses:
-        '200': {description: Uygulandi}
+        '200':
+          description: Uygulandi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, command]
+                properties:
+                  ok: {type: boolean}
+                  command: {type: object, additionalProperties: true, description: 'Kopruye iletilen komut, ornek {"cmd": "base_station", "down": true}'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/Unprocessable'}
   /healthz:
@@ -569,12 +667,12 @@ paths:
           description: Calisiyor
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  ok: {type: boolean}
-                  db: {type: boolean}
-                  version: {type: string}
+              schema: {$ref: '#/components/schemas/Health'}
+        '503':
+          description: Veritabani erisilemiyor
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
 
 x-webhooks:
   fleetEvent:
@@ -606,6 +704,11 @@ components:
       type: http
       scheme: bearer
       description: API anahtari; sunucuda yalniz SHA-256 ozeti saklanir. Rol anahtara baglidir.
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: yk_session
+      description: Panel oturumu (POST /auth/login). 12 saat, 30 dk hareketsizlikte biter.
 
   parameters:
     IdempotencyKey:
@@ -614,6 +717,13 @@ components:
       required: false
       description: Istemci tarafindan uretilen benzersiz deger (8-128 karakter). Anahtar sahibine gore ad alanlidir, 7 gun saklanir.
       schema: {type: string, minLength: 8, maxLength: 128}
+
+    XRequestedWith:
+      name: X-Requested-With
+      in: header
+      required: true
+      description: CSRF korumasi; deger serbest (panel `yektemak-panel` gonderir).
+      schema: {type: string}
 
   headers:
     IdempotentReplayed:
@@ -624,17 +734,29 @@ components:
     Unauthorized:
       description: Anahtar yok ya da gecersiz
       headers:
-        WWW-Authenticate: {schema: {type: string}, example: Bearer}
+        WWW-Authenticate: {schema: {type: string}, example: 'Bearer realm="yektemak-fleet"'}
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
-          example: {error: {code: UNAUTHORIZED, message: Gecerli API anahtari gerekli}}
+          example: {error: {code: UNAUTHORIZED, message: Gecerli API anahtari ya da oturum gerekli, field: null, details: {}}}
     Forbidden:
       description: Rol yetersiz
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
-          example: {error: {code: FORBIDDEN, message: Bu islem icin operator rolu gerekli}}
+          example: {error: {code: FORBIDDEN, message: Bu islem icin operator rolu gerekli, field: null, details: {}}}
+    Csrf:
+      description: X-Requested-With basligi eksik (`CSRF`)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    MethodNotAllowed:
+      description: Metot desteklenmiyor (`METHOD_NOT_ALLOWED`)
+      headers:
+        Allow: {schema: {type: string}, example: POST}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     NotFound:
       description: Bulunamadi
       content:
@@ -653,7 +775,7 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
-          example: {error: {code: UNKNOWN_STATION, message: 'Bilinmeyen istasyon: IN_9', field: pick}}
+          example: {error: {code: UNKNOWN_STATION, message: 'Bilinmeyen istasyon: IN_9', field: pick, details: {}}}
     TooLarge:
       description: Govde 64 KB'tan buyuk
       content:
@@ -667,7 +789,7 @@ components:
       properties:
         error:
           type: object
-          required: [code, message]
+          required: [code, message, field, details]
           properties:
             code: {$ref: '#/components/schemas/ErrorCode'}
             message: {type: string}
@@ -680,11 +802,16 @@ components:
         422: UNKNOWN_STATION, UNKNOWN_LOCATION, SAME_STATION, NOT_PALLET_STATION, UNKNOWN_ROBOT, INVALID_FIELD, INVALID_JSON.
         409: PICK_EMPTY, DROP_OCCUPIED, STATION_RESERVED, PALLET_MISMATCH, OVERWEIGHT, DUPLICATE_EXTERNAL_REF,
         IDEMPOTENCY_KEY_REUSED, ORDER_FINISHED, MODE_CONFLICT, ROBOT_STILL_LOADED, ALARM_RESOLVED.
-        Diger: UNAUTHORIZED (401), FORBIDDEN (403), NOT_FOUND (404), PAYLOAD_TOO_LARGE (413).
+        409 (simulasyon): SIM_UNAVAILABLE.
+        Diger: UNAUTHORIZED, INVALID_CREDENTIALS (401), FORBIDDEN, CSRF (403), NOT_FOUND (404),
+        METHOD_NOT_ALLOWED (405), PAYLOAD_TOO_LARGE (413), TOO_MANY_ATTEMPTS (429), INTERNAL (500),
+        API_UNAVAILABLE (502, panel vekili filo yoneticisine ulasamazsa).
       enum: [UNKNOWN_STATION, UNKNOWN_LOCATION, SAME_STATION, NOT_PALLET_STATION, UNKNOWN_ROBOT,
              INVALID_FIELD, INVALID_JSON, PICK_EMPTY, DROP_OCCUPIED, STATION_RESERVED, PALLET_MISMATCH,
              OVERWEIGHT, DUPLICATE_EXTERNAL_REF, IDEMPOTENCY_KEY_REUSED, ORDER_FINISHED, MODE_CONFLICT,
-             ROBOT_STILL_LOADED, ALARM_RESOLVED, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, PAYLOAD_TOO_LARGE]
+             ROBOT_STILL_LOADED, ALARM_RESOLVED, SIM_UNAVAILABLE, UNAUTHORIZED, INVALID_CREDENTIALS,
+             FORBIDDEN, CSRF, NOT_FOUND, METHOD_NOT_ALLOWED, PAYLOAD_TOO_LARGE, TOO_MANY_ATTEMPTS,
+             INTERNAL, API_UNAVAILABLE]
 
     FailureCode:
       type: string
@@ -698,6 +825,69 @@ components:
     FleetMode:
       type: string
       enum: [manual, auto, erp]
+
+    Role:
+      type: string
+      enum: [erp, operator, admin]
+
+    Ok:
+      type: object
+      required: [ok]
+      properties:
+        ok: {type: boolean}
+
+    Health:
+      type: object
+      required: [ok, db, version]
+      properties:
+        ok: {type: boolean}
+        db: {type: boolean}
+        version: {type: string, example: 2.0.0}
+
+    SimCommand:
+      type: object
+      properties:
+        down: {type: boolean, description: 'base_station icin zorunlu'}
+        weather: {type: string, enum: [clear, rain, fog]}
+        obstacle: {type: string, enum: [spawn, remove]}
+        x: {type: number}
+        y: {type: number}
+        actors: {type: boolean}
+
+    Analytics:
+      type: object
+      required: [hours, since, until, throughput, done, failed, cancelled, duration_s, failure_codes, robots]
+      properties:
+        hours: {type: integer}
+        since: {type: string, format: date-time}
+        until: {type: string, format: date-time}
+        throughput:
+          type: array
+          items:
+            type: object
+            required: [hour, done]
+            properties:
+              hour: {type: string, format: date-time}
+              done: {type: integer}
+        done: {type: integer}
+        failed: {type: integer}
+        cancelled: {type: integer}
+        duration_s:
+          type: object
+          properties:
+            mean: {type: number, nullable: true}
+            p50: {type: number, nullable: true}
+            p90: {type: number, nullable: true}
+        failure_codes: {type: object, additionalProperties: {type: integer}}
+        robots:
+          type: array
+          items:
+            type: object
+            required: [name, done, utilization]
+            properties:
+              name: {type: string}
+              done: {type: integer}
+              utilization: {type: number, minimum: 0, maximum: 1}
 
     FleetControl:
       type: object
@@ -737,7 +927,15 @@ components:
         deadline: {type: string, format: date-time, nullable: true, description: Duvar saati (UTC)}
         pallet: {$ref: '#/components/schemas/PalletInfo'}
         robot: {type: string, nullable: true, description: Belirli robot istegi (bos = otomatik)}
-        metadata: {type: object, additionalProperties: true, description: En fazla 2 KB, aynen geri doner}
+        metadata: {type: object, additionalProperties: true, description: "En fazla 2 KB, aynen geri doner"}
+
+    OperatorOrderCreate:
+      description: OrderCreate ile ayni; `external_ref` istege bagli.
+      allOf:
+        - $ref: '#/components/schemas/OrderCreate'
+        - type: object
+          properties:
+            external_ref: {type: string, nullable: true, maxLength: 64}
 
     Order:
       type: object
@@ -753,11 +951,9 @@ components:
         pick: {$ref: '#/components/schemas/LocationRef'}
         drop: {$ref: '#/components/schemas/LocationRef'}
         pallet:
+          nullable: true
           allOf:
-            - $ref: '#/components/schemas/PalletInfo'
-            - type: object
-              properties:
-                location: {$ref: '#/components/schemas/LocationRef'}
+            - $ref: '#/components/schemas/Pallet'
         failure_code: {allOf: [{$ref: '#/components/schemas/FailureCode'}], nullable: true}
         message: {type: string}
         metadata: {type: object, additionalProperties: true}
@@ -769,6 +965,7 @@ components:
       type: object
       properties:
         name: {type: string}
+        home: {type: string, description: Sarj istasyonu}
         state: {type: string, enum: [offline, idle, busy, charging, estop, error, reserve]}
         step: {type: string}
         task_id: {type: string, nullable: true}
@@ -778,6 +975,7 @@ components:
         yaw: {type: number}
         loaded: {type: boolean}
         pallet: {type: string, nullable: true}
+        last_seen: {type: number, description: 'Son durum mesaji (filo saati, s)'}
         estop: {type: boolean}
         payload_kg: {type: number, nullable: true}
         tasks_done: {type: integer}
@@ -803,7 +1001,7 @@ components:
         - type: object
           properties:
             location: {$ref: '#/components/schemas/LocationRef'}
-            since: {type: string, format: date-time}
+            since: {type: string, format: date-time, nullable: true}
 
     Alarm:
       type: object
@@ -819,6 +1017,7 @@ components:
         resolved: {type: string, format: date-time, nullable: true}
         resolution: {type: string, nullable: true}
         by: {type: string, nullable: true}
+        subject: {type: string, nullable: true, description: Genel konu anahtari (ornek webhook abonesi)}
 
     Event:
       type: object
@@ -846,6 +1045,7 @@ components:
       properties:
         order_id: {type: string}
         external_ref: {type: string, nullable: true}
+        source: {type: string, enum: [erp, operator, auto, system]}
         state: {$ref: '#/components/schemas/OrderState'}
         robot: {type: string, nullable: true}
         pallet: {$ref: '#/components/schemas/PalletInfo'}
@@ -867,7 +1067,28 @@ components:
     AlarmEventData:
       type: object
       properties:
-        alarm: {$ref: '#/components/schemas/Alarm'}
+        alarm: {$ref: '#/components/schemas/AlarmRecord'}
+
+    AlarmRecord:
+      type: object
+      description: |
+        Olaylardaki ham alarm kaydi. `GET /alarms` gorunumunden farki: `created`/`resolved` filo
+        (simulasyon) saati olarak sayidir, duvar saati `created_at`/`resolved_at` (Unix s) alanlarindadir.
+      properties:
+        id: {type: integer}
+        kind: {type: string}
+        message: {type: string}
+        level: {type: string}
+        robot: {type: string, nullable: true}
+        pallet_id: {type: string, nullable: true}
+        task_id: {type: string, nullable: true}
+        created: {type: number}
+        resolved: {type: number, nullable: true}
+        resolution: {type: string, nullable: true}
+        by: {type: string, nullable: true}
+        subject: {type: string, nullable: true}
+        created_at: {type: number, nullable: true}
+        resolved_at: {type: number, nullable: true}
 
     OutboxItem:
       type: object

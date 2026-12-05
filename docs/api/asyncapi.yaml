@@ -1,0 +1,111 @@
+asyncapi: 3.0.0
+info:
+  title: Filo canli olaylari
+  version: 1.0.0
+  description: |
+    Filo yoneticisinin itilen (push) olaylari. REST sozlesmesi: openapi.yaml. Yuk semalari:
+    events.schema.json.
+
+    Mevcut durum (bu belge degisiklik yapmaz):
+    * **Canli panel verisi** rosbridge v2 protokoluyle (`ws://<host>:9090`, kimliksiz, sadece okuma)
+      ROS konularindan gelir. Istemci `{"op": "subscribe", "topic": ..., "type": ..., "throttle_rate": ms}`
+      gonderir, sunucu `{"op": "publish", "topic": ..., "msg": {...}}` ile cevap verir. `std_msgs/String`
+      konularinda `msg.data` icinde JSON metin vardir.
+    * **ERP olaylari** webhook (HTTP POST, HMAC imzali) ya da MQTT ile itilir; zarf openapi.yaml `Event`.
+defaultContentType: application/json
+
+servers:
+  rosbridge:
+    host: 'localhost:9090'
+    protocol: ws
+    description: rosbridge_server (rosbridge v2 protokolu). Uretimde 127.0.0.1'e baglanmali.
+  mqtt:
+    host: 'localhost:1883'
+    protocol: mqtt
+    description: Opsiyonel MQTT yayini (webhooks.yaml `mqtt.enabled`).
+
+channels:
+  fleetState:
+    address: /fleet/state
+    servers: [{$ref: '#/servers/rosbridge'}]
+    description: 'std_msgs/String, 2 Hz. Panel throttle_rate: 400.'
+    messages:
+      fleetState: {$ref: '#/components/messages/FleetState'}
+  robotPlan:
+    address: '/{robot}/plan'
+    servers: [{$ref: '#/servers/rosbridge'}]
+    description: 'nav_msgs/Path. Panel throttle_rate: 1000; robot adlari /fleet/state robots[].name.'
+    parameters:
+      robot: {description: Robot adi (robot1, robot2, ...)}
+    messages:
+      robotPlan: {$ref: '#/components/messages/RobotPlan'}
+  fleetMetrics:
+    address: /fleet/metrics
+    servers: [{$ref: '#/servers/rosbridge'}]
+    description: 'std_msgs/String. Panel throttle_rate: 1000.'
+    messages:
+      fleetMetrics: {$ref: '#/components/messages/FleetMetrics'}
+  fleetPerception:
+    address: /fleet/perception
+    servers: [{$ref: '#/servers/rosbridge'}]
+    description: 'std_msgs/String. Panel throttle_rate: 500.'
+    messages:
+      fleetPerception: {$ref: '#/components/messages/FleetPerception'}
+  lightStatus:
+    address: /fleet/light_status
+    servers: [{$ref: '#/servers/rosbridge'}]
+    description: 'std_msgs/String. Panel throttle_rate: 1000.'
+    messages:
+      lightStatus: {$ref: '#/components/messages/LightStatus'}
+  erpEventsMqtt:
+    address: '{prefix}/{site}/events/{type}'
+    servers: [{$ref: '#/servers/mqtt'}]
+    description: 'MQTT konusu `<topic_prefix>/<site|"site">/events/<olay tipi>`, QoS 1. Varsayilan topic_prefix: yektemak.'
+    parameters:
+      prefix: {description: webhooks.yaml mqtt.topic_prefix}
+      site: {description: 'erp_locations.yaml site kodu (bos ise "site")'}
+      type: {description: 'Olay tipi, ornek order.delivered'}
+    messages:
+      fleetEvent: {$ref: '#/components/messages/FleetEvent'}
+
+operations:
+  receiveFleetState:
+    action: receive
+    channel: {$ref: '#/channels/fleetState'}
+  receiveRobotPlan:
+    action: receive
+    channel: {$ref: '#/channels/robotPlan'}
+  receiveFleetMetrics:
+    action: receive
+    channel: {$ref: '#/channels/fleetMetrics'}
+  receiveFleetPerception:
+    action: receive
+    channel: {$ref: '#/channels/fleetPerception'}
+  receiveLightStatus:
+    action: receive
+    channel: {$ref: '#/channels/lightStatus'}
+  receiveErpEventMqtt:
+    action: receive
+    channel: {$ref: '#/channels/erpEventsMqtt'}
+
+components:
+  messages:
+    FleetState:
+      name: fleet.state
+      payload: {$ref: 'events.schema.json#/$defs/FleetState'}
+    RobotPlan:
+      name: robot.plan
+      payload: {$ref: 'events.schema.json#/$defs/RobotPlan'}
+    FleetMetrics:
+      name: fleet.metrics
+      payload: {$ref: 'events.schema.json#/$defs/FleetMetrics'}
+    FleetPerception:
+      name: fleet.perception
+      payload: {$ref: 'events.schema.json#/$defs/FleetPerception'}
+    LightStatus:
+      name: fleet.light_status
+      payload: {$ref: 'events.schema.json#/$defs/LightStatus'}
+    FleetEvent:
+      name: fleet.event
+      description: ERP olay zarfi (openapi.yaml components.schemas.Event). Webhook ile ayni govde.
+      payload: {$ref: 'openapi.yaml#/components/schemas/Event'}

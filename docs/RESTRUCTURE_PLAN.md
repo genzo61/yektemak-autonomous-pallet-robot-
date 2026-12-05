@@ -388,3 +388,13 @@ Turler: `order.{accepted,assigned,picked,delivered,failed,cancelled}`, `pallet.m
   deneyeyim mi (ag izni ve birkac GB disk gerekiyor), yoksa colcon/sim dogrulamasini siz mi
   yapacaksiniz?
 * **K12 - Dal:** calisma `movera` dalinda (yerel). Push ederken hedef `origin/movera` mi?
+
+---
+
+## 9. Kararlar (2026-12-05)
+
+Kullanici tum onerileri onayladi. K9 icin uygulanan: repo URL'si belgelerde genel ifade ile
+(`git clone <repo-url> movera`) yazilir; GitHub'da repo adinin degistirilmesi repo sahibine
+kalir. Tarihsel raporlar (`docs/migration/`) silinmez, metinleri Movera adiyla guncellenir.
+K11: Bu konteynerde ROS deposu ag politikasi nedeniyle erisilemez; colcon/sim dogrulamasi CI
+(`ros:jazzy` imaji) ve yerel makinede yapilir. K12: hedef dal `origin/movera`.
