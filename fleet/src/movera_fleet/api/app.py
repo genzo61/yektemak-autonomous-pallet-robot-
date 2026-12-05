@@ -212,12 +212,43 @@ class ApiMiddleware:
 
 
 # ---------------------------------------------------------------------- uygulama
+# OpenAPI operationId'leri (uretilen istemcilerdeki fonksiyon adlari); listede yoksa camelCase(fonksiyon adi)
+OPERATION_IDS = {
+    "robots": "listRobots",
+    "stations": "listStations",
+    "pallets": "listPallets",
+    "pallet": "getPallet",
+    "relocate": "relocatePallet",
+    "events": "listEvents",
+    "alarms": "listAlarms",
+    "estop": "setEstop",
+    "operator_order": "createOperatorOrder",
+    "analytics": "getAnalytics",
+    "goto": "gotoRobot",
+    "sim": "simCommand",
+    "outbox": "listOutbox",
+    "outbox_retry": "retryOutbox",
+    "healthz": "health",
+    "me": "getMe",
+    "fleet_event": "fleetEvent",
+}
+
+
+def _operation_id(route: Any) -> str:
+    name = route.name
+    if name in OPERATION_IDS:
+        return OPERATION_IDS[name]
+    head, *rest = name.split("_")
+    return head + "".join(w.title() for w in rest)
+
+
 def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     app = FastAPI(
         title="Movera Filo API v2",
         version=API_VERSION,
         description=_DESCRIPTION,
         redirect_slashes=False,
+        generate_unique_id_function=_operation_id,
         docs_url=None,
         redoc_url=None,
         openapi_url=PREFIX + "/openapi.json",
@@ -879,6 +910,7 @@ def _install_openapi(app: FastAPI) -> None:
             "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Event"}}}},
         },
         responses={200: {"description": "2xx: alindi"}},
+        operation_id="fleetEvent",
     )
     def fleet_event() -> None:  # pragma: no cover - yalniz sema
         """Webhook."""

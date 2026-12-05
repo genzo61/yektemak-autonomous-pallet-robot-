@@ -126,11 +126,21 @@ ros2 topic echo /fleet/state
 
 ```bash
 cd web
-npm install
+npm ci
 npm run dev          # geliştirme: http://localhost:5173 (/api -> 127.0.0.1:8091 proxy)
-npm test             # Vitest bileşen testleri
-npm run build        # derleme web/dist klasörüne yazılır (filo backend'i yeniden başlatınca sunar)
+npm run typecheck    # TypeScript (strict)
+npm run lint         # ESLint
+npm test             # Vitest + Testing Library bileşen testleri
+npm run gen:api      # docs/api/openapi.yaml -> src/api/generated (orval: TanStack Query + Zod)
+npm run build        # derleme web/dist klasörüne yazılır (filo backend'i doğrudan sunar)
+npm run test:e2e     # Playwright: gerçek filo backend'ini (bellek modu) başlatıp tarayıcıda dener
 ```
+
+Panel: React 19 + TypeScript, Vite, Tailwind CSS 4 + shadcn/ui tarzı bileşenler (Radix), TanStack Query
+(sunucu durumu) ve TanStack Router (hash yönlendirme), Zod (form ve canlı mesaj doğrulaması). API istemcisi
+elle yazılmaz: backend'de uç nokta değişirse önce `cd fleet && uv run python -m movera_fleet.api.export`,
+sonra `cd web && npm run gen:api`. e2e testleri önce `npm run build` ister; tarayıcı yoksa
+`npx playwright install chromium` (ya da `PW_CHROMIUM_PATH=<chrome yolu>`).
 
 Filo backend'i tek başına (simülasyonsuz, duvar saatiyle):
 
@@ -350,7 +360,7 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `movera_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
 | `movera_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |
 | `fleet/` | Filo backend'i (Python 3.12, FastAPI, ROS'suz): çekirdek, sqlite kalıcılık, REST API v2, canlı WebSocket, webhook/MQTT olayları |
-| `web/` | React operatör panelinin kaynak kodu |
+| `web/` | React + TypeScript operatör paneli (Tailwind, shadcn/ui, TanStack Query/Router, üretilmiş API istemcisi) |
 | `docs/api/` | API sözleşmesi: `openapi.yaml` (koddan üretilir), `asyncapi.yaml`, `events.schema.json` |
 
 `fleet/scripts/mock_erp.py` Mock ERP'dir; `fleet/scripts/gen_api_key.py` API anahtarı, `fleet/scripts/add_user.py` panel kullanıcısı üretir.
@@ -388,7 +398,7 @@ Ek olarak `tools/generate_world.py` depo dünyasını, palet ve raf modellerini 
 4. **Teker sürtünmesi düşük olmalı** (Classic planar_move ile gözlendi), aksi halde tekerler fren yapar ve yüklü robot devrilmeye çalışır.
 5. **Çoklu robotta Gazebo eklenti namespace'i güvenilir değil (Classic).** İkinci robotun `planar_move` ve sensör eklentileri ilk robotun namespace'inde açılıyor, iki robotun odometrisi aynı topic'e akıyordu. Bu yüzden bu eklentilerde topic'ler mutlak adla veriliyor (`/robot2/odom` gibi). Sensör ve eklenti adları da robota özel.
 6. **Spawner yük altında controller'ı aktif etmeden ölebiliyor.** Servis çağrısı zaman aşımına düşünce tekrar deniyor, controller "zaten yüklü" olduğu için hata verip ölüyor. Lift controller yüklü ama aktif olmayan halde kalıyor. Bu yüzden `movera_tasks/controller_starter` kullanılıyor: durumu sorup eksik adımları tamamlıyor.
-7. **Panel derlemesinden sonra `colcon build`.** `npm run build` dosya adlarını değiştirir, ROS paketinin kurulu kopyası güncellenmezse panel boş sayfa açar.
+7. **Panel derlemesinden sonra sayfayı yenile.** `npm run build` dosya adlarını değiştirir; filo backend'i `web/dist`'i doğrudan sunduğu için yeniden başlatma gerekmez, ama açık sekme eski dosyaları ister.
 
 ## Gerçek robota geçiş için notlar
 

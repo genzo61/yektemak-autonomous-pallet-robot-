@@ -37,7 +37,7 @@ paths:
         * Pick istasyonunda palet yoksa 409 `PICK_EMPTY`; filo `mode=auto` iken 409 `MODE_CONFLICT`.
 
         * Basarili yanit `Location: /api/v2/orders/{id}` basligi tasir.'
-      operationId: create_order_api_v2_orders_post
+      operationId: createOrder
       responses:
         '201':
           description: Basarili
@@ -99,7 +99,7 @@ paths:
       tags:
       - orders
       summary: Siparisleri listele (yeniden eskiye, `after` ile sayfalama)
-      operationId: list_orders_api_v2_orders_get
+      operationId: listOrders
       parameters:
       - name: external_ref
         in: query
@@ -172,7 +172,7 @@ paths:
       tags:
       - orders
       summary: Siparis durumu
-      operationId: get_order_api_v2_orders__id__get
+      operationId: getOrder
       parameters:
       - name: id
         in: path
@@ -220,7 +220,7 @@ paths:
       description: 'Rol erp+. Siradaki siparis hemen `cancelled` olur (200). Calisan siparise robota guvenli iptal
 
         gider, durum `cancelling` (202); sonuc `order.cancelled` olayi ile bildirilir. Bitmis siparis 409 `ORDER_FINISHED`.'
-      operationId: cancel_order_api_v2_orders__id__delete
+      operationId: cancelOrder
       parameters:
       - name: id
         in: path
@@ -278,7 +278,7 @@ paths:
       tags:
       - orders
       summary: Siparisin olaylari zaman sirasiyla
-      operationId: order_timeline_api_v2_orders__id__timeline_get
+      operationId: orderTimeline
       parameters:
       - name: id
         in: path
@@ -324,7 +324,7 @@ paths:
       tags:
       - fleet
       summary: Robot durumlari
-      operationId: robots_api_v2_robots_get
+      operationId: listRobots
       responses:
         '200':
           description: Basarili
@@ -349,7 +349,7 @@ paths:
       tags:
       - inventory
       summary: Istasyonlar ve ERP lokasyon kodlari
-      operationId: stations_api_v2_stations_get
+      operationId: listStations
       responses:
         '200':
           description: Basarili
@@ -374,7 +374,7 @@ paths:
       tags:
       - inventory
       summary: Paletler ve konumlari
-      operationId: pallets_api_v2_pallets_get
+      operationId: listPallets
       parameters:
       - name: location
         in: query
@@ -416,7 +416,7 @@ paths:
       tags:
       - inventory
       summary: Palet
-      operationId: pallet_api_v2_pallets__id__get
+      operationId: getPallet
       parameters:
       - name: id
         in: path
@@ -467,7 +467,7 @@ paths:
         doluysa
 
         409 `DROP_OCCUPIED`.'
-      operationId: relocate_api_v2_pallets__id__relocate_post
+      operationId: relocatePallet
       parameters:
       - name: id
         in: path
@@ -523,7 +523,7 @@ paths:
       tags:
       - events
       summary: Olaylari cek (webhook'a ek, mutabakat ve bosluk doldurma)
-      operationId: events_api_v2_events_get
+      operationId: listEvents
       parameters:
       - name: after_seq
         in: query
@@ -581,7 +581,7 @@ paths:
       tags:
       - operator
       summary: Alarmlar
-      operationId: alarms_api_v2_alarms_get
+      operationId: listAlarms
       parameters:
       - name: state
         in: query
@@ -624,7 +624,7 @@ paths:
       tags:
       - operator
       summary: Alarmi coz/onayla
-      operationId: resolve_alarm_api_v2_alarms__id__resolve_post
+      operationId: resolveAlarm
       parameters:
       - name: id
         in: path
@@ -681,7 +681,7 @@ paths:
       - operator
       summary: Acil durdurma (robot bazli ya da tum filo)
       description: Rol operator+. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.
-      operationId: estop_api_v2_estop_post
+      operationId: setEstop
       requestBody:
         content:
           application/json:
@@ -718,7 +718,7 @@ paths:
       tags:
       - operator
       summary: Gorev atamayi baslat/duraklat
-      operationId: set_dispatch_api_v2_admin_dispatch_post
+      operationId: setDispatch
       requestBody:
         content:
           application/json:
@@ -755,7 +755,7 @@ paths:
       tags:
       - admin
       summary: Calisma modu (manual | auto | erp), rol admin
-      operationId: set_mode_api_v2_admin_mode_post
+      operationId: setMode
       requestBody:
         content:
           application/json:
@@ -792,7 +792,7 @@ paths:
       tags:
       - operator
       summary: Otomatik uretim bayragi (sadece manual modda)
-      operationId: set_auto_api_v2_admin_auto_post
+      operationId: setAuto
       requestBody:
         content:
           application/json:
@@ -835,7 +835,7 @@ paths:
       tags:
       - operator
       summary: Panelden elle siparis (kaynak operator)
-      operationId: operator_order_api_v2_operator_orders_post
+      operationId: createOperatorOrder
       requestBody:
         content:
           application/json:
@@ -878,7 +878,7 @@ paths:
       tags:
       - orders
       summary: Son N saatin verim, kullanim, sure ve hata kodu ozeti
-      operationId: analytics_api_v2_analytics_get
+      operationId: getAnalytics
       parameters:
       - name: hours
         in: query
@@ -919,7 +919,7 @@ paths:
       tags:
       - operator
       summary: Robotu istasyona gonder (target bossa kendi sarj istasyonuna)
-      operationId: goto_api_v2_robots__name__goto_post
+      operationId: gotoRobot
       parameters:
       - name: name
         in: path
@@ -970,7 +970,7 @@ paths:
       - operator
       summary: Simulasyon kontrolleri (RTK baz istasyonu, hava, test engeli, aktorler)
       description: Simulasyon yoksa 409 SIM_UNAVAILABLE.
-      operationId: sim_api_v2_sim__kind__post
+      operationId: simCommand
       parameters:
       - name: kind
         in: path
@@ -1029,7 +1029,7 @@ paths:
       tags:
       - admin
       summary: Webhook outbox durumu
-      operationId: outbox_api_v2_admin_outbox_get
+      operationId: listOutbox
       parameters:
       - name: status
         in: query
@@ -1082,7 +1082,7 @@ paths:
       tags:
       - admin
       summary: Dead/skipped olayi yeniden kuyruga al
-      operationId: outbox_retry_api_v2_admin_outbox__id__retry_post
+      operationId: retryOutbox
       parameters:
       - name: id
         in: path
@@ -1127,7 +1127,7 @@ paths:
       tags:
       - health
       summary: Saglik (anahtarsiz, ic detay yok)
-      operationId: healthz_api_v2_healthz_get
+      operationId: health
       responses:
         '200':
           description: Basarili
@@ -1150,7 +1150,7 @@ paths:
       description: 'Basarili giriste HttpOnly, SameSite=Strict `movera_session` cerezi doner (12 saat, 30 dk hareketsizlik).
 
         `X-Requested-With` basligi zorunludur. IP basina 5 basarisiz denemeden sonra 1 dk 429 `TOO_MANY_ATTEMPTS`.'
-      operationId: login_api_v2_auth_login_post
+      operationId: login
       responses:
         '200':
           description: Basarili
@@ -1201,7 +1201,7 @@ paths:
       tags:
       - panel
       summary: Oturumu kapat (cerez silinir)
-      operationId: logout_api_v2_auth_logout_post
+      operationId: logout
       responses:
         '200':
           description: Basarili
@@ -1234,7 +1234,7 @@ paths:
       tags:
       - panel
       summary: Gecerli kullanici (oturum ya da API anahtari)
-      operationId: me_api_v2_auth_me_get
+      operationId: getMe
       responses:
         '200':
           description: Basarili
@@ -1270,7 +1270,7 @@ webhooks:
         ile
 
         tekrar denenir; diger 4xx kalici hatadir.'
-      operationId: fleet_eventfleetEvent_post
+      operationId: fleetEvent
       parameters:
       - required: true
         schema:

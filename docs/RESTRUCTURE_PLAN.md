@@ -420,3 +420,11 @@ K11: Bu konteynerde ROS deposu ag politikasi nedeniyle erisilemez; colcon/sim do
   web vitest 35/35, ROS'suz src testleri (autopilot 4, extensions 8, gnss 5, tasks 13) gecti, paket adlari ve
   launch/xacro paket referanslari tutarli. colcon build/test ve `sim_mission.launch.py gui:=false` CI'ya kaldi.
   Not: docs/images altindaki ekran goruntuleri eski adi gorsel olarak icerir; simulasyonla yeniden cekilmeli.
+- **Faz 5 (tamam):** `web/` TypeScript (strict) + Vite 8 + Tailwind CSS 4 + shadcn/ui tarzi bilesenler (Radix
+  Dialog/Slot, cva) + TanStack Query 5 + TanStack Router (hash) + Zod 4. API istemcisi orval ile
+  `docs/api/openapi.yaml`'dan uretilir (`npm run gen:api`, `src/api/generated/`; TanStack Query hook'lari +
+  Zod semalari, ortak `apiFetch` mutator'u). Backend'e kararli `operationId`'ler eklendi (OpenAPI yeniden
+  uretildi). Canli WS mesajlari `zod/mini` ile dogrulanir. Butun ekranlar korundu (genel bakis, siparisler +
+  detay, alarmlar + kurtarma sihirbazi, robotlar, envanter, entegrasyon, analitik). TS 7 yerine TS 6.0
+  secildi (typescript-eslint ve kod uretecleri TS 7'yi henuz desteklemiyor). Dogrulama: tsc + eslint temiz,
+  vitest 41/41, Playwright e2e 4/4 (gercek filo backend'i, `e2e/fixtures/fleet.yaml`).

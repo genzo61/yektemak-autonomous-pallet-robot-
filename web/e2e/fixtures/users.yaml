@@ -1,0 +1,8 @@
+# Sadece e2e testleri icin (sifreler: ops/e2e-ops-pass, admin/e2e-admin-pass). Uretimde kullanmayin.
+users:
+- name: ops
+  role: operator
+  password: pbkdf2_sha256$1000$1dcc721c842fe6990625a6bb0f5be573$0e0698f0a43f866ab9d2c92b46309334d4d9c50ee110a42c209da29110d12663
+- name: admin
+  role: admin
+  password: pbkdf2_sha256$1000$d609bb28be052316930498396f066a7b$fee4adb2467a6192903b86b90c158aadee88e6e992c6add9de456d64db9cccb1
