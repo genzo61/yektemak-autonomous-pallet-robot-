@@ -21,12 +21,14 @@ services:
       - -c
       - |
         p="$${MOVERA_SCENARIO}_"; [ "$$MOVERA_SCENARIO" = factory ] && p=""
-        exec movera-fleet --config=/etc/movera/ros/$${p}fleet.yaml \
+        # yaml'daki auto_start env'i ezer; bu yuzden bayrak olarak verilir
+        a=""; [ "$$MOVERA_AUTO" = true ] && a="--auto"
+        exec movera-fleet $$a --config=/etc/movera/ros/$${p}fleet.yaml \
           --stations=/etc/movera/ros/$${p}stations.yaml \
           --erp-locations=/etc/movera/ros/$${p}erp_locations.yaml --host=0.0.0.0 --port=8091
     environment:
       MOVERA_SCENARIO: ${MOVERA_SCENARIO:-factory}
-      MOVERA_FLEET_AUTO_START: ${MOVERA_AUTO:-false}
+      MOVERA_AUTO: ${MOVERA_AUTO:-false}
       MOVERA_FLEET_CLOCK: ${MOVERA_FLEET_CLOCK:-bridge}
       MOVERA_FLEET_BRIDGE_TOKEN: *bridge-token
       MOVERA_FLEET_SYNC_SIM_PALLETS: "true"
