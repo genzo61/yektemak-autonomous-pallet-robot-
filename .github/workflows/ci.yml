@@ -1,11 +1,11 @@
 # Movera CI: klasor basina ayri isler (fleet / ros). Web paneli ve mobil uygulama kendi repolarinda. Yol filtreleri yalniz degisen
-# parcalari calistirir. Her is: lint + tip kontrolu + test (+ Docker imaji). main ve movera dallarina
+# parcalari calistirir. Her is: lint + tip kontrolu + test (+ Docker imaji). main dalina
 # push'ta imajlar GHCR'a (ghcr.io/<sahip>/movera-<parca>) yayinlanir; PR'larda sadece derlenir.
 name: ci
 
 on:
   push:
-    branches: [main, movera]
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PUSH_IMAGES: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/movera') }}
+  PUSH_IMAGES: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
   changes:

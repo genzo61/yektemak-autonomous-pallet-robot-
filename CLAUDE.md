@@ -4,7 +4,8 @@
   formatinda (feat:, fix:, refactor:, chore:, test:, docs:).
 - Atiflar .claude/settings.json ile kapali ("includeCoAuthoredBy": false, "attribution": {"commit": "", "pr": ""}).
 - Push ve merge oncesi kullaniciya sor. Her fazin sonunda commit at, kisa ozet yaz, dur.
-- Butun is `movera` dalinda; main'e dokunma.
+- Ana dal `main`. Her is icin `main`den kisa omurlu bir dal acilir ve PR ile `main`e girer;
+  `main`e dogrudan push yapilmaz, PR'lari kullanici birlestirir (merge commit, squash yok).
 - Simulasyonu her zaman gui:=false ile calistir. Loglari dosyaya yaz, sadece tail/grep ile bak.
 - Kutuphane surumlerini ezberden yazma; her birinin guncel kararli surumunu kontrol et.
 - Emin olmadigin seyi tahmin etme, sor.
