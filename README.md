@@ -84,7 +84,7 @@ Geliştirme ortamı: `.devcontainer/` (ROS 2 Jazzy + uv + Node 22; VS Code "Reop
 
 **CI** (`.github/workflows/ci.yml`): yol filtreleriyle yalnız değişen parça çalışır; fleet (ruff, mypy, pytest
 kapsam ≥ %80, OpenAPI güncel mi), ros (colcon build + test). Web paneli ve mobil uygulamanın CI'ı kendi
-repolarında çalışır. main ve movera dallarına push'ta imajlar
+repolarında çalışır. main dalına push'ta imajlar
 GHCR'a (`ghcr.io/<sahip>/movera-*`) yayınlanır. Elle tetiklenen `sim-smoke` işi compose ile başlıksız
 simülasyonu kaldırıp robotların hazır olmasını bekler. `pre-commit install` yerel kontrolleri kurar
 (`.pre-commit-config.yaml`); Dependabot haftalık güncelleme açar.
