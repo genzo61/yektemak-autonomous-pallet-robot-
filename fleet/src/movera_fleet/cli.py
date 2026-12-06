@@ -35,6 +35,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--fresh-db", dest="fresh_db", action="store_true", default=None)
     ap.add_argument("--mode", choices=["manual", "auto", "erp"])
     ap.add_argument("--auto", dest="auto_start", action="store_true", default=None)
+    ap.add_argument(
+        "--robots", dest="robot_count", type=int, default=0, help="Config'deki ilk N robotu kullan (0 = hepsi)"
+    )
     ap.add_argument("--host", dest="api_host")
     ap.add_argument("--port", dest="api_port", type=int)
     ap.add_argument("--panel-dir", dest="panel_dir")
@@ -109,8 +112,11 @@ async def serve(settings: FleetSettings) -> None:
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    overrides = {k: v for k, v in vars(args).items() if k not in ("config", "log_level")}
+    overrides = {k: v for k, v in vars(args).items() if k not in ("config", "log_level", "robot_count")}
     settings = FleetSettings.load(args.config, **overrides)
+    if args.robot_count > 0:
+        settings.robots = settings.robots[: args.robot_count]
+        settings.homes = settings.homes[: args.robot_count]
     asyncio.run(serve(settings))
 
 
