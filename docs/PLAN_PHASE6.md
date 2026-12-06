@@ -26,8 +26,8 @@
    (kind `webhook_dead`) ve abone bir sonraki olaya geçer. ERP boşluğu `seq` atlamasından anlar ve
    `GET /events?after_seq=` ile doldurur (mock ERP bunu yapar). Test: dead sonrası sonraki olay gönderilir,
    alarm oluşur, mock ERP boşluğu doldurur.
-7. **Payload:** `src/yektemak_description/config/profiles/{small,port_large}.yaml` dosyalarına `payload_kg`
-   eklenir, `yektemak_tasks/robot_profile.py` ile okunur (mevcut `test_robot_profile.py`'ye test eklenir);
+7. **Payload:** `src/movera_description/config/profiles/{small,port_large}.yaml` dosyalarına `payload_kg`
+   eklenir, `movera_tasks/robot_profile.py` ile okunur (mevcut `test_robot_profile.py`'ye test eklenir);
    fleet_manager robot bazlı `capacities={robot: payload_kg}` olarak core'a verir. Doğrulama: hiçbir robot
    taşıyamıyorsa (veya istenen robot taşıyamıyorsa) 409 `OVERWEIGHT`; dispatch kapasiteyi aşan robotu seçmez.
    `light_fleet` için de parametre. Test: ağır palet sadece büyük robota atanır.
@@ -79,7 +79,7 @@ Ek bulgular (plana dahil edildi):
    v1 fleet_api (ayrı düğüm, topic tabanlı) aynen çalışır.
 ```
 
-Yeni dosyalar hepsi `src/yektemak_fleet/yektemak_fleet/` altında ve **ROS bağımsız**:
+Yeni dosyalar hepsi `src/movera_fleet_bridge/movera_fleet_bridge/` altında ve **ROS bağımsız**:
 `fleet_store.py`, `fleet_service.py`, `api_v2.py`, `auth.py`, `events.py` (zarf + webhook + mqtt), `locations.py`.
 `fleet_core.py`'ye ağ/DB kodu girmez; sadece `store` arayüzünü (duck-typed) çağırır.
 
@@ -219,7 +219,7 @@ Dispatch: kuyruktaki görevler `(-priority, deadline or ∞, created)` ile sıra
 Zarf (CloudEvents'ten esinli, adaptörlerden bağımsız):
 ```json
 {"id": "evt_8f2c…", "seq": 1042, "type": "order.delivered", "spec": "1.0",
- "occurred_at": "2026-11-21T12:00:03.120Z", "site": "PORT01", "source": "yektemak-fleet",
+ "occurred_at": "2026-11-21T12:00:03.120Z", "site": "PORT01", "source": "movera-fleet",
  "data": {"order_id": "T57", "external_ref": "SO-…", "state": "done", "robot": "robot2",
           "pallet": {"id": "pallet_3", "sku": "…", "lot": "…", "weight_kg": 640},
           "from": {"station": "GATE_3", "erp_location": "PRT-GATE-03"},
@@ -237,11 +237,11 @@ Teslim:
   abone başına **seq sırasıyla**, başarısızlıkta sıra bloklanır (ERP'de picked→delivered sırası korunur).
   Retry: `min(base·2^n, max) ± %20 jitter` (2 s → 5 dk), `max_attempts` (varsayılan 20) sonra `dead` + alarm
   ve **sıradaki olaya geçilir** (rev.2 #6); admin retry ucu. 2xx = başarılı; 4xx (408/429 hariç) kalıcı hata.
-- Başlıklar: `X-Yektemak-Event`, `X-Yektemak-Delivery` (=event id), `X-Yektemak-Timestamp`,
-  `X-Yektemak-Signature: sha256=<hex(HMAC_SHA256(secret, f"{ts}.{body}"))>`. Alıcı ±5 dk zaman penceresi ve
+- Başlıklar: `X-Movera-Event`, `X-Movera-Delivery` (=event id), `X-Movera-Timestamp`,
+  `X-Movera-Signature: sha256=<hex(HMAC_SHA256(secret, f"{ts}.{body}"))>`. Alıcı ±5 dk zaman penceresi ve
   `hmac.compare_digest` ile doğrular; teslim en-az-bir-kez, alıcı `id` ile tekilleştirir.
 - MQTT: `mqtt.enabled:=false` varsayılan; açıksa outbox'ta `mqtt` abonesi, `paho-mqtt` yoksa açıklayıcı hata ile
-  devre dışı. Konu `yektemak/<site>/events/<type>`, QoS 1.
+  devre dışı. Konu `movera/<site>/events/<type>`, QoS 1.
 
 ## 7. Lokasyon eşleme (F), güvenlik (G), ajan değişiklikleri
 **Eşleme:** ayrı dosya `config/erp_locations.yaml` (+ `port_erp_locations.yaml`): `site: PORT01`,
@@ -249,11 +249,11 @@ Teslim:
 müşteriye özel. Eşlenmemiş istasyon `erp_location: null`; çift kod açılışta hata. API ve olaylar ikisini de taşır.
 
 **Güvenlik:**
-- Anahtarlar `YEKTEMAK_API_KEYS_FILE` (varsayılan `~/.config/yektemak/api_keys.yaml`, git dışı) ya da
-  `YEKTEMAK_API_KEYS` env. Dosyada **SHA-256 özetleri** + rol + ad saklanır; `tools/gen_api_key.py` anahtar ve
+- Anahtarlar `MOVERA_API_KEYS_FILE` (varsayılan `~/.config/movera/api_keys.yaml`, git dışı) ya da
+  `MOVERA_API_KEYS` env. Dosyada **SHA-256 özetleri** + rol + ad saklanır; `tools/gen_api_key.py` anahtar ve
   satırı üretir. Karşılaştırma `hmac.compare_digest`. Anahtar yoksa v2 başlamaz (açık hata mesajı).
 - Roller hiyerarşik: `erp < operator < admin`. Anahtarsız → 401 (`WWW-Authenticate: Bearer`), düşük rol → 403.
-- Webhook gizli anahtarları `~/.config/yektemak/webhooks.yaml` (url, secret, events filtresi).
+- Webhook gizli anahtarları `~/.config/movera/webhooks.yaml` (url, secret, events filtresi).
 - CORS: `cors_origins` listesi; eşleşmeyen origin'e başlık yok; OPTIONS preflight.
 - v2 varsayılan bağlama `127.0.0.1`; dışa açmak için `api_host:=0.0.0.0` + TLS'li reverse proxy (doküman).
 - v1 `fleet_api`: davranış aynı, ama `host` (varsayılan **127.0.0.1**) ve `cors_origins` parametreleri eklenir;
@@ -274,7 +274,7 @@ güvenli noktada `MissionError("iptal")` ile keser); durum mesajına `task_id` v
 - Siparişi kendi defterinden üretir (dolu → boş lokasyon), her siparişte Idempotency-Key, ağ hatasında aynı
   anahtarla tekrar dener.
 - `reconcile()`: defter ile `GET /pallets` karşılaştırması, fark listesi döner.
-- Uçtan uca test `src/yektemak_fleet/test/test_erp_e2e.py`: FleetService + geçici sqlite + gerçek HTTP (port 0) +
+- Uçtan uca test `src/movera_fleet_bridge/test/test_erp_e2e.py`: FleetService + geçici sqlite + gerçek HTTP (port 0) +
   sahte saat + `FakeAgent`'lar (`test/fakes.py`, ajan protokolünü taklit eder: statüde loaded, sonuçta picked/code).
   Senaryo: ≥20 sipariş; 1 başarısız bırakma → alarm → relocate; 1 çalışan görev iptali; 1 yeniden başlatma
   (servis kapatılır, aynı DB ile yeniden kurulur, yarım görev uzlaştırılır); 1 webhook kesintisi (alıcı N tur 503,
@@ -282,7 +282,7 @@ güvenli noktada `MissionError("iptal")` ile keser); durum mesajına `task_id` v
 
 ## 9. Uygulama sırası (dal `erp-integration`, her adım ayrı commit, her adım sonunda tüm testler)
 
-Testler: `python3 -m pytest src/yektemak_fleet/test src/yektemak_extensions/test src/yektemak_tasks/test src/yektemak_gnss/test src/yektemak_autopilot/test -q`
+Testler: `python3 -m pytest src/movera_fleet_bridge/test src/movera_extensions/test src/movera_tasks/test src/movera_gnss/test src/movera_autopilot/test -q`
 
 | Adım | Dosyalar | Yeni testler |
 |---|---|---|
@@ -335,14 +335,14 @@ e-stop/dispatch yayını → Adım 6; (8) → Adım 9 dokümanı.
 - Ekranlar: genel bakış (harita + KPI), siparişler, alarm merkezi + palet kurtarma sihirbazı, robotlar, envanter,
   entegrasyon sağlığı (admin), analitik. Zorunlu: her ekranda onaylı GENEL ACİL STOP, e-stop bandı, dispatch
   duraklatıldı bandı + onay, rol bazlı görünüm, bayat veri uyarısı, TR/EN i18n, koyu/açık tema, dokunmatik hedefler.
-- Teknik: mevcut React+Vite, çıktı `src/yektemak_fleet/web`; canlı durum rosbridge, aksiyonlar API v2;
+- Teknik: mevcut React+Vite, çıktı `src/movera_fleet_bridge/web`; canlı durum rosbridge, aksiyonlar API v2;
   ağır kütüphane gerekçesiz yok, bundle boyutu raporu; Vitest bileşen testleri; eski panelin tüm yetenekleri korunur.
 - Sonunda ekran görüntüleri `docs/images/`, README, PR `dashboard-v2 → erp-integration` (push öncesi onay).
 - Bu ek ayrı bir oturumda/fazda uygulanır.
 
 ## Doğrulama (uygulama sırasında)
 - Her adım: tüm pytest paketleri; sayı raporlanır (eski + yeni).
-- Adım 6: `colcon build --packages-select yektemak_fleet yektemak_extensions yektemak_tasks`, `light_fleet`
+- Adım 6: `colcon build --packages-select movera_fleet_bridge movera_extensions movera_tasks`, `light_fleet`
   launch'ı log dosyasına yönlendirilmiş şekilde, curl ile: anahtarsız 401, POST 201, aynı anahtarla tekrar
   201 replay, DELETE, fleet_manager'ı öldürüp başlatınca `GET /orders/{id}` aynı. Gazebo testi gerekirse
   `gui:=false`, 1 robot.

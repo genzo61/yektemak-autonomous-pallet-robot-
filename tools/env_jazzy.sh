@@ -1,8 +1,8 @@
 # ROS 2 Jazzy + Gazebo Harmonic calisma ortami. Kullanim:  source tools/env_jazzy.sh
 # Hibrit (Intel + NVIDIA, PRIME on-demand) dizustunde Gazebo ve RViz'i NVIDIA'da calistirir.
 source /opt/ros/jazzy/setup.bash
-_YK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-[[ -f "$_YK_ROOT/install/setup.bash" ]] && source "$_YK_ROOT/install/setup.bash"
+_MOVERA_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+[[ -f "$_MOVERA_ROOT/install/setup.bash" ]] && source "$_MOVERA_ROOT/install/setup.bash"
 
 if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   export __NV_PRIME_RENDER_OFFLOAD=1
@@ -23,8 +23,8 @@ export CYCLONEDDS_URI="${CYCLONEDDS_URI:-<CycloneDDS><Domain><General><Interface
 export QT_QPA_PLATFORM=xcb
 export GZ_VERSION=harmonic
 # Kendi modellerimiz ve eklentilerimiz
-if [[ -d "$_YK_ROOT/install" ]]; then
-  export GZ_SIM_RESOURCE_PATH="$_YK_ROOT/install/yektemak_gazebo/share/yektemak_gazebo/models:$_YK_ROOT/install/yektemak_description/share:${GZ_SIM_RESOURCE_PATH:-}"
-  export GZ_SIM_SYSTEM_PLUGIN_PATH="$_YK_ROOT/install/yektemak_gazebo_plugins/lib:${GZ_SIM_SYSTEM_PLUGIN_PATH:-}"
+if [[ -d "$_MOVERA_ROOT/install" ]]; then
+  export GZ_SIM_RESOURCE_PATH="$_MOVERA_ROOT/install/movera_gazebo/share/movera_gazebo/models:$_MOVERA_ROOT/install/movera_description/share:${GZ_SIM_RESOURCE_PATH:-}"
+  export GZ_SIM_SYSTEM_PLUGIN_PATH="$_MOVERA_ROOT/install/movera_gazebo_plugins/lib:${GZ_SIM_SYSTEM_PLUGIN_PATH:-}"
 fi
-unset _YK_ROOT
+unset _MOVERA_ROOT

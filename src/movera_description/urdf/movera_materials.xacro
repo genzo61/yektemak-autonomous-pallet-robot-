@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <material name="movera_blue">
+    <color rgba="0.10 0.35 0.80 1.0"/>
+  </material>
+
+  <!-- Govde rengi body_color argumanindan (Gazebo Harmonic URDF rengini kullanir;
+       Classic Gazebo/Renk malzeme scriptleri artik yok). -->
+  <xacro:property name="body_rgba_map" value="${dict(Blue='0.10 0.35 0.80 1.0', Orange='0.95 0.45 0.05 1.0', Green='0.10 0.60 0.20 1.0', Red='0.80 0.10 0.10 1.0', Purple='0.50 0.20 0.70 1.0', Yellow='0.95 0.80 0.05 1.0', Grey='0.50 0.50 0.50 1.0', White='0.90 0.90 0.90 1.0')}"/>
+  <material name="movera_body">
+    <color rgba="${body_rgba_map.get(body_color, '0.10 0.35 0.80 1.0')}"/>
+  </material>
+
+  <material name="movera_dark">
+    <color rgba="0.12 0.12 0.12 1.0"/>
+  </material>
+
+  <material name="movera_gray">
+    <color rgba="0.45 0.45 0.45 1.0"/>
+  </material>
+
+  <material name="movera_red">
+    <color rgba="0.80 0.10 0.10 1.0"/>
+  </material>
+
+  <material name="movera_yellow">
+    <color rgba="0.95 0.70 0.05 1.0"/>
+  </material>
+
+</robot>

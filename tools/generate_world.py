@@ -2,11 +2,11 @@
 
 Dunyayi degistirmek icin bu dosyadaki olculeri/konumlari duzenleyip calistirin:
     python3 tools/generate_world.py
-Istasyon konumlarini degistirirseniz yektemak_tasks/config/mission.yaml'i de
+Istasyon konumlarini degistirirseniz movera_tasks/config/mission.yaml'i de
 guncelleyin ve haritayi yeniden cikarin.
 """
 import os
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "yektemak_gazebo")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "movera_gazebo")
 
 def box_inertia(m, x, y, z):
     return m*(y*y+z*z)/12, m*(x*x+z*z)/12, m*(x*x+y*y)/12
@@ -38,7 +38,7 @@ def model_config(name, desc):
   <name>{name}</name>
   <version>1.0</version>
   <sdf version="1.6">model.sdf</sdf>
-  <author><name>Yektemak</name></author>
+  <author><name>Movera</name></author>
   <description>{desc}</description>
 </model>
 """
@@ -66,11 +66,11 @@ for ix, x in enumerate([-0.275, 0.275]):
 m = 55.0
 ixx, iyy, izz = box_inertia(m, 1.2, 0.8, 0.85)
 pallet = f"""<?xml version="1.0"?>
-<!-- Yektemak palet modeli: 1.20 x 0.80 m, iki raylı, üstünde yük.
+<!-- Movera palet modeli: 1.20 x 0.80 m, iki raylı, üstünde yük.
      Rayların iç aralığı 0.60 m; robot (tekerlerle 0.48 m) bu boşluğa girer.
      Tablanın alt yüzü yerden 0.23 m yukarıda. -->
 <sdf version="1.6">
-  <model name="yektemak_pallet">
+  <model name="movera_pallet">
     <static>false</static>
     <link name="pallet_link">
       <inertial>
@@ -82,9 +82,9 @@ pallet = f"""<?xml version="1.0"?>
   </model>
 </sdf>
 """
-write(f"{ROOT}/models/yektemak_pallet/model.sdf", pallet)
-write(f"{ROOT}/models/yektemak_pallet/model.config",
-      model_config("yektemak_pallet", "Yuklu, iki rayli palet"))
+write(f"{ROOT}/models/movera_pallet/model.sdf", pallet)
+write(f"{ROOT}/models/movera_pallet/model.config",
+      model_config("movera_pallet", "Yuklu, iki rayli palet"))
 
 # ---------------------------------------------------------------- RAF
 STEEL = (0.20, 0.32, 0.62); BEAM = (0.95, 0.45, 0.08); SHELF = (0.62, 0.64, 0.66)
@@ -113,16 +113,16 @@ for sx in (-1, 1):
 rack = f"""<?xml version="1.0"?>
 <!-- Depo rafı: 4.0 x 1.1 m, 3 kat. Zemindeki sarı bariyerler LiDAR yüksekliğinde. -->
 <sdf version="1.6">
-  <model name="yektemak_warehouse_rack">
+  <model name="movera_warehouse_rack">
     <static>true</static>
     <link name="rack_link">
 {parts}    </link>
   </model>
 </sdf>
 """
-write(f"{ROOT}/models/yektemak_warehouse_rack/model.sdf", rack)
-write(f"{ROOT}/models/yektemak_warehouse_rack/model.config",
-      model_config("yektemak_warehouse_rack", "Uc katli depo rafi"))
+write(f"{ROOT}/models/movera_warehouse_rack/model.sdf", rack)
+write(f"{ROOT}/models/movera_warehouse_rack/model.config",
+      model_config("movera_warehouse_rack", "Uc katli depo rafi"))
 
 # ---------------------------------------------------------------- DÜNYA
 WALL = (0.80, 0.80, 0.76)
@@ -165,20 +165,20 @@ def include(uri, name, x, y, yaw=0.0):
             f"      <pose>{x} {y} 0 0 0 {yaw}</pose>\n    </include>\n")
 racks = ""
 for i, (x, y) in enumerate([(5.5, 3.0), (10.5, 3.0), (5.5, -3.0), (10.5, -3.0)]):
-    racks += include("yektemak_warehouse_rack", f"rack_{i+1}", x, y)
-pallets = include("yektemak_pallet", "pallet_1", 3.0, 1.5) + include("yektemak_pallet", "pallet_2", 3.0, -1.5)
+    racks += include("movera_warehouse_rack", f"rack_{i+1}", x, y)
+pallets = include("movera_pallet", "pallet_1", 3.0, 1.5) + include("movera_pallet", "pallet_2", 3.0, -1.5)
 
 world = f"""<?xml version="1.0"?>
 <!--
-  Yektemak depo dünyası (20 x 12 m)
+  Movera depo dünyası (20 x 12 m)
     - Robot park alanı : (0, 0)
     - Alma istasyonları (yeşil)  : pick_1 (3.0, 1.5), pick_2 (3.0, -1.5)
     - Bırakma istasyonları (mavi): drop_1 (14.5, 1.5), drop_2 (14.5, -1.5)
     - 4 raf, 3 kolon, ana koridor genişliği ~4.7 m
-  Konumlar yektemak_tasks/config/mission.yaml ile aynı olmalı.
+  Konumlar movera_tasks/config/mission.yaml ile aynı olmalı.
 -->
 <sdf version="1.9">
-  <world name="yektemak_warehouse">
+  <world name="movera_warehouse">
 
     <gravity>0 0 -9.81</gravity>
 

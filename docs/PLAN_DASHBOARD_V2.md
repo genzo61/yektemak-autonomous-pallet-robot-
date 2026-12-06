@@ -39,7 +39,7 @@
 | **HttpOnly çerezde kısa ömürlü oturum, aynı köken (seçilen)** | JS çereze erişemez, böylece XSS ile çalınamaz. SameSite=Strict + mutasyonlarda zorunlu `X-Requested-With` başlığı CSRF'yi kapatır. Aynı köken olduğu için CORS gerekmez. Kullanıcı adresi değişmez: http://localhost:8080 |
 
 **Ayrıntılar:**
-- **Kullanıcılar:** `~/.config/yektemak/users.yaml` dosyasında tutulur (git dışı). Parolalar PBKDF2-SHA256 ile saklanır (stdlib `hashlib.pbkdf2_hmac`, 200 000 tur, kullanıcı başına salt). Kullanıcı eklemek için `tools/add_user.py <ad> <rol>` kullanılır.
+- **Kullanıcılar:** `~/.config/movera/users.yaml` dosyasında tutulur (git dışı). Parolalar PBKDF2-SHA256 ile saklanır (stdlib `hashlib.pbkdf2_hmac`, 200 000 tur, kullanıcı başına salt). Kullanıcı eklemek için `tools/add_user.py <ad> <rol>` kullanılır.
 - **Roller:** Mevcut `erp < operator < admin` hiyerarşisi kullanılır. Panel kullanıcısı çoğunlukla `operator` ya da `admin` olur; `erp` rolü panelde siparişleri görür ve oluşturabilir, ama operasyon butonları görünmez.
 - **Oturum ömrü:** Oturum sqlite'ta tutulur (yeni migration v2, `sessions` tablosu). Sunucu token'ın kendisini değil SHA-256 özetini saklar. Mutlak süre 12 saat, hareketsizlik süresi 30 dk. `POST /api/v2/auth/logout` oturumu siler. Filo yeniden başlarsa oturumlar korunur.
 - **Kaba kuvvet koruması:** Aynı IP'den dakikada 5 başarısız denemeden sonra 60 sn bekleme.
@@ -205,7 +205,7 @@ dashboard/src/
 | 8 | Entegrasyon sağlığı + Analitik | vitest: grafik veri dönüşümü |
 | 9 | Erişilebilirlik ve son rötuş; paket boyutu raporu; ekran görüntüleri (başsız Chrome, `docs/images/panel_v2_*.png`); README; PR `dashboard-v2 → erp-integration` (**push öncesi onay**) | tümü + `light_fleet` ile canlı kontrol |
 
-Her adım sonunda: pytest (bütün paketler) + vitest + `npm run build` + `colcon build --packages-select yektemak_fleet`.
+Her adım sonunda: pytest (bütün paketler) + vitest + `npm run build` + `colcon build --packages-select movera_fleet_bridge`.
 
 ## 8. Riskler
 
@@ -234,7 +234,7 @@ Her adım sonunda: pytest (bütün paketler) + vitest + `npm run build` + `colco
 ## 10. Onay için sorular
 
 1. `POST /admin/auto` (otomatik üretim anahtarı) panelde **operator** rolüne açılsın mı? Önerim: evet.
-2. Panel kullanıcıları `~/.config/yektemak/users.yaml` + `tools/add_user.py` ile yönetilsin mi? Panelden kullanıcı yönetimi bu fazda yok.
+2. Panel kullanıcıları `~/.config/movera/users.yaml` + `tools/add_user.py` ile yönetilsin mi? Panelden kullanıcı yönetimi bu fazda yok.
 3. Canlı veri için SSE (R1, adım 10) bu fazda yapılsın mı, yoksa sonraya mı kalsın? Önerim: sonraya; önce ekranlar.
 
 ## Uygulama notları

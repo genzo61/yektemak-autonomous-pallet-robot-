@@ -40,3 +40,23 @@ webhooks*.yaml
 *.db
 *.db-wal
 *.db-shm
+
+# Python araclari (fleet/)
+.venv/
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node
+node_modules/
+dist/
+
+# yerel ortam degiskenleri
+.env
+
+# Web paneli ve mobil uygulama ayri repolarda; yerel kopyalari buraya klonlanabilir
+/web/
+/mobile/

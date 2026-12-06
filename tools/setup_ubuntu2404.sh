@@ -47,7 +47,7 @@ apt-get install -y \
   ros-jazzy-xacro ros-jazzy-joint-state-publisher ros-jazzy-joint-state-publisher-gui \
   ros-jazzy-teleop-twist-keyboard ros-jazzy-geographic-msgs \
   ros-jazzy-mavros ros-jazzy-mavros-extras \
-  python3-numpy python3-scipy python3-yaml python3-pytest \
+  python3-numpy python3-scipy python3-yaml python3-pytest python3-websockets \
   python3-paho-mqtt python3-pil python3-colcon-common-extensions \
   nodejs npm
 
@@ -57,6 +57,9 @@ echo "==> MAVROS GeographicLib veri setleri"
 echo "==> rosdep"
 [[ -f /etc/ros/rosdep/sources.list.d/20-default.list ]] || rosdep init
 sudo -u "$TARGET_USER" rosdep update
+
+echo "==> uv (filo backend'i fleet/ icin)"
+sudo -u "$TARGET_USER" bash -c 'command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh'
 
 echo
 echo "Kurulum bitti."

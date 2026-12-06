@@ -1,4 +1,4 @@
-"""Yektemak LIMAN sahasi uretici (acik alan, RTK-GNSS senaryosu).
+"""Movera LIMAN sahasi uretici (acik alan, RTK-GNSS senaryosu).
 
 64 x 40 m acik liman sahasi:
     GIRIS KAPISI (GATE, tirdan gelen paletler)
@@ -10,11 +10,11 @@ Ayrica 3 sarj istasyonu (CH), ofis, isik direkleri, cevre citi, gemi ve kren.
 Calistir:  python3 tools/generate_port.py            (iki profil birden)
            python3 tools/generate_port.py --profile port_large
 Uretilenler (profil small / port_large):
-    src/yektemak_gazebo/worlds/port.world  |  port_large.world
-    src/yektemak_fleet/config/port_stations.yaml  |  port_large_stations.yaml
-    src/yektemak_gazebo/models/yektemak_skid/       (buyuk profilin yuk modeli)
-    src/yektemak_navigation/maps/port.pgm + port.yaml   (ortak: istasyon duzeni haritayi degistirmez)
-    dashboard/public/port.png + port.json                (panel haritasi)
+    src/movera_gazebo/worlds/port.world  |  port_large.world
+    src/movera_fleet_bridge/config/port_stations.yaml  |  port_large_stations.yaml
+    src/movera_gazebo/models/movera_skid/       (buyuk profilin yuk modeli)
+    src/movera_navigation/maps/port.pgm + port.yaml   (ortak: istasyon duzeni haritayi degistirmez)
+    <panel>/public/port.png + port.json            (panel haritasi; MOVERA_WEB_DIR, varsayilan web/)
 
 Istasyon duzeni robot profilinden turetilir: istasyonlar arasi mesafe en az
 yuk uzunlugu + yuklu donus capi, bolgeler ve bekleme noktalari hazirlik
@@ -37,8 +37,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 SRC = os.path.join(ROOT, "src")
 PI2 = math.pi / 2
-sys.path.insert(0, os.path.join(SRC, "yektemak_tasks"))
-from yektemak_tasks.robot_profile import derive, load_profile, port_world_name  # noqa: E402
+sys.path.insert(0, os.path.join(SRC, "movera_tasks"))
+from movera_tasks.robot_profile import derive, load_profile, port_world_name  # noqa: E402
 
 X0, X1, Y0, Y1 = -4.0, 60.0, -20.0, 20.0
 QUAY_Y = 19.7                 # rihtim kenari (kuzey)
@@ -328,26 +328,29 @@ def rasterize():
                 lx, ly = c * wx + s * wy, -s * wx + c * wy
                 if abs(lx) <= hx + RES / 2 and abs(ly) <= hy + RES / 2:
                     img[(H - 1 - j) * W + i] = 0
-    pgm = os.path.join(SRC, "yektemak_navigation", "maps", "port.pgm")
+    pgm = os.path.join(SRC, "movera_navigation", "maps", "port.pgm")
     with open(pgm, "wb") as f:
         f.write(f"P5\n{W} {H}\n255\n".encode())
         f.write(bytes(img))
-    with open(os.path.join(SRC, "yektemak_navigation", "maps", "port.yaml"), "w") as f:
+    with open(os.path.join(SRC, "movera_navigation", "maps", "port.yaml"), "w") as f:
         f.write(f"image: port.pgm\nmode: trinary\nresolution: {RES}\norigin: [{X0}, {Y0}, 0]\n"
                 "negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n\n"
                 "# tools/generate_port.py ile dunya geometrisinden uretildi (LiDAR yuksekligindeki engeller).\n")
-    # Panel icin saydam PNG
-    try:
-        from PIL import Image
-        im = Image.frombytes("L", (W, H), bytes(img))
-        rgba = Image.new("RGBA", (W, H))
-        rgba.putdata([(38, 48, 58, 255) if v < 50 else (255, 255, 255, 0) for v in im.getdata()])
-        pub = os.path.join(ROOT, "dashboard", "public")
-        rgba.save(os.path.join(pub, "port.png"))
-        json.dump({"origin": [X0, Y0], "resolution": RES, "width": W, "height": H},
-                  open(os.path.join(pub, "port.json"), "w"))
-    except ImportError:
-        print("PIL yok: panel haritasi uretilmedi")
+    # Panel icin saydam PNG. Panel ayri repoda (Fleet_Manegment_Web): MOVERA_WEB_DIR ya da web/ kopyasi.
+    pub = os.path.join(os.environ.get("MOVERA_WEB_DIR") or os.path.join(ROOT, "web"), "public")
+    if not os.path.isdir(pub):
+        print(f"panel klasoru yok ({pub}): panel haritasi uretilmedi (MOVERA_WEB_DIR ile verin)")
+    else:
+        try:
+            from PIL import Image
+            im = Image.frombytes("L", (W, H), bytes(img))
+            rgba = Image.new("RGBA", (W, H))
+            rgba.putdata([(38, 48, 58, 255) if v < 50 else (255, 255, 255, 0) for v in im.getdata()])
+            rgba.save(os.path.join(pub, "port.png"))
+            json.dump({"origin": [X0, Y0], "resolution": RES, "width": W, "height": H},
+                      open(os.path.join(pub, "port.json"), "w"))
+        except ImportError:
+            print("PIL yok: panel haritasi uretilmedi")
     print(f"harita: {W}x{H}, {len(OBST)} engel")
 
 
@@ -359,7 +362,7 @@ def write_world():
     world = f"""<?xml version="1.0"?>
 <!-- tools/generate_port.py ile uretildi. Elle duzenlemek yerine uretici dosyayi degistirin. -->
 <sdf version="1.9">
-  <world name="yektemak_port">
+  <world name="movera_port">
     <gravity>0 0 -9.81</gravity>
     <spherical_coordinates>
       <surface_model>EARTH_WGS84</surface_model>
@@ -416,7 +419,7 @@ def write_world():
   </world>
 </sdf>
 """
-    open(os.path.join(SRC, "yektemak_gazebo", "worlds", f"{world_name()}.world"), "w").write(world)
+    open(os.path.join(SRC, "movera_gazebo", "worlds", f"{world_name()}.world"), "w").write(world)
 
 
 def write_stations():
@@ -433,7 +436,7 @@ def write_stations():
         "gnss_zones": GNSS_ZONES,
         "wait_points": WAIT_POINTS,
     }
-    path = os.path.join(SRC, "yektemak_fleet", "config", f"{world_name()}_stations.yaml")
+    path = os.path.join(SRC, "movera_fleet_bridge", "config", f"{world_name()}_stations.yaml")
     with open(path, "w") as f:
         f.write("# tools/generate_port.py ile uretildi. Dunya ile ayni olmali.\n")
         yaml.safe_dump(d, f, sort_keys=False, allow_unicode=True)
@@ -456,7 +459,7 @@ def rect_mask(rects, fill_of):
 
 def write_mask(name, W, H, m, mode, note):
     """deger 0..100 -> PGM (koyu = yuksek). trinary: 100 engel; scale: hiz yuzdesi indirimi."""
-    maps = os.path.join(SRC, "yektemak_navigation", "maps")
+    maps = os.path.join(SRC, "movera_navigation", "maps")
     # scale: deger = doluluk x 100 olsun (Nav2 hiz filtresi ornegi gibi 1.0 / 0.0)
     th = (1.0, 0.0) if mode == "scale" else (0.65, 0.196)
     px = bytes(254 if v == 0 else max(0, min(254, int(round(255 - v * 255 / 100.0)))) for v in m)
@@ -555,7 +558,7 @@ def set_layout(profile):
 def write_load_model(profile):
     """Buyuk profilin iki rayli skid/kasa modeli (profildeki olculerle)."""
     ld = profile["load"]
-    if ld["model"] == "yektemak_pallet":
+    if ld["model"] == "movera_pallet":
         return                               # kucuk palet generate_world.py ile uretiliyor
     d = derive(profile)
     L, W, m = ld["length"], ld["width"], ld["mass"]
@@ -610,7 +613,7 @@ def write_load_model(profile):
   </model>
 </sdf>
 """
-    mdir = os.path.join(SRC, "yektemak_gazebo", "models", ld["model"])
+    mdir = os.path.join(SRC, "movera_gazebo", "models", ld["model"])
     os.makedirs(mdir, exist_ok=True)
     open(os.path.join(mdir, "model.sdf"), "w").write(sdf)
     open(os.path.join(mdir, "model.config"), "w").write(

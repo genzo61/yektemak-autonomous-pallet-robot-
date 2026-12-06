@@ -1,0 +1,97 @@
+# Kucuk robot profili (fabrika ve depo). Bugunku degerler.
+# Tek dogruluk kaynagi: URDF, scan_merger, laser_filter, docking, Nav2 footprint
+# ve hizlari, palet baglayici ve yuk modeli bu dosyadan turetilir
+# (movera_tasks/robot_profile.py).
+name: small
+
+# Anma tasima kapasitesi (kg). Filo yoneticisi bu degeri asan paleti bu robota atamaz.
+payload_kg: 500
+
+body:
+  length: 0.80
+  width: 0.38
+  height: 0.10
+  ground_clearance: 0.04
+  mass: 80.0
+
+wheel:
+  radius: 0.10
+  width: 0.05
+  mass: 2.0
+  x: 0.28            # on/arka teker merkezi, govde merkezinden (m)
+  mu: 1.2
+
+lift:
+  length: 0.68
+  width: 0.30
+  height: 0.04
+  mass: 6.0
+  clearance: 0.01    # govde ustu ile platform alti arasi (lift asagida)
+  stroke: 0.18
+  velocity: 0.10
+  effort: 5000.0
+  up: 0.17           # yuk tasirken
+  release: 0.045     # birakmada once bu yukseklige iner, sonra baglanti cozulur
+  # Pozisyon PID'i yuk + platform kutlesinden turetilir:
+  #   kp = m w^2, kd = 2 z w m, ki = ki_ratio kp
+  natural_freq: 26.0
+  damping_ratio: 0.65
+  ki_ratio: 0.2
+
+lidar:
+  height: 0.11       # tarama duzlemi, yerden (m)
+  x_offset: 0.07     # govde ucundan ileri cikinti
+  corner_y: 0.17
+  range_max: 25.0
+
+imu:
+  x: 0.0
+  y: 0.0
+
+# Govde + tekerler + LiDAR kutulari etrafinda (m). Arka LiDAR'siz (front_rear)
+# duzende arka kenar daha kisa.
+footprint:
+  front: 0.53
+  rear_front_rear_layout: 0.42
+  half_width: 0.25
+  loaded_margin: 0.02     # yuk izdusumu + bu pay
+  self_box_margin: 0.03   # scan_merger govde kutusu: footprint + bu pay
+  load_box_margin: 0.06   # yuklu palet kutusu (scan_merger, laser_filter)
+
+load:
+  model: movera_pallet
+  length: 1.20
+  width: 0.80
+  mass: 55.0
+  runner_length: 1.10
+  runner_width: 0.08
+  runner_height: 0.23     # ray yuksekligi = tabla alti
+  inner_gap: 0.60         # raylar arasi bos aciklik
+  deck_thickness: 0.04
+  cargo: [1.10, 0.74, 0.60]
+
+dock:
+  predock_distance: 1.8
+  speed: 0.12
+  gate_lateral: 0.035
+  gate_heading: 0.05
+  undock_distance: 1.3
+  spacing_tolerance: 0.08
+  attach_max_xy: 0.25
+  attach_max_yaw: 0.35
+
+limits:
+  v_max: 0.5
+  v_reverse: 0.3
+  w_max: 0.8
+  acc: 0.35
+  dec: 0.5
+  w_acc: 1.2
+  w_dec: 1.5
+  loaded_speed_percent: 60.0
+  spin_vel: 0.7
+
+battery:
+  per_meter: 0.15
+  idle_per_s: 0.004
+  charge_per_s: 0.6

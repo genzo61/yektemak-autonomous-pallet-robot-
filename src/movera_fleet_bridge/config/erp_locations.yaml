@@ -1,0 +1,17 @@
+# Istasyon <-> ERP lokasyon kodu eslemesi (fabrika senaryosu). Musteriye ozeldir;
+# istasyon dosyalari tools/generate_*.py ile uretildigi icin esleme ayri tutulur.
+# Eslenmemis istasyon API'de erp_location: null doner. Kodlar benzersiz olmali.
+site: FAC01
+locations:
+  IN_1: FAC-IN-01
+  IN_2: FAC-IN-02
+  IN_3: FAC-IN-03
+  ST_1: FAC-ST-01
+  ST_2: FAC-ST-02
+  ST_3: FAC-ST-03
+  ST_4: FAC-ST-04
+  PL_1: FAC-PL-01
+  PL_2: FAC-PL-02
+  OUT_1: FAC-OUT-01
+  OUT_2: FAC-OUT-02
+  OUT_3: FAC-OUT-03

@@ -1,10 +1,10 @@
 # Faz 5 ileri simülasyon modülleri
 
-Faz 5 özellikleri `yektemak_extensions` paketindedir. Normal fabrika demosu
+Faz 5 özellikleri `movera_extensions` paketindedir. Normal fabrika demosu
 değişmeden kalır. Liman demosunda özellikler varsayılan olarak açıktır:
 
 ```bash
-ros2 launch yektemak_bringup port_demo.launch.py \
+ros2 launch movera_bringup port_demo.launch.py \
   profile:=port_large autopilot:=ardupilot extensions:=true actors:=true
 ```
 
@@ -44,7 +44,7 @@ modelleri olmadan algı/API/metrik modüllerini çalıştırır.
   6 Hz) yalnızca `extensions:=true` iken eklenir. Gerçek ArUco/AprilTag tespiti
   için sonraki adım bu görüntüyü `cv2.aruco` ile işlemektir.
 - `fleet_metrics`: görev süresi, robot yolu ve RTK durum sürelerini
-  `/fleet/metrics` ile ve `/tmp/yektemak_metrics.json` dosyasında yayınlar.
+  `/fleet/metrics` ile ve `/tmp/movera_metrics.json` dosyasında yayınlar.
 - `fleet_api`: TOS/WMS benzetimi için port 8090'da REST API sunar.
 - `light_fleet`: Nav2 ve Gazebo olmadan on robotu kinematik olarak simüle eder.
 
@@ -78,16 +78,16 @@ Pixhawk sınır ihlalinde HOLD'a geçer.
 ## Rosbag
 
 ```bash
-ros2 launch yektemak_bringup port_demo.launch.py record:=true
+ros2 launch movera_bringup port_demo.launch.py record:=true
 ```
 
 Seçili filo, TF, odometri, GNSS ve LiDAR topic'leri varsayılan olarak
-`/tmp/yektemak_bag` altına kaydedilir.
+`/tmp/movera_bag` altına kaydedilir.
 
 ## 10 robot hafif simülasyonu
 
 ```bash
-ros2 launch yektemak_extensions light_fleet.launch.py
+ros2 launch movera_extensions light_fleet.launch.py
 ```
 
 İlk beş robot aktif, beş robot yedektir. Yedekler panelde **Yedek** durumunda

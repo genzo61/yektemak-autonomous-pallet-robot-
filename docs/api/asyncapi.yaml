@@ -1,0 +1,139 @@
+asyncapi: 3.0.0
+info:
+  title: Filo canli olaylari
+  version: 2.0.0
+  description: |
+    Filo backend'inin (fleet/, FastAPI) itilen (push) olaylari. REST sozlesmesi: openapi.yaml.
+    Yuk semalari: events.schema.json.
+
+    * **Canli panel/mobil verisi**: `GET /api/v2/ws` WebSocket'i. Kimlik: oturum cerezi, `Authorization:
+      Bearer <api-key>` ya da `?access_token=<api-key>`. Kimliksiz baglanti 4401 koduyla kapatilir.
+      Sunucu once `{"type": "hello", "data": {"user", "role"}}`, sonra her mesaji
+      `{"type": <kanal>, "data": <yuk>}` zarfiyla gonderir. Saklanan (retained) son degerler baglanti
+      acilinca hemen tekrar gonderilir. Istemci mesaj gondermez.
+    * **ROS koprusu**: `GET /api/v2/bridge?token=<bridge_token>` (sadece src/ altindaki fleet_bridge
+      dugumu icin; ic protokol, istemciler kullanmaz). Asagida `bridge*` kanallari.
+    * **ERP olaylari** webhook (HTTP POST, HMAC imzali) ya da MQTT ile itilir; zarf openapi.yaml `Event`.
+defaultContentType: application/json
+
+servers:
+  fleet:
+    host: 'localhost:8091'
+    protocol: ws
+    pathname: /api/v2
+    description: Filo backend'i (panel dinleyicisi acik ise ayni yollar panel portunda da sunulur).
+  mqtt:
+    host: 'localhost:1883'
+    protocol: mqtt
+    description: Opsiyonel MQTT yayini (webhooks.yaml `mqtt.enabled`).
+
+channels:
+  live:
+    address: /ws
+    servers: [{$ref: '#/servers/fleet'}]
+    description: Canli veri. Mesaj tipi `type` alanindan ayirt edilir.
+    messages:
+      hello: {$ref: '#/components/messages/Hello'}
+      fleetState: {$ref: '#/components/messages/FleetState'}
+      robotPlan: {$ref: '#/components/messages/RobotPlan'}
+      fleetMetrics: {$ref: '#/components/messages/FleetMetrics'}
+      fleetPerception: {$ref: '#/components/messages/FleetPerception'}
+      lightStatus: {$ref: '#/components/messages/LightStatus'}
+      fleetEvent: {$ref: '#/components/messages/FleetEventLive'}
+  bridge:
+    address: /bridge
+    servers: [{$ref: '#/servers/fleet'}]
+    description: |
+      ROS koprusu <-> filo. Kopru -> filo: clock {t, gz_ready}, robot_status, task_result, zone_request,
+      command, log ({type, data, t}) ve canli kanallar (robot.plan, fleet.metrics, fleet.perception,
+      fleet.light_status). Filo -> kopru: state, locks, agent_task/agent_cancel {robot, data},
+      estop/hold {robot, on}, sim {cmd}, sim_action {data}. Baglanti acilinca filo latched estop/hold/locks
+      durumunu gonderir. `t` simulasyon saatidir (clock: bridge modunda filo saati).
+    messages:
+      bridgeMessage: {$ref: '#/components/messages/BridgeMessage'}
+  erpEventsMqtt:
+    address: '{prefix}/{site}/events/{type}'
+    servers: [{$ref: '#/servers/mqtt'}]
+    description: 'MQTT konusu `<topic_prefix>/<site|"site">/events/<olay tipi>`, QoS 1. Varsayilan topic_prefix: movera.'
+    parameters:
+      prefix: {description: webhooks.yaml mqtt.topic_prefix}
+      site: {description: 'erp_locations.yaml site kodu (bos ise "site")'}
+      type: {description: 'Olay tipi, ornek order.delivered'}
+    messages:
+      fleetEvent: {$ref: '#/components/messages/FleetEvent'}
+
+operations:
+  receiveLive:
+    action: receive
+    channel: {$ref: '#/channels/live'}
+  bridgeExchange:
+    action: send
+    channel: {$ref: '#/channels/bridge'}
+  receiveErpEventMqtt:
+    action: receive
+    channel: {$ref: '#/channels/erpEventsMqtt'}
+
+components:
+  schemas:
+    Envelope:
+      type: object
+      required: [type, data]
+      properties:
+        type: {type: string}
+        data: {}
+        robot: {type: string, description: Sadece robot.plan}
+  messages:
+    Hello:
+      name: hello
+      payload:
+        allOf: [{$ref: '#/components/schemas/Envelope'}]
+        properties:
+          type: {const: hello}
+          data: {type: object, properties: {user: {type: string}, role: {type: string}}}
+    FleetState:
+      name: fleet.state
+      description: 2 Hz (simulasyon saati), retained.
+      payload:
+        properties: {type: {const: fleet.state}, data: {$ref: 'events.schema.json#/$defs/FleetState'}}
+    RobotPlan:
+      name: robot.plan
+      description: Robot basina retained.
+      payload:
+        properties:
+          type: {const: robot.plan}
+          robot: {type: string}
+          data: {$ref: 'events.schema.json#/$defs/RobotPlan'}
+    FleetMetrics:
+      name: fleet.metrics
+      payload:
+        properties: {type: {const: fleet.metrics}, data: {$ref: 'events.schema.json#/$defs/FleetMetrics'}}
+    FleetPerception:
+      name: fleet.perception
+      payload:
+        properties: {type: {const: fleet.perception}, data: {$ref: 'events.schema.json#/$defs/FleetPerception'}}
+    LightStatus:
+      name: fleet.light_status
+      payload:
+        properties: {type: {const: fleet.light_status}, data: {$ref: 'events.schema.json#/$defs/LightStatus'}}
+    FleetEventLive:
+      name: fleet.event
+      description: ERP olay zarfi canli akista (webhook ile ayni govde).
+      payload:
+        properties: {type: {const: fleet.event}, data: {$ref: 'openapi.yaml#/components/schemas/Event'}}
+    FleetEvent:
+      name: fleet.event
+      description: ERP olay zarfi (openapi.yaml components.schemas.Event). Webhook ile ayni govde.
+      payload: {$ref: 'openapi.yaml#/components/schemas/Event'}
+    BridgeMessage:
+      name: bridge
+      payload:
+        type: object
+        required: [type]
+        properties:
+          type: {type: string}
+          t: {type: number}
+          robot: {type: string}
+          data: {}
+          'on': {type: boolean}
+          cmd: {type: object}
+          gz_ready: {type: boolean}
