@@ -35,6 +35,18 @@ def test_create_and_dispatch_nearest_robot():
     assert assigned == [("robot2", t.id)]          # robot2 IN_1'e daha yakin
     robot, msg = core.outbox[-1]
     assert msg["pick"] == "IN_1" and msg["drop_zone"] == "storage"
+    assert msg["drop_undock"] == "forward"        # varsayilan: paletin altindan ileri gec
+
+
+def test_dead_end_station_undocks_in_reverse():
+    st = {n: dict(s) for n, s in ST["stations"].items()}
+    st["ST_3"]["undock"] = "reverse"              # ornegin acik konteyner: onu cikmaz
+    core = FleetCore(st, {"robot1": "CH_1"}, ST["initial_pallets"], {}, FleetConfig(), Clock())
+    core.on_robot_status({"robot": "robot1", "state": "idle", "x": 0.5, "y": 1.5, "battery": 100})
+    core.create_transport("IN_1", "ST_3")
+    core.dispatch()
+    _, msg = core.outbox[-1]
+    assert msg["drop_undock"] == "reverse" and msg["pick_undock"] == "forward"
 
 
 def test_reject_invalid_tasks():

@@ -91,6 +91,7 @@ class Station:
     pallet: str | None = None      # istasyondaki palet
     reserved_by: str | None = None  # bu istasyonu kullanacak gorev id
     since: float = 0.0                 # palet bu istasyona ne zaman geldi
+    undock: str = "forward"            # birakma sonrasi cikis: forward (paletin altindan gec) | reverse (cikmaz)
 
     @property
     def zone(self):
@@ -211,7 +212,8 @@ class FleetCore:
         self.clock = clock              # sim zamani (ROS saati): zaman asimlari, bekleme sureleri
         self.wall_clock = wall_clock    # duvar saati: ERP teslim saatleri (deadline)
         self.cfg = config
-        self.stations = {n: Station(n, s["x"], s["y"], s["yaw"], s["type"]) for n, s in stations.items()}
+        self.stations = {n: Station(n, s["x"], s["y"], s["yaw"], s["type"],
+                                     undock=s.get("undock", "forward")) for n, s in stations.items()}
         self.pallets: dict[str, Pallet] = {}
         # Yaml'daki ilk paletler sadece ilk acilista (kalici kayit bossa) gecerli
         if store is None or store.is_empty():
@@ -672,6 +674,7 @@ class FleetCore:
                 msg[f"{key}_pose"] = [s.x, s.y, s.yaw]
                 msg[f"{key}_zone"] = s.zone
                 msg[f"{key}_wait"] = self.wait_points.get(s.zone)
+                msg[f"{key}_undock"] = s.undock
         else:
             s = self.stations[t.target]
             msg.update(target=s.name, pose=[s.x, s.y, s.yaw])

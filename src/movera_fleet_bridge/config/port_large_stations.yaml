@@ -62,11 +62,13 @@ stations:
     y: 5.0
     yaw: 0.0
     type: production
+    undock: reverse
   CNT_2:
     x: 41.5
     y: -7.0
     yaw: 0.0
     type: production
+    undock: reverse
   QUAY_1:
     x: 20.5
     y: 15.0

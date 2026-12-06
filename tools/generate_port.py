@@ -422,6 +422,9 @@ def write_world():
     open(os.path.join(SRC, "movera_gazebo", "worlds", f"{world_name()}.world"), "w").write(world)
 
 
+DEAD_END_TYPES = {"production"}   # CNT: istasyonun onunde konteyner ici (cikmaz)
+
+
 def write_stations():
     d = {
         "scenario": "port",
@@ -429,7 +432,9 @@ def write_stations():
         "world": world_name(),
         "profile": PROFILE["name"],
         "datum": DATUM,
-        "stations": {n: {"x": x, "y": y, "yaw": round(yaw, 5), "type": k}
+        # undock: reverse -> palet birakildiktan sonra geri cikilir (onu cikmaz: acik konteyner)
+        "stations": {n: {"x": x, "y": y, "yaw": round(yaw, 5), "type": k,
+                         **({"undock": "reverse"} if k in DEAD_END_TYPES else {})}
                      for n, (x, y, yaw, k) in STATIONS.items()},
         "initial_pallets": {n: f"pallet_{i}" for i, n in enumerate(INITIAL_PALLETS, 1)},
         "zones": {k: {"label": lbl, "rect": list(r)} for k, (lbl, r) in ZONES.items()},

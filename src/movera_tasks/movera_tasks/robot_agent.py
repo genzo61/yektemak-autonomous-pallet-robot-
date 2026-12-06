@@ -346,7 +346,9 @@ class RobotAgent(MissionManager):
             self.move_lift(0.0)
             self.loaded, self.pallet = False, None
             self.say(f"{t['drop']}: paletin altindan cikiliyor")
-            self.drive_straight(self.cfg["undock_distance"], 0.15)
+            # Cikmaz istasyonda (acik konteyner) ileri gitmek robotu konteynerin icine sokar: geri cik
+            sign = -1.0 if t.get("drop_undock") == "reverse" else 1.0
+            self.drive_straight(sign * self.cfg["undock_distance"], 0.15)
             self.under_pallet = False
             self.set_loaded(False)
             self.clearAllCostmaps()
