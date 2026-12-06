@@ -2,6 +2,7 @@
 #   docker compose up --build
 # Panel: http://localhost:8080 (kullanici: admin, parola: MOVERA_ADMIN_PASSWORD). Sadece backend + panel
 # (simulasyonsuz, duvar saati): docker compose up --build fleet web  (MOVERA_FLEET_CLOCK=wall ile).
+# Panel ayri repoda (Fleet_Manegment_Web); yerel kopyadan derlemek icin MOVERA_WEB_CONTEXT=./web verin.
 # Gizli degerler icin .env.example'i .env olarak kopyalayip degistirin.
 name: movera
 
@@ -30,7 +31,7 @@ services:
     expose: ["8091"]
 
   web:
-    build: ./web
+    build: ${MOVERA_WEB_CONTEXT:-https://github.com/genzo61/Fleet_Manegment_Web.git#main}
     image: ${MOVERA_REGISTRY:-ghcr.io/movera}/movera-web:${MOVERA_TAG:-latest}
     restart: unless-stopped
     environment:

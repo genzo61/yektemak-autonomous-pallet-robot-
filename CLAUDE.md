@@ -11,11 +11,12 @@
 - Otonom kodda (src/ altindaki robot yazilimi) sadece isim degisikligi (eski proje adi -> movera,
   paket/repo adi vb.) yapilir; davranis/mantik degisikligi su an YOK.
 - Proje adi MOVERA. Eski ad ("yekte" + "mak") tamamen kaldirildi; `git grep -i` ile bos kalmali.
-- Klasorler bagimsiz kalir (ileride git filter-repo ile ayrilabilsin): web/ ve mobile/ sadece API
-  uzerinden konusur, fleet/ ROS'a bagli degildir, ROS koprusu src/ altinda kalir.
+- Web paneli (genzo61/Fleet_Manegment_Web) ve mobil uygulama (genzo61/Fleet_Manegment_Mobile) ayri
+  repolarda; backend'le sadece API uzerinden konusurlar. fleet/ ROS'a bagli degildir, ROS koprusu src/
+  altinda kalir. API degisince docs/api/openapi.yaml guncellenir, o repolar `npm run sync:api` ile ceker.
 
 # Calisma kurallari (token tasarrufu)
-- Uretilmis dosyalari OKUMA: *.world, maps/*.pgm, web/dist/**, web/node_modules/**, mobile/node_modules/**.
+- Uretilmis dosyalari OKUMA: *.world, maps/*.pgm, web/ ve mobile/ (yerel kopyalar, git disi).
   Degistirmen gerekirse ureticisini (tools/generate_*.py) duzenle.
 - Loglari asla tamamen okuma: ciktiyi dosyaya yonlendir, sadece grep / tail -n 40 ile bak.
 - Simulasyonu gui:=false ile calistir, gerekmedikce 1 robotla test et.

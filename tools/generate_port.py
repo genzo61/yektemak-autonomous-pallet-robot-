@@ -14,7 +14,7 @@ Uretilenler (profil small / port_large):
     src/movera_fleet_bridge/config/port_stations.yaml  |  port_large_stations.yaml
     src/movera_gazebo/models/movera_skid/       (buyuk profilin yuk modeli)
     src/movera_navigation/maps/port.pgm + port.yaml   (ortak: istasyon duzeni haritayi degistirmez)
-    web/public/port.png + port.json                (panel haritasi)
+    <panel>/public/port.png + port.json            (panel haritasi; MOVERA_WEB_DIR, varsayilan web/)
 
 Istasyon duzeni robot profilinden turetilir: istasyonlar arasi mesafe en az
 yuk uzunlugu + yuklu donus capi, bolgeler ve bekleme noktalari hazirlik
@@ -336,18 +336,21 @@ def rasterize():
         f.write(f"image: port.pgm\nmode: trinary\nresolution: {RES}\norigin: [{X0}, {Y0}, 0]\n"
                 "negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n\n"
                 "# tools/generate_port.py ile dunya geometrisinden uretildi (LiDAR yuksekligindeki engeller).\n")
-    # Panel icin saydam PNG
-    try:
-        from PIL import Image
-        im = Image.frombytes("L", (W, H), bytes(img))
-        rgba = Image.new("RGBA", (W, H))
-        rgba.putdata([(38, 48, 58, 255) if v < 50 else (255, 255, 255, 0) for v in im.getdata()])
-        pub = os.path.join(ROOT, "web", "public")
-        rgba.save(os.path.join(pub, "port.png"))
-        json.dump({"origin": [X0, Y0], "resolution": RES, "width": W, "height": H},
-                  open(os.path.join(pub, "port.json"), "w"))
-    except ImportError:
-        print("PIL yok: panel haritasi uretilmedi")
+    # Panel icin saydam PNG. Panel ayri repoda (Fleet_Manegment_Web): MOVERA_WEB_DIR ya da web/ kopyasi.
+    pub = os.path.join(os.environ.get("MOVERA_WEB_DIR") or os.path.join(ROOT, "web"), "public")
+    if not os.path.isdir(pub):
+        print(f"panel klasoru yok ({pub}): panel haritasi uretilmedi (MOVERA_WEB_DIR ile verin)")
+    else:
+        try:
+            from PIL import Image
+            im = Image.frombytes("L", (W, H), bytes(img))
+            rgba = Image.new("RGBA", (W, H))
+            rgba.putdata([(38, 48, 58, 255) if v < 50 else (255, 255, 255, 0) for v in im.getdata()])
+            rgba.save(os.path.join(pub, "port.png"))
+            json.dump({"origin": [X0, Y0], "resolution": RES, "width": W, "height": H},
+                      open(os.path.join(pub, "port.json"), "w"))
+        except ImportError:
+            print("PIL yok: panel haritasi uretilmedi")
     print(f"harita: {W}x{H}, {len(OBST)} engel")
 
 

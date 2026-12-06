@@ -1,4 +1,4 @@
-# Movera CI: klasor basina ayri isler (fleet / web / mobile / ros). Yol filtreleri yalniz degisen
+# Movera CI: klasor basina ayri isler (fleet / ros). Web paneli ve mobil uygulama kendi repolarinda. Yol filtreleri yalniz degisen
 # parcalari calistirir. Her is: lint + tip kontrolu + test (+ Docker imaji). main ve movera dallarina
 # push'ta imajlar GHCR'a (ghcr.io/<sahip>/movera-<parca>) yayinlanir; PR'larda sadece derlenir.
 name: ci
@@ -31,8 +31,6 @@ jobs:
       pull-requests: read
     outputs:
       fleet: ${{ steps.filter.outputs.fleet }}
-      web: ${{ steps.filter.outputs.web }}
-      mobile: ${{ steps.filter.outputs.mobile }}
       ros: ${{ steps.filter.outputs.ros }}
       compose: ${{ steps.filter.outputs.compose }}
     steps:
@@ -43,15 +41,6 @@ jobs:
           filters: |
             fleet:
               - 'fleet/**'
-              - 'docs/api/**'
-              - '.github/workflows/ci.yml'
-            web:
-              - 'web/**'
-              - 'fleet/**'
-              - 'docs/api/**'
-              - '.github/workflows/ci.yml'
-            mobile:
-              - 'mobile/**'
               - 'docs/api/**'
               - '.github/workflows/ci.yml'
             ros:
@@ -103,86 +92,6 @@ jobs:
           context: fleet
           push: ${{ env.PUSH_IMAGES }}
           token: ${{ secrets.GITHUB_TOKEN }}
-
-  web:
-    needs: changes
-    if: needs.changes.outputs.web == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: Uretilmis API istemcisi guncel mi
-        run: |
-          npm run gen:api
-          git diff --exit-code -- src/api/generated
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: fleet/uv.lock
-      - name: Playwright (gercek filo backend'i)
-        run: |
-          npx playwright install --with-deps chromium
-          npm run test:e2e
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: playwright-report
-          path: web/playwright-report
-          if-no-files-found: ignore
-      - name: Docker imaji
-        uses: ./.github/actions/docker-image
-        with:
-          name: movera-web
-          context: web
-          push: ${{ env.PUSH_IMAGES }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  mobile:
-    needs: changes
-    if: needs.changes.outputs.mobile == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: mobile
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - run: npm ci
-      - name: Uretilmis API istemcisi guncel mi
-        run: |
-          npm run gen:api
-          git diff --exit-code -- src/api/generated
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run test:ci
-      - name: Android paketi derlenir mi (Metro + Hermes)
-        run: npx expo export --platform android --output-dir /tmp/expo-android
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: mobile-coverage
-          path: mobile/coverage/lcov.info
-          if-no-files-found: ignore
 
   ros:
     needs: changes

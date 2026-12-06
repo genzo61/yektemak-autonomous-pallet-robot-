@@ -1,4 +1,4 @@
-"""Derlenmis web panelini (web/dist) API ile ayni kokenden sunar.
+"""Derlenmis web panelini (Fleet_Manegment_Web reposunun dist/ klasoru) API ile ayni kokenden sunar.
 
 Ayni koken sayesinde oturum cerezi (HttpOnly + SameSite=Strict) calisir, CORS gerekmez.
 Bilinmeyen (dosya olmayan) yollar istemci yonlendirmesi icin index.html'e duser; /api/ yollari
@@ -30,5 +30,5 @@ class PanelFiles(StaticFiles):
 def mount_panel(app: FastAPI, directory: str) -> None:
     directory = os.path.abspath(os.path.expanduser(directory))
     if not os.path.isfile(os.path.join(directory, "index.html")):
-        raise RuntimeError(f"panel klasorunde index.html yok: {directory} (web/: npm run build)")
+        raise RuntimeError(f"panel klasorunde index.html yok: {directory} (panel reposunda: npm run build)")
     app.mount("/", PanelFiles(directory=directory, html=True), name="panel")
