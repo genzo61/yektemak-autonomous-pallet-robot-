@@ -58,7 +58,7 @@ class FleetSettings(BaseSettings):
     api_port: int = 8091
     panel_host: str = "0.0.0.0"
     panel_port: int = 0  # 0 = ayri panel dinleyicisi yok
-    panel_dir: str = ""  # derlenmis web paneli (web/dist); bos = sunulmaz
+    panel_dir: str = ""  # derlenmis web paneli (Fleet_Manegment_Web reposunun dist/ klasoru); bos = sunulmaz
     cors_origins: str = ""
     api_keys_file: str = ""
     events_file: str = ""

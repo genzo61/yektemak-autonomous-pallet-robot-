@@ -1,12 +1,9 @@
 # pre-commit install  (bir kez)  |  pre-commit run --all-files
-# Uretilmis dosyalar (dunyalar, haritalar, uretilmis API istemcileri) haric tutulur.
+# Uretilmis dosyalar (dunyalar, haritalar) haric tutulur.
 exclude: |
   (?x)^(
     .*\.world|
     .*/maps/.*\.(pgm|yaml)|
-    (web|mobile)/src/api/generated/.*|
-    web/public/(map|port)\.json|
-    .*package-lock\.json|
     fleet/uv\.lock
   )$
 repos:
@@ -46,16 +43,4 @@ repos:
         entry: bash -c 'cd fleet && uv run --frozen python -m movera_fleet.api.export --check'
         language: system
         files: ^(fleet/src/movera_fleet/(api|settings)|docs/api/openapi\.yaml)
-        pass_filenames: false
-      - id: web-lint
-        name: web eslint + tsc
-        entry: bash -c 'cd web && npm run --silent lint && npm run --silent typecheck'
-        language: system
-        files: ^web/
-        pass_filenames: false
-      - id: mobile-lint
-        name: mobile eslint + tsc
-        entry: bash -c 'cd mobile && npm run --silent lint && npm run --silent typecheck'
-        language: system
-        files: ^mobile/
         pass_filenames: false

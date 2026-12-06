@@ -56,3 +56,7 @@ dist/
 
 # yerel ortam degiskenleri
 .env
+
+# Web paneli ve mobil uygulama ayri repolarda; yerel kopyalari buraya klonlanabilir
+/web/
+/mobile/

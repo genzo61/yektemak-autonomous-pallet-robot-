@@ -18,10 +18,13 @@ sudo bash tools/setup_ubuntu2404.sh      # ROS 2 Jazzy, Gazebo Harmonic, Nav2, r
 source tools/env_jazzy.sh                # her yeni terminalde (NVIDIA offload dahil)
 colcon build --symlink-install
 source tools/env_jazzy.sh
+git clone https://github.com/genzo61/Fleet_Manegment_Web.git web   # panel ayrı repoda; web/ git dışıdır
 (cd web && npm ci && npm run build)      # panel -> web/dist (filo backend'i sunar)
 curl -LsSf https://astral.sh/uv/install.sh | sh   # filo backend'i (fleet/) uv ile calisir
 (cd fleet && uv sync --frozen)
 ```
+
+Panel başka bir klasördeyse launch dosyaları onu `MOVERA_PANEL_DIR=<panel>/dist` ile bulur.
 
 Classic'ten Harmonic'e değişenler:
 
@@ -65,20 +68,23 @@ cp .env.example .env        # parolaları değiştirin (isteğe bağlı; varsay�
 docker compose up --build   # fleet (FastAPI) + web (nginx) + ros (Gazebo gui:=false, Nav2, ajanlar, köprü)
 ```
 
+`web` imajı [web reposundan](https://github.com/genzo61/Fleet_Manegment_Web) derlenir (varsayılan: GitHub'daki `main`). Yerel bir kopyadan derlemek için
+`MOVERA_WEB_CONTEXT=./web` verin.
+
 Panel: http://localhost:8080 (kullanıcı `admin`, parola `MOVERA_ADMIN_PASSWORD`). Simülasyonsuz, sadece
 backend + panel: `MOVERA_FLEET_CLOCK=wall docker compose up --build fleet web`.
 
 | İmaj | Dockerfile | Notlar |
 |---|---|---|
 | `movera-fleet` | `fleet/Dockerfile` | çok aşamalı (uv), root olmayan, `/healthz` sağlık kontrolü, veri `/data` biriminde |
-| `movera-web` | `web/Dockerfile` | Vite derlemesi + nginx-unprivileged; `/api/` (REST + WS) `FLEET_UPSTREAM`'e aktarılır |
+| `movera-web` | [web reposu](https://github.com/genzo61/Fleet_Manegment_Web) `Dockerfile` | Vite derlemesi + nginx-unprivileged; `/api/` (REST + WS) `FLEET_UPSTREAM`'e aktarılır |
 | `movera-ros` | `src/docker/Dockerfile` | `ros:jazzy-ros-base`, rosdep, colcon; root olmayan, Gazebo + köprü süreç sağlık kontrolü |
 
 Geliştirme ortamı: `.devcontainer/` (ROS 2 Jazzy + uv + Node 22; VS Code "Reopen in Container").
 
 **CI** (`.github/workflows/ci.yml`): yol filtreleriyle yalnız değişen parça çalışır; fleet (ruff, mypy, pytest
-kapsam ≥ %80, OpenAPI güncel mi), web (eslint, tsc, Vitest, üretilmiş istemci güncel mi, derleme, Playwright),
-mobile (eslint, tsc, Jest, Android paketi), ros (colcon build + test). main ve movera dallarına push'ta imajlar
+kapsam ≥ %80, OpenAPI güncel mi), ros (colcon build + test). Web paneli ve mobil uygulamanın CI'ı kendi
+repolarında çalışır. main ve movera dallarına push'ta imajlar
 GHCR'a (`ghcr.io/<sahip>/movera-*`) yayınlanır. Elle tetiklenen `sim-smoke` işi compose ile başlıksız
 simülasyonu kaldırıp robotların hazır olmasını bekler. `pre-commit install` yerel kontrolleri kurar
 (`.pre-commit-config.yaml`); Dependabot haftalık güncelleme açar.
@@ -136,7 +142,7 @@ uv run --project fleet python fleet/scripts/add_user.py ali admin   # roller: er
 | `fleet/` (`movera_fleet`) | Filo backend'i: görev kuyruğu, robot seçimi, bölge kilitleri, palet takibi, batarya politikası, otomatik üretim, kalıcılık, REST API v2 + canlı WebSocket (FastAPI, ROS'tan bağımsız, birim testli) |
 | `movera_fleet_bridge/fleet_bridge.py` | ROS köprüsü: ROS konularını filo backend'ine taşır, `/fleet/state`'i saniyede 2 kez yayınlar |
 | `movera_tasks/robot_agent.py` | Her robotta bir tane: filodan görev alır, Nav2 + LiDAR docking ile yapar, durumunu ve bataryasını bildirir |
-| `web/` | React operatör paneli: canlı durumu `/api/v2/ws`'den okur, bütün komutları oturumlu REST API v2 ile gönderir (filo backend'i aynı kökenden sunar) |
+| [Web paneli](https://github.com/genzo61/Fleet_Manegment_Web) | React operatör paneli (ayrı repo): canlı durumu `/api/v2/ws`'den okur, bütün komutları oturumlu REST API v2 ile gönderir (filo backend'i aynı kökenden sunar) |
 
 **Bölge kilitleri (trafik yönetimi).** Mal kabul, depo, üretim ve sevkiyat sıraları birer bölgedir. Bir robot bir bölgede palet alırken ya da bırakırken diğer robot o bölgeye girmez: ana koridordaki bekleme noktasında sırasını bekler (panelde bölge kesikli çizgiyle "Robot X çalışıyor" diye görünür). Robot bölgeden 4 m uzaklaşınca kilit sıradaki robota geçer. Bu, dar istasyon sıralarında iki robotun karşı karşıya gelip kilitlenmesini önler. Ana koridorda ise robotlar birbirini LiDAR ile görüp Nav2 ile kaçar.
 
@@ -147,31 +153,17 @@ ros2 topic pub --once /fleet/command std_msgs/msg/String "{data: '{\"cmd\":\"cre
 ros2 topic echo /fleet/state
 ```
 
-**Paneli değiştirmek istersen:**
-
-```bash
-cd web
-npm ci
-npm run dev          # geliştirme: http://localhost:5173 (/api -> 127.0.0.1:8091 proxy)
-npm run typecheck    # TypeScript (strict)
-npm run lint         # ESLint
-npm test             # Vitest + Testing Library bileşen testleri
-npm run gen:api      # docs/api/openapi.yaml -> src/api/generated (orval: TanStack Query + Zod)
-npm run build        # derleme web/dist klasörüne yazılır (filo backend'i doğrudan sunar)
-npm run test:e2e     # Playwright: gerçek filo backend'ini (bellek modu) başlatıp tarayıcıda dener
-```
-
-Panel: React 19 + TypeScript, Vite, Tailwind CSS 4 + shadcn/ui tarzı bileşenler (Radix), TanStack Query
-(sunucu durumu) ve TanStack Router (hash yönlendirme), Zod (form ve canlı mesaj doğrulaması). API istemcisi
-elle yazılmaz: backend'de uç nokta değişirse önce `cd fleet && uv run python -m movera_fleet.api.export`,
-sonra `cd web && npm run gen:api`. e2e testleri önce `npm run build` ister; tarayıcı yoksa
-`npx playwright install chromium` (ya da `PW_CHROMIUM_PATH=<chrome yolu>`).
+**Paneli değiştirmek istersen:** panel [Fleet_Manegment_Web](https://github.com/genzo61/Fleet_Manegment_Web) reposunda, mobil uygulama
+[Fleet_Manegment_Mobile](https://github.com/genzo61/Fleet_Manegment_Mobile) reposunda geliştirilir. İkisi de backend'le sadece REST API v2 üzerinden konuşur
+ve API istemcisini `api/openapi.yaml` kopyasından üretir. Backend'de uç nokta değişirse önce
+`cd fleet && uv run python -m movera_fleet.api.export`, sonra o repolarda `npm run sync:api && npm run gen:api`.
+Panelin uçtan uca testleri bu reponun `fleet/` klasörünü `FLEET_DIR` ile bulur.
 
 Filo backend'i tek başına (simülasyonsuz, duvar saatiyle):
 
 ```bash
 cd fleet
-uv run movera-fleet --stations ../src/movera_fleet_bridge/config/stations.yaml --panel-dir ../web/dist --panel-port 8080
+uv run movera-fleet --stations ../src/movera_fleet_bridge/config/stations.yaml --panel-dir ../web/dist --panel-port 8080   # web/ = panel reposunun kopyası
 uv run pytest        # backend testleri
 ```
 
@@ -411,8 +403,8 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `movera_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
 | `movera_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |
 | `fleet/` | Filo backend'i (Python 3.12, FastAPI, ROS'suz): çekirdek, sqlite kalıcılık, REST API v2, canlı WebSocket, webhook/MQTT olayları |
-| `web/` | React + TypeScript operatör paneli (Tailwind, shadcn/ui, TanStack Query/Router, üretilmiş API istemcisi) |
-| `mobile/` | Expo (React Native) operatör uygulaması: giriş, canlı robotlar, sipariş, alarmlar, ayarlar ([mobile/README.md](mobile/README.md)) |
+| [Fleet_Manegment_Web](https://github.com/genzo61/Fleet_Manegment_Web) | Ayrı repo: React + TypeScript operatör paneli (Tailwind, shadcn/ui, TanStack Query/Router, üretilmiş API istemcisi) |
+| [Fleet_Manegment_Mobile](https://github.com/genzo61/Fleet_Manegment_Mobile) | Ayrı repo: Expo (React Native) operatör uygulaması: giriş, canlı robotlar, sipariş, alarmlar, bakım |
 | `docs/api/` | API sözleşmesi: `openapi.yaml` (koddan üretilir), `asyncapi.yaml`, `events.schema.json` |
 
 `fleet/scripts/mock_erp.py` Mock ERP'dir; `fleet/scripts/gen_api_key.py` API anahtarı, `fleet/scripts/add_user.py` panel kullanıcısı üretir.
@@ -450,7 +442,7 @@ Ek olarak `tools/generate_world.py` depo dünyasını, palet ve raf modellerini 
 4. **Teker sürtünmesi düşük olmalı** (Classic planar_move ile gözlendi), aksi halde tekerler fren yapar ve yüklü robot devrilmeye çalışır.
 5. **Çoklu robotta Gazebo eklenti namespace'i güvenilir değil (Classic).** İkinci robotun `planar_move` ve sensör eklentileri ilk robotun namespace'inde açılıyor, iki robotun odometrisi aynı topic'e akıyordu. Bu yüzden bu eklentilerde topic'ler mutlak adla veriliyor (`/robot2/odom` gibi). Sensör ve eklenti adları da robota özel.
 6. **Spawner yük altında controller'ı aktif etmeden ölebiliyor.** Servis çağrısı zaman aşımına düşünce tekrar deniyor, controller "zaten yüklü" olduğu için hata verip ölüyor. Lift controller yüklü ama aktif olmayan halde kalıyor. Bu yüzden `movera_tasks/controller_starter` kullanılıyor: durumu sorup eksik adımları tamamlıyor.
-7. **Panel derlemesinden sonra sayfayı yenile.** `npm run build` dosya adlarını değiştirir; filo backend'i `web/dist`'i doğrudan sunduğu için yeniden başlatma gerekmez, ama açık sekme eski dosyaları ister.
+7. **Panel derlemesinden sonra sayfayı yenile.** `npm run build` dosya adlarını değiştirir; filo backend'i `web/dist`'i (ya da `MOVERA_PANEL_DIR`) doğrudan sunduğu için yeniden başlatma gerekmez, ama açık sekme eski dosyaları ister.
 
 ## Gerçek robota geçiş için notlar
 
