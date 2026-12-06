@@ -2,7 +2,10 @@
 # Basliksiz (gui:=false) simulasyon + Nav2, ardindan robot ajanlari ve filo koprusu. Filo backend'i ayri
 # konteynerde calisir (external_fleet:=true); kopru FLEET_URL'ye MOVERA_BRIDGE_TOKEN ile baglanir.
 set -euo pipefail
+# ROS/colcon kurulum betikleri tanimsiz degisken okur: -u yalniz burada kapali
+set +u
 source /ws/install/setup.bash
+set -u
 : "${MOVERA_BRIDGE_TOKEN:?MOVERA_BRIDGE_TOKEN gerekli (filo backendi ile ayni)}"
 
 if [[ $# -gt 0 ]]; then

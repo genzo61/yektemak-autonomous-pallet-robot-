@@ -110,7 +110,10 @@ jobs:
             apt-get install -y --no-install-recommends python3-colcon-common-extensions
             rosdep update --rosdistro jazzy
             rosdep install --from-paths src --ignore-src --rosdistro jazzy -y --skip-keys "joint_state_publisher_gui rviz2"
+            # ROS kurulum betikleri tanimsiz degisken okur (AMENT_TRACE_SETUP_FILES): -u yalniz burada kapali
+            set +u
             source /opt/ros/jazzy/setup.bash
+            set -u
             colcon build --event-handlers console_cohesion+
             colcon test --event-handlers console_cohesion+ --return-code-on-test-failure
             colcon test-result --verbose
