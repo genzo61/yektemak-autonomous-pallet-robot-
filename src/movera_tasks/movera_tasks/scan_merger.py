@@ -1,4 +1,4 @@
-"""Dort kose LiDAR'i tek 360 derecelik taramada birlestirir.
+"""Kose LiDAR'larini (capraz duzen: sol-on + sag-arka) tek 360 derecelik taramada birlestirir.
 
 Her LiDAR'in olcumleri robot merkezine (base_footprint) tasinir, aciya gore
 kutulara ayrilir ve her kutuda en yakin olcum tutulur. Iki cikti uretilir:
@@ -28,7 +28,7 @@ class ScanMerger(Node):
     def __init__(self):
         super().__init__("scan_merger")
         p = self.declare_parameter
-        p("inputs", ["scan_front_left_raw", "scan_front_right_raw", "scan_rear_left_raw", "scan_rear_right_raw"])
+        p("inputs", ["scan_front_left_raw", "scan_rear_right_raw"])   # capraz kose duzeni
         p("base_frame", "base_footprint")
         p("angle_increment", math.radians(0.5))
         p("range_min", 0.10)

@@ -16,7 +16,7 @@ Konum bulma iki sekilde olabilir:
                        map -> odom TF). Burada sadece RTK kalite modeli calisir.
 LiDAR duzeni:
   lidar_layout:=front_rear   On + arka LiDAR, laser_filters ile filtrelenir.
-  lidar_layout:=corners      4 kose LiDAR, scan_merger ile tek taramada birlesir.
+  lidar_layout:=corners      capraz 2 kose LiDAR (sol-on + sag-arka), scan_merger ile tek taramada birlesir.
 
 Tek robot icin yazilmis config/nav2_params.yaml burada sablon olarak okunur,
 frame ve topic adlari robotun onekiyle yeniden yazilir ve gecici bir dosyaya
@@ -193,7 +193,7 @@ def setup(context):
     p["initial_pose"] = {"x": x, "y": y, "z": 0.0, "yaw": yaw}
     params["map_server"]["ros__parameters"]["yaml_filename"] = map_yaml
     if layout == "corners":
-        # 4 kose LiDAR tek /scan'de birlesiyor; arka LiDAR'li gozlem kaynagi yok.
+        # Kose LiDAR'lari tek /scan'de birlesiyor; arka LiDAR'li gozlem kaynagi yok.
         # Arka koseler de LiDAR tasidigi icin footprint arkada da uzar.
         for cm in ("local_costmap", "global_costmap"):
             cp = params[cm][cm]["ros__parameters"]

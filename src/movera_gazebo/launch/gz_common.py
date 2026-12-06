@@ -103,7 +103,7 @@ def gz_sensor_bridge(ns, lidar_layout="front_rear", camera=False):
     """Robot sensorlerinin gz topiclerini ayni adla ROS a aktarir."""
     p = f"/{ns}" if ns else ""
     scans = (["scan_raw", "scan_rear_raw"] if lidar_layout == "front_rear" else
-             [f"scan_{c}_raw" for c in ("front_left", "front_right", "rear_left", "rear_right")])
+             [f"scan_{c}_raw" for c in ("front_left", "rear_right")])
     args = [f"{p}/{s}@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan" for s in scans]
     args.append(f"{p}/imu/data@sensor_msgs/msg/Imu[gz.msgs.IMU")
     if camera:

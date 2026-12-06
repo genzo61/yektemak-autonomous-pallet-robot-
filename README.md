@@ -193,7 +193,7 @@ Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğu
 
 **Performans.** Gazebo, iki Nav2 yığını ve rosbridge birlikte ağır bir yük. Bilgisayar zorlanırsa ilk iş `gui:=false` ile Gazebo penceresini kapat, panel haritayı zaten gösteriyor.
 
-## Liman senaryosu: açık alan, RTK-GNSS, 4 köşe LiDAR, 3 robot
+## Liman senaryosu: açık alan, RTK-GNSS, çapraz 2 köşe LiDAR, 3 robot
 
 ![Liman paneli](docs/images/liman_panel.jpg)
 
@@ -276,7 +276,7 @@ Baz istasyonu bağlantısı ara sıra kendiliğinden kopar. Panelin üst şeridi
 
 Testte ölçülen konum hatası FIX'te yaklaşık **2.5 cm**, FLOAT'ta yaklaşık 30 cm.
 
-**4 köşe LiDAR.** Her köşede çapraz yöne bakan, 270° görüşlü bir 2D LiDAR var, yani kör nokta yok. `scan_merger` dördünü tek bir 360° taramada birleştirir. `scan` Nav2 için (taşınan paletin izdüşümü temizlenmiş), `scan_dock` docking için (sadece robotun kendi gövdesi temizlenmiş). Fabrika senaryosu ön ve arka LiDAR düzeniyle çalışmaya devam eder (`lidar_layout:=front_rear`).
+**Çapraz 2 köşe LiDAR.** Sol-ön ve sağ-arka köşede çapraz yöne bakan, 270° görüşlü birer 2D LiDAR var; ikisi birlikte 360° kapsar, kör nokta yok. `scan_merger` ikisini tek bir 360° taramada birleştirir. `scan` Nav2 için (taşınan paletin izdüşümü temizlenmiş), `scan_dock` docking için (sadece robotun kendi gövdesi temizlenmiş). Fabrika senaryosu ön ve arka LiDAR düzeniyle çalışmaya devam eder (`lidar_layout:=front_rear`).
 
 **Liman sahasını değiştirmek:** `tools/generate_port.py` dosyasını düzenleyip çalıştır. Dünya, harita (dünya geometrisinden), istasyonlar, bölgeler, GNSS gölge bölgeleri ve panel haritası birlikte üretilir.
 

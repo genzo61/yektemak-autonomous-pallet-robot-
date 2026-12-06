@@ -34,7 +34,7 @@
   <xacro:include filename="movera_wheels.xacro"/>
   <xacro:include filename="movera_lift.xacro"/>
   <xacro:include filename="movera_markers.xacro"/>
-  <!-- LiDAR duzeni - front_rear (fabrika, on + arka) ya da corners (liman, 4 kose) -->
+  <!-- LiDAR duzeni - front_rear (fabrika, on + arka) ya da corners (liman, capraz 2 kose) -->
   <xacro:arg name="lidar_layout" default="front_rear"/>
   <xacro:include filename="movera_sensors.xacro"/>
   <!-- Gazebo blogu kose LiDARlarindan once - gz_lidar makrosu orada tanimli -->

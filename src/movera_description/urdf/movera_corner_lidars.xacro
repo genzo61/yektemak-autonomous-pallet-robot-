@@ -2,10 +2,11 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!--
-    4 kose LiDAR duzeni (liman senaryosu)
-    Her kosede bir 2D LiDAR, kosegen yone bakar ve 270 derece gorur.
-    Komsu LiDARlar ortusur, robotun etrafinda kor nokta kalmaz.
-    Dort tarama movera_tasks/scan_merger ile tek 360 derece taramada birlesir.
+    Capraz kose LiDAR duzeni (liman senaryosu)
+    Sol-on ve sag-arka kosede birer 2D LiDAR, kosegen yone bakar ve 270 derece gorur.
+    Ikisi birlikte robotun cevresini 360 derece kapsar (yanlarda ortusur).
+    Iki tarama movera_tasks/scan_merger ile tek 360 derece taramada birlesir.
+    (Onceki 4 koseli duzen gz render yukunu ikiye katliyordu.)
     Yukseklik on/arka duzendeki gibi 11 cm - paleti 17 cm kaldirinca raylar
     tarama duzleminin ustunde kalir.
   -->
@@ -51,8 +52,6 @@
   </xacro:macro>
 
   <xacro:corner_lidar name="front_left" x="${corner_x}" y="${corner_y}" yaw="${pi / 4}"/>
-  <xacro:corner_lidar name="front_right" x="${corner_x}" y="${-corner_y}" yaw="${-pi / 4}"/>
-  <xacro:corner_lidar name="rear_left" x="${-corner_x}" y="${corner_y}" yaw="${3 * pi / 4}"/>
   <xacro:corner_lidar name="rear_right" x="${-corner_x}" y="${-corner_y}" yaw="${-3 * pi / 4}"/>
 
 </robot>
