@@ -117,7 +117,7 @@ class FleetRuntime:
         if self.core.store is not None:
             self._last_seq = self.core.store.last_event_seq()
         if self.core.restored and s.sync_sim_pallets:
-            self.sync_sim_pallets()
+            self.sync_sim_pallets(data.get("initial_pallets", {}))
         self.sender = self._start_sender()
         self.svc.sender = self.sender
         self.keys = load_api_keys(s.api_keys_file or None)
@@ -190,15 +190,39 @@ class FleetRuntime:
                 f"Webhook {subscriber}: olay teslim edilemedi ({err}); ERP /api/v2/events ile bosluk doldurmali",
             )
 
-    def sync_sim_pallets(self) -> None:
-        """Gazebo bastan acildiysa paletler dunya dosyasindaki yerlerinde; kalici kayda hizala."""
+    def sync_sim_pallets(self, initial_pallets: dict[str, str] | None = None) -> None:
+        """Gazebo bastan acildiysa paletler dunya dosyasindaki yerlerinde; kalici kayda hizala.
+
+        Kayitta istasyonda olan palet o istasyona tasinir. Robotta ya da konumu bilinmeyen palet ise
+        Gazebo'da aslinda ilk istasyonunda durur (yeni dunyada robotlar bos baslar): o istasyon kayitta
+        bossa palet oraya yazilir; doluysa fiziksel palet sahadan cikarilir. Yoksa filo, uzerinde palet
+        duran istasyonu bos sanip oraya birakma gorevi verir (Nav2 hedefi plan edemez).
+        """
+        c = self.core
         n = 0
-        for p in self.core.pallets.values():
+        for p in c.pallets.values():
             if p.location.startswith("station:"):
-                st = self.core.stations[p.location.split(":", 1)[1]]
-                self.core.sim_actions.append({"op": "move_pallet", "pallet": p.id, "x": st.x, "y": st.y, "yaw": st.yaw})
+                st = c.stations[p.location.split(":", 1)[1]]
+                c.sim_actions.append({"op": "move_pallet", "pallet": p.id, "x": st.x, "y": st.y, "yaw": st.yaw})
                 n += 1
+        home = {pid: st for st, pid in (initial_pallets or {}).items() if st in c.stations}
+        back, parked = [], []
+        for p in list(c.pallets.values()):
+            if p.location.startswith("station:") or p.id not in home:
+                continue
+            st = c.stations[home[p.id]]
+            if st.pallet is None:
+                c._move_pallet(p.id, f"station:{st.name}", reason="sim_sync")
+                back.append(p.id)
+            else:
+                c.sim_actions.append({"op": "move_pallet", "pallet": p.id,
+                                      "x": -100.0 - 3.0 * len(parked), "y": -100.0, "yaw": 0.0})
+                parked.append(p.id)
         log.info("Gazebo palet senkronu: %d palet kalici konumlarina tasinacak", n)
+        if back:
+            c.log(f"Gazebo yeniden acildi: {', '.join(back)} ilk istasyonunda kabul edildi", "warn")
+        if parked:
+            c.log(f"Gazebo yeniden acildi: {', '.join(parked)} istasyonu dolu, sahadan cikarildi", "warn")
 
     # ------------------------------------------------------------------ kopru
     @property

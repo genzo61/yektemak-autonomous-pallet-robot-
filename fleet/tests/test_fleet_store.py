@@ -227,6 +227,36 @@ def test_restored_picked_task_agent_not_loaded_marks_unknown(db):
     assert [a.kind for a in core2.open_alarms()] == ["pallet_unknown"]
 
 
+def sim_sync(core):
+    """Gazebo da bastan acildi (runtime.sync_sim_pallets)."""
+    from types import SimpleNamespace
+
+    from movera_fleet.runtime import FleetRuntime
+    FleetRuntime.sync_sim_pallets(SimpleNamespace(core=core), ST["initial_pallets"])
+
+
+def test_sim_restart_puts_carried_pallet_back_to_initial_station(db):
+    # Gorev sirasinda her sey oldu; yeni Gazebo'da palet dunya dosyasindaki yerinde (IN_1), robot bos
+    core2, _, tid = running_then_restart(db, picked=True)
+    sim_sync(core2)
+    assert core2.pallets["pallet_1"].location == "station:IN_1"
+    assert core2.stations["IN_1"].pallet == "pallet_1"
+    status(core2, state="idle", task_id=None, loaded=False)
+    assert core2.tasks[tid].state == "failed"
+    assert core2.pallets["pallet_1"].location == "station:IN_1" and core2.open_alarms() == []
+
+
+def test_sim_restart_parks_pallet_when_initial_station_taken(db):
+    core2, _, tid = running_then_restart(db, picked=True)
+    core2._move_pallet("pallet_2", "station:IN_1")      # ilk istasyonunu baska palet almis
+    core2.sim_actions.clear()
+    sim_sync(core2)
+    assert core2.pallets["pallet_1"].location == "robot:robot1"
+    parked = [a for a in core2.sim_actions if a["pallet"] == "pallet_1"]
+    assert parked and parked[0]["x"] <= -100.0
+    assert core2.stations["IN_1"].pallet == "pallet_2"
+
+
 def test_restored_task_robot_lost_after_timeout(db):
     core2, clock, tid = running_then_restart(db, timeout=60.0)
     clock.t += 30

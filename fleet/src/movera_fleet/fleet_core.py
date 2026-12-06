@@ -1092,6 +1092,8 @@ class FleetCore:
                 self._move_pallet(t.pallet_id, on_robot, reason="restore", t=t)
                 t.picked = True
                 alarm = "pallet_recovery"
+            elif self.pallets.get(t.pallet_id) and self.pallets[t.pallet_id].location.startswith("station:"):
+                pass                          # sim senkronu paleti istasyonuna yerlestirdi
             elif t.picked and seen:
                 self._move_pallet(t.pallet_id, "unknown", reason="restore", t=t)
                 alarm = "pallet_unknown"
