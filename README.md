@@ -74,6 +74,19 @@ docker compose up --build   # fleet (FastAPI) + web (nginx) + ros (Gazebo gui:=f
 Panel: http://localhost:8080 (kullanıcı `admin`, parola `MOVERA_ADMIN_PASSWORD`). Simülasyonsuz, sadece
 backend + panel: `MOVERA_FLEET_CLOCK=wall docker compose up --build fleet web`.
 
+Liman demosu (NVIDIA GPU ile), `.env` içinde:
+
+```bash
+MOVERA_SCENARIO=port
+MOVERA_ROBOTS=3                               # 1-3
+MOVERA_AUTO=true                              # filo kendiliğinden görev üretsin
+COMPOSE_FILE=compose.yaml:compose.gpu.yaml    # sensör render GPU'da (nvidia-container-toolkit gerekir)
+```
+
+sonra `docker compose up -d --build`. Docker Desktop (Linux) bir VM içinde çalışır ve GPU'ya erişemez;
+yerel motoru kullanın: `docker context use default`. Konteyner yeniden başlarsa görev ataması operatör
+onayına kadar duraklar (panelde "atamayı başlat").
+
 | İmaj | Dockerfile | Notlar |
 |---|---|---|
 | `movera-fleet` | `fleet/Dockerfile` | çok aşamalı (uv), root olmayan, `/healthz` sağlık kontrolü, veri `/data` biriminde |

@@ -84,7 +84,10 @@ def setup(context):
              "map": os.path.join(nav, "maps", "port.yaml"), "stations_file": stations})]))
     actions.append(TimerAction(period=70.0, actions=[include(
         "movera_fleet_bridge", "fleet.launch.py",
-        {"scenario": "port", "auto": auto, "robots": str(n), "profile": profile})]))
+        {"scenario": "port", "auto": auto, "robots": str(n), "profile": profile,
+         # docker: filo backend'i ayri konteynerde (external_fleet:=true fleet_url:=ws://fleet:8091)
+         **{k: LaunchConfiguration(k).perform(context)
+            for k in ("external_fleet", "fleet_url", "bridge_token", "fresh_db")}})]))
     if extensions.lower() == "true":
         actions.append(TimerAction(period=72.0, actions=[include(
             "movera_extensions", "extensions.launch.py",
@@ -130,6 +133,12 @@ def generate_launch_description():
                               description="Faz 5 aktor, algi, API, metrik ve LiDAR yedegi"),
         DeclareLaunchArgument("actors", default_value="true"),
         DeclareLaunchArgument("record", default_value="false", description="Secili topicleri rosbag'e kaydet"),
+        DeclareLaunchArgument("external_fleet", default_value="false",
+                              description="Filo backend'i baska yerde calisiyor (docker compose)"),
+        DeclareLaunchArgument("fleet_url", default_value="", description="external_fleet icin ws://host:8091"),
+        DeclareLaunchArgument("bridge_token", default_value=""),
+        DeclareLaunchArgument("fresh_db", default_value="false",
+                              description="Filo kalici verisini sifirla (temiz demo)"),
         OpaqueFunction(function=rmw_env),
         OpaqueFunction(function=setup),
     ])

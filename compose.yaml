@@ -4,6 +4,8 @@
 # (simulasyonsuz, duvar saati): docker compose up --build fleet web  (MOVERA_FLEET_CLOCK=wall ile).
 # Panel ayri repoda (Fleet_Manegment_Web); yerel kopyadan derlemek icin MOVERA_WEB_CONTEXT=./web verin.
 # Gizli degerler icin .env.example'i .env olarak kopyalayip degistirin.
+# Liman demosu: MOVERA_SCENARIO=port. NVIDIA GPU (sensor render) icin compose.gpu.yaml'i ekleyin
+# (.env: COMPOSE_FILE=compose.yaml:compose.gpu.yaml). GPU'suz Gazebo yazilim render'a duser, cok yavaslar.
 name: movera
 
 x-bridge-token: &bridge-token ${MOVERA_BRIDGE_TOKEN:-movera-dev-bridge-token}
@@ -13,14 +15,18 @@ services:
     build: ./fleet
     image: ${MOVERA_REGISTRY:-ghcr.io/movera}/movera-fleet:${MOVERA_TAG:-latest}
     restart: unless-stopped
+    # Senaryo dosyalari: factory -> fleet.yaml, port -> port_fleet.yaml (ayni on ek)
     command:
-      - movera-fleet
-      - --config=/etc/movera/ros/fleet.yaml
-      - --stations=/etc/movera/ros/stations.yaml
-      - --erp-locations=/etc/movera/ros/erp_locations.yaml
-      - --host=0.0.0.0
-      - --port=8091
+      - sh
+      - -c
+      - |
+        p="$${MOVERA_SCENARIO}_"; [ "$$MOVERA_SCENARIO" = factory ] && p=""
+        exec movera-fleet --config=/etc/movera/ros/$${p}fleet.yaml \
+          --stations=/etc/movera/ros/$${p}stations.yaml \
+          --erp-locations=/etc/movera/ros/$${p}erp_locations.yaml --host=0.0.0.0 --port=8091
     environment:
+      MOVERA_SCENARIO: ${MOVERA_SCENARIO:-factory}
+      MOVERA_FLEET_AUTO_START: ${MOVERA_AUTO:-false}
       MOVERA_FLEET_CLOCK: ${MOVERA_FLEET_CLOCK:-bridge}
       MOVERA_FLEET_BRIDGE_TOKEN: *bridge-token
       MOVERA_FLEET_SYNC_SIM_PALLETS: "true"
@@ -52,6 +58,8 @@ services:
       FLEET_URL: ws://fleet:8091
       MOVERA_BRIDGE_TOKEN: *bridge-token
       MOVERA_AUTO: ${MOVERA_AUTO:-false}
+      MOVERA_SCENARIO: ${MOVERA_SCENARIO:-factory}
+      MOVERA_ROBOTS: ${MOVERA_ROBOTS:-3}
     shm_size: 1gb
     depends_on:
       fleet:
