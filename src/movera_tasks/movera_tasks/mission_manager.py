@@ -40,10 +40,32 @@ class MissionError(Exception):
     pass
 
 
+class _DroppedClient:
+    """Kapatilmis BasicNavigator istemcisinin yeri; BasicNavigator.destroy_node destroy() cagirir."""
+
+    def destroy(self):
+        pass
+
+
+# BasicNavigator'in actigi ama bizim hic kullanmadigimiz istemciler. rclpy her uyanista wait
+# set'i dugumun tum entity'lerinden yeniden kurar; bunlar (13 action + 6 servis istemcisi)
+# robot_agent CPU'sunun cogunu yiyordu. Kullanilanlar: nav_to_pose_client (goToPose),
+# clear_costmap_{global,local}_srv (clearAllCostmaps), initial_pose_pub, localization_pose_sub.
+_UNUSED_ACTION_CLIENTS = (
+    "nav_through_poses_client", "follow_waypoints_client", "follow_gps_waypoints_client",
+    "follow_path_client", "compute_path_to_pose_client", "compute_path_through_poses_client",
+    "smoother_client", "spin_client", "backup_client", "drive_on_heading_client",
+    "assisted_teleop_client", "docking_client", "undocking_client")
+_UNUSED_SERVICE_CLIENTS = (
+    "change_maps_srv", "clear_costmap_except_region_srv", "clear_costmap_around_robot_srv",
+    "clear_costmap_around_pose_srv", "get_costmap_global_srv", "get_costmap_local_srv")
+
+
 class MissionManager(BasicNavigator):
 
     def __init__(self):
         super().__init__(node_name="mission_manager")
+        self._drop_unused_navigator_clients()
 
         p = self.declare_parameter
         p("home", [0.0, 0.0, 0.0])
@@ -111,6 +133,23 @@ class MissionManager(BasicNavigator):
                         self.create_publisher(Polygon, "global_costmap/footprint", reliable)]
         self.speed_pub = self.create_publisher(SpeedLimit, "speed_limit", reliable)
         self.attach_cli = self.create_client(SetBool, "pallet_attacher/attach")
+        # Dugumu global executor'a kalici ekle. rclpy.spin_once / spin_until_future_complete
+        # (bizim donguler ve BasicNavigator) dugum executor'da degilse her cagrida ekleyip
+        # cikariyor; her biri guard tetikleyip wait set'i (14 action client) bastan kuruyor ve
+        # hazir callback listesini atiyordu: tek robotta ~%40 CPU. Executor ve sira ayni kalir.
+        rclpy.get_global_executor().add_node(self)
+
+    def _drop_unused_navigator_clients(self):
+        for name in _UNUSED_ACTION_CLIENTS:
+            client = getattr(self, name, None)
+            if client is not None and not isinstance(client, _DroppedClient):
+                client.destroy()
+                setattr(self, name, _DroppedClient())
+        for name in _UNUSED_SERVICE_CLIENTS:
+            client = getattr(self, name, None)
+            if client is not None:
+                self.destroy_client(client)
+                setattr(self, name, None)
 
     # ------------------------------------------------------------------ abonelikler
     def _on_odom(self, msg):
