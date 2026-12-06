@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { AlarmRecord } from './alarmRecord';
+import type { AlarmRecord } from './alarmRecord.ts';
 
 export interface AlarmEventData {
   alarm: AlarmRecord;

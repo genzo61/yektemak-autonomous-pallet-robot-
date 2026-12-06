@@ -18,8 +18,8 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { OutboxItem } from './outboxItem';
-import type { OutboxSubscriber } from './outboxSubscriber';
+import type { OutboxItem } from './outboxItem.ts';
+import type { OutboxSubscriber } from './outboxSubscriber.ts';
 
 export interface Outbox {
   subscribers: OutboxSubscriber[];

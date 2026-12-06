@@ -288,6 +288,32 @@ Testte ölçülen konum hatası FIX'te yaklaşık **2.5 cm**, FLOAT'ta yaklaşı
 
 **Liman sahasını değiştirmek:** `tools/generate_port.py` dosyasını düzenleyip çalıştır. Dünya, harita (dünya geometrisinden), istasyonlar, bölgeler, GNSS gölge bölgeleri ve panel haritası birlikte üretilir.
 
+## Öngörüler (makine öğrenmesi) ve bakım
+
+Filo backend'i görev geçmişi ve telemetriden modeller eğitir. Bunlar `fleet/src/movera_fleet/intelligence/` altında, yalnızca numpy ile yazıldı: modeller küçük, eğitim yaklaşık 150 ms sürer, imaj hafif kalır. Öneriler danışman niteliğindedir; filo çekirdeğinin davranışını değiştirmez.
+
+| Modül | Yöntem | API |
+|---|---|---|
+| ETA tahmini | Ridge regresyon (mesafe, bölge, öncelik, günün saati), 5 katlı çapraz doğrulama, özellik önemi | `GET /insights/eta` |
+| Talep tahmini | Holt-Winters, hafta içi/hafta sonu profil regresyonu ve mevsimsel naif arasından son gün geri testiyle otomatik seçim, %80 aralık | `GET /insights/forecast` |
+| Anomali tespiti | Robot başına günlük görev süresi/ETA, hata oranı ve batarya tüketiminin medyan/MAD z skoru (robotun kendi geçmişi ve aynı gün filo) | `GET /insights/anomalies` |
+| Batarya sağlığı | Görevdeyken tüketim hızından SoH eğilimi, %80 eşiğine kalan gün | `GET /insights/battery` |
+| Filo boyutlandırma | M/M/c kuyruğu (Erlang C): robot sayısına göre kullanım ve bekleme, "ne olur" analizi | `GET /insights/sizing` |
+| Trafik ısı haritası | Konum izleri ve iki robotun 2,5 m'den yakın geçtiği sıkışıklık noktaları | `GET /insights/heatmap` |
+| Bakım (CMMS) | Çalışma saati / km / şarj çevrimi planları, iş emirleri; anomali, batarya ve geciken planlardan otomatik iş emri | `GET /maintenance`, `POST /maintenance/work-orders` |
+
+Panelde **Öngörüler** ve **Bakım** ekranları var; mobil uygulamada da aynı adlı sekmeler bulunuyor (teknisyen iş emrini sahadan kapatabilir). Durum, veritabanının yanındaki `<db>.insights.json` dosyasına yazılır.
+
+| Panel: Öngörüler | Panel: Bakım | Mobil |
+|---|---|---|
+| ![Öngörüler](docs/images/insights/web-insights.png) | ![Bakım](docs/images/insights/web-maintenance.png) | ![Mobil öngörüler](docs/images/insights/mobile-insights.png) ![Mobil bakım](docs/images/insights/mobile-maintenance.png) |
+
+Boş bir sistemde modelleri görmek için sentetik geçmiş üretilebilir. Son robota bilerek batarya yıpranması ve yavaşlama eklenir; modellerin bunu bulması beklenir:
+
+```bash
+movera-fleet --config fleet.yaml --demo-history 14     # 14 günlük demo geçmişi
+```
+
 ## ERP entegrasyonu (Faz 6)
 
 Filo yöneticisi ERP/WMS sistemleriyle kimlik doğrulamalı bir REST API üzerinden konuşur. Bu API

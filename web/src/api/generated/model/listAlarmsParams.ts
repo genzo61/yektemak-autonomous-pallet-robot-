@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { ListAlarmsState } from './listAlarmsState';
+import type { ListAlarmsState } from './listAlarmsState.ts';
 
 export type ListAlarmsParams = {
   state?: ListAlarmsState;

@@ -18,9 +18,9 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { RobotAutopilot } from './robotAutopilot';
-import type { RobotGnss } from './robotGnss';
-import type { RobotState } from './robotState';
+import type { RobotAutopilot } from './robotAutopilot.ts';
+import type { RobotGnss } from './robotGnss.ts';
+import type { RobotState } from './robotState.ts';
 
 export interface Robot {
   name: string;

@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { Alarm } from './alarm';
+import type { Alarm } from './alarm.ts';
 
 export interface AlarmList {
   items: Alarm[];

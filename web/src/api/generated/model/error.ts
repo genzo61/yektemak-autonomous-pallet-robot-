@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { ErrorBody } from './errorBody';
+import type { ErrorBody } from './errorBody.ts';
 
 /**
  * Butun hatalar bu bicimdedir; `error.code` makine, `error.message` operator icindir.

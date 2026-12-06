@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { Robot } from './robot';
+import type { Robot } from './robot.ts';
 
 export interface RobotList {
   items: Robot[];

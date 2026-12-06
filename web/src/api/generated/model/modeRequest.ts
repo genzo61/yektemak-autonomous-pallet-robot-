@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { ModeRequestMode } from './modeRequestMode';
+import type { ModeRequestMode } from './modeRequestMode.ts';
 
 export interface ModeRequest {
   mode: ModeRequestMode;

@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { Pallet } from './pallet';
+import type { Pallet } from './pallet.ts';
 
 export interface PalletList {
   items: Pallet[];

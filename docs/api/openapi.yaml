@@ -1122,6 +1122,385 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/v2/insights/summary:
+    get:
+      tags:
+      - insights
+      summary: 'Ongoru ozeti: KPI''lar ve oneriler'
+      description: "Gorev gecmisi ve telemetriden egitilen modeller (yalniz numpy; ~60 sn onbellek):\n\n* **ETA**:\
+        \ ridge regresyon (mesafe, bolge, oncelik, gunun saati), 5 katli capraz dogrulamali MAE / R2.\n* **Talep\
+        \ tahmini**: Holt-Winters, hafta ici/sonu profil regresyonu ve mevsimsel naif arasindan son gun geri\n \
+        \ testiyle otomatik secim; %80 tahmin araligi.\n* **Anomali**: robot basina gunluk ozelliklerin (gorev suresi\
+        \ / ETA, hata orani, batarya tuketimi) medyan/MAD\n  z skoru; referans robotun kendi gecmisi ve ayni gun\
+        \ filo.\n* **Batarya sagligi**: gorevde tuketim hizindan SoH egilimi ve %80 esigine kalan gun.\n* **Filo\
+        \ boyutlandirma**: M/M/c (Erlang C) ile robot sayisina gore kullanim ve bekleme.\n\nOneriler danismandir;\
+        \ filo cekirdeginin davranisini degistirmez. `demo: true`: sentetik gecmis kullaniliyor."
+      operationId: getInsightsSummary
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InsightsSummary'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/insights/eta:
+    get:
+      tags:
+      - insights
+      summary: Acik siparisler icin ML teslim zamani tahmini
+      operationId: getEtaPredictions
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EtaPredictions'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/insights/forecast:
+    get:
+      tags:
+      - insights
+      summary: Saatlik siparis talebi tahmini
+      operationId: getDemandForecast
+      parameters:
+      - name: hours
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 24
+          minimum: 1
+          default: 24
+          title: Hours
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemandForecast'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan (INVALID_FIELD)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/insights/anomalies:
+    get:
+      tags:
+      - insights
+      summary: Robot davranis anomalileri (dayanikli z skoru)
+      operationId: listAnomalies
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnomalyReport'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/insights/battery:
+    get:
+      tags:
+      - insights
+      summary: Batarya saglik durumu (SoH) ve omur tahmini
+      operationId: getBatteryHealth
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatteryReport'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/insights/heatmap:
+    get:
+      tags:
+      - insights
+      summary: Trafik isi haritasi ve sikisiklik noktalari
+      operationId: getHeatmap
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Heatmap'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/insights/sizing:
+    get:
+      tags:
+      - insights
+      summary: Filo boyutlandirma (M/M/c, Erlang C) - ne olur analizi
+      operationId: getFleetSizing
+      parameters:
+      - name: rate
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: number
+            maximum: 10000
+            minimum: 0
+          - type: 'null'
+          description: 'Siparis/saat; bos: tahmini tepe saat'
+          title: Rate
+        description: 'Siparis/saat; bos: tahmini tepe saat'
+      - name: target_wait_s
+        in: query
+        required: false
+        schema:
+          type: number
+          maximum: 86400
+          exclusiveMinimum: 0
+          default: 120.0
+          title: Target Wait S
+      - name: max_robots
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 12
+          title: Max Robots
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FleetSizing'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/insights/retrain:
+    post:
+      tags:
+      - insights
+      summary: Modelleri hemen yeniden egit
+      operationId: retrainModels
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetrainResult'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/maintenance:
+    get:
+      tags:
+      - maintenance
+      summary: Bakim planlari, sayaclar ve is emirleri
+      operationId: getMaintenance
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceView'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/maintenance/work-orders:
+    post:
+      tags:
+      - maintenance
+      summary: Is emri ac
+      operationId: createWorkOrder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderCreate'
+        required: true
+      responses:
+        '201':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bulunamadi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/maintenance/work-orders/{id}/complete:
+    post:
+      tags:
+      - maintenance
+      summary: Is emrini tamamla (ilgili plan sayaci sifirlanir)
+      operationId: completeWorkOrder
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Id
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkOrder'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rol yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bulunamadi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderComplete'
   /api/v2/healthz:
     get:
       tags:
@@ -1470,6 +1849,236 @@ components:
       - failure_codes
       - robots
       title: Analytics
+    AnomalyDay:
+      properties:
+        day:
+          type: string
+          title: Day
+        exec_ratio:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Exec Ratio
+        failure_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Failure Rate
+        drain_rate:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Drain Rate
+        tasks:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Tasks
+      type: object
+      required:
+      - day
+      - exec_ratio
+      - failure_rate
+      - drain_rate
+      - tasks
+      title: AnomalyDay
+    AnomalyFinding:
+      properties:
+        feature:
+          type: string
+          enum:
+          - exec_ratio
+          - failure_rate
+          - drain_rate
+          title: Feature
+        label:
+          type: string
+          title: Label
+        value:
+          type: number
+          title: Value
+        baseline:
+          type: number
+          title: Baseline
+        z:
+          type: number
+          title: Z
+        reference:
+          type: string
+          enum:
+          - own
+          - fleet
+          title: Reference
+        text:
+          type: string
+          title: Text
+      type: object
+      required:
+      - feature
+      - label
+      - value
+      - baseline
+      - z
+      - reference
+      - text
+      title: AnomalyFinding
+    AnomalyReport:
+      properties:
+        day:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Day
+        threshold:
+          type: number
+          title: Threshold
+        robots:
+          items:
+            $ref: '#/components/schemas/RobotAnomaly'
+          type: array
+          title: Robots
+        demo:
+          type: boolean
+          title: Demo
+      type: object
+      required:
+      - day
+      - threshold
+      - robots
+      - demo
+      title: AnomalyReport
+    BatteryItem:
+      properties:
+        robot:
+          type: string
+          title: Robot
+        cycles:
+          type: integer
+          title: Cycles
+        soh:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Soh
+        trend_per_day:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Trend Per Day
+        days_to_eol:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Days To Eol
+        status:
+          type: string
+          enum:
+          - good
+          - watch
+          - replace
+          - insufficient_data
+          title: Status
+        history:
+          items:
+            $ref: '#/components/schemas/SohPoint'
+          type: array
+          title: History
+        fit_r2:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Fit R2
+      type: object
+      required:
+      - robot
+      - cycles
+      - soh
+      - trend_per_day
+      - days_to_eol
+      - status
+      - history
+      title: BatteryItem
+    BatteryReport:
+      properties:
+        eol_soh:
+          type: number
+          title: Eol Soh
+        robots:
+          items:
+            $ref: '#/components/schemas/BatteryItem'
+          type: array
+          title: Robots
+        demo:
+          type: boolean
+          title: Demo
+      type: object
+      required:
+      - eol_soh
+      - robots
+      - demo
+      title: BatteryReport
+    DemandForecast:
+      properties:
+        history:
+          items:
+            $ref: '#/components/schemas/HourCount'
+          type: array
+          title: History
+        horizon_h:
+          type: integer
+          title: Horizon H
+        method:
+          type: string
+          enum:
+          - holt_winters
+          - profile_regression
+          - seasonal_naive
+          - mean
+          title: Method
+        status:
+          type: string
+          enum:
+          - ok
+          - insufficient_data
+          title: Status
+        forecast:
+          items:
+            $ref: '#/components/schemas/ForecastPoint'
+          type: array
+          title: Forecast
+        total_next_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Total Next 24H
+        peak:
+          anyOf:
+          - $ref: '#/components/schemas/Peak'
+          - type: 'null'
+        backtest:
+          anyOf:
+          - additionalProperties:
+              type: number
+            type: object
+          - type: 'null'
+          title: Backtest
+          description: Aday model -> son gun geri test MAE
+        demo:
+          type: boolean
+          title: Demo
+        trained_at:
+          type: string
+          title: Trained At
+      type: object
+      required:
+      - history
+      - horizon_h
+      - method
+      - status
+      - forecast
+      - demo
+      - trained_at
+      title: DemandForecast
     Durations:
       properties:
         mean:
@@ -1567,6 +2176,151 @@ components:
       required:
       - estop
       title: EstopState
+    EtaModelMetrics:
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+          - insufficient_data
+          title: Status
+        samples:
+          type: integer
+          title: Samples
+        min_samples:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Min Samples
+        mae_s:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mae S
+        baseline_mae_s:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Baseline Mae S
+        improvement:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Improvement
+        r2:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: R2
+        mean_exec_s:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean Exec S
+        mean_wait_s:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean Wait S
+        importance:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/FeatureWeight'
+            type: array
+          - type: 'null'
+          title: Importance
+      type: object
+      required:
+      - status
+      - samples
+      title: EtaModelMetrics
+    EtaPrediction:
+      properties:
+        order:
+          type: string
+          title: Order
+        state:
+          type: string
+          enum:
+          - queued
+          - assigned
+          - running
+          - cancelling
+          - done
+          - failed
+          - cancelled
+          title: State
+        robot:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Robot
+        pick:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Pick
+        drop:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Drop
+        priority:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Priority
+        wait_s:
+          type: number
+          title: Wait S
+        remaining_s:
+          type: number
+          title: Remaining S
+        eta:
+          type: string
+          title: Eta
+        eta_low:
+          type: string
+          title: Eta Low
+        eta_high:
+          type: string
+          title: Eta High
+      type: object
+      required:
+      - order
+      - state
+      - robot
+      - pick
+      - drop
+      - priority
+      - wait_s
+      - remaining_s
+      - eta
+      - eta_low
+      - eta_high
+      title: EtaPrediction
+    EtaPredictions:
+      properties:
+        model:
+          $ref: '#/components/schemas/EtaModelMetrics'
+        trained_at:
+          type: string
+          title: Trained At
+        demo:
+          type: boolean
+          title: Demo
+        predictions:
+          items:
+            $ref: '#/components/schemas/EtaPrediction'
+          type: array
+          title: Predictions
+      type: object
+      required:
+      - model
+      - trained_at
+      - demo
+      - predictions
+      title: EtaPredictions
     Event:
       properties:
         id:
@@ -1647,6 +2401,19 @@ components:
       - items
       - last_seq
       title: EventList
+    FeatureWeight:
+      properties:
+        feature:
+          type: string
+          title: Feature
+        weight:
+          type: number
+          title: Weight
+      type: object
+      required:
+      - feature
+      - weight
+      title: FeatureWeight
     FleetControl:
       properties:
         mode:
@@ -1676,6 +2443,79 @@ components:
       - dispatch_enabled
       - dispatch_paused_reason
       title: FleetControl
+    FleetSizing:
+      properties:
+        rate_per_h:
+          type: number
+          title: Rate Per H
+        service_s:
+          type: number
+          title: Service S
+        availability:
+          type: number
+          title: Availability
+        target_wait_s:
+          type: number
+          title: Target Wait S
+        max_utilization:
+          type: number
+          title: Max Utilization
+        current_robots:
+          type: integer
+          title: Current Robots
+        recommended_robots:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Recommended Robots
+        rate_source:
+          type: string
+          enum:
+          - forecast_peak
+          - input
+          title: Rate Source
+        table:
+          items:
+            $ref: '#/components/schemas/SizingRow'
+          type: array
+          title: Table
+        demo:
+          type: boolean
+          title: Demo
+      type: object
+      required:
+      - rate_per_h
+      - service_s
+      - availability
+      - target_wait_s
+      - max_utilization
+      - current_robots
+      - recommended_robots
+      - rate_source
+      - table
+      - demo
+      title: FleetSizing
+    ForecastPoint:
+      properties:
+        hour:
+          type: string
+          title: Hour
+        orders:
+          type: number
+          title: Orders
+        low:
+          type: number
+          title: Low
+        high:
+          type: number
+          title: High
+      type: object
+      required:
+      - hour
+      - orders
+      - low
+      - high
+      title: ForecastPoint
     GotoResult:
       properties:
         id:
@@ -1724,6 +2564,242 @@ components:
       - db
       - version
       title: Health
+    HeatStation:
+      properties:
+        name:
+          type: string
+          title: Name
+        x:
+          type: number
+          title: X
+        y:
+          type: number
+          title: Y
+        zone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Zone
+      type: object
+      required:
+      - name
+      - x
+      - y
+      - zone
+      title: HeatStation
+    Heatmap:
+      properties:
+        cell:
+          type: number
+          title: Cell
+        x0:
+          type: number
+          title: X0
+        y0:
+          type: number
+          title: Y0
+        width:
+          type: integer
+          title: Width
+        height:
+          type: integer
+          title: Height
+        occupancy:
+          items:
+            type: integer
+          type: array
+          title: Occupancy
+          description: Satir oncelikli (y sonra x) hucre gecis sayilari
+        congestion:
+          items:
+            type: integer
+          type: array
+          title: Congestion
+          description: Iki robotun 2.5 m'den yakin gectigi orneklerin sayisi
+        max_occupancy:
+          type: integer
+          title: Max Occupancy
+        max_congestion:
+          type: integer
+          title: Max Congestion
+        samples:
+          type: integer
+          title: Samples
+        stations:
+          items:
+            $ref: '#/components/schemas/HeatStation'
+          type: array
+          title: Stations
+        hotspots:
+          items:
+            $ref: '#/components/schemas/Hotspot'
+          type: array
+          title: Hotspots
+        demo:
+          type: boolean
+          title: Demo
+      type: object
+      required:
+      - cell
+      - x0
+      - y0
+      - width
+      - height
+      - occupancy
+      - congestion
+      - max_occupancy
+      - max_congestion
+      - samples
+      - stations
+      - hotspots
+      - demo
+      title: Heatmap
+    Hotspot:
+      properties:
+        x:
+          type: number
+          title: X
+        y:
+          type: number
+          title: Y
+        occupancy:
+          type: integer
+          title: Occupancy
+        congestion:
+          type: integer
+          title: Congestion
+        near:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Near
+      type: object
+      required:
+      - x
+      - y
+      - occupancy
+      - congestion
+      - near
+      title: Hotspot
+    HourCount:
+      properties:
+        hour:
+          type: string
+          title: Hour
+        orders:
+          type: integer
+          title: Orders
+      type: object
+      required:
+      - hour
+      - orders
+      title: HourCount
+    InsightsKpis:
+      properties:
+        orders_next_24h:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Orders Next 24H
+        peak_hour:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Peak Hour
+        forecast_method:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Forecast Method
+        eta_mae_s:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Eta Mae S
+        eta_improvement:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Eta Improvement
+          description: Capraz dogrulamada taban cizgisine gore MAE iyilesmesi (0..1)
+        eta_samples:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Eta Samples
+        anomalies:
+          type: integer
+          title: Anomalies
+        warnings:
+          type: integer
+          title: Warnings
+        battery_attention:
+          type: integer
+          title: Battery Attention
+        maintenance_due:
+          type: integer
+          title: Maintenance Due
+        open_work_orders:
+          type: integer
+          title: Open Work Orders
+        recommended_robots:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Recommended Robots
+        current_robots:
+          type: integer
+          title: Current Robots
+        availability:
+          type: number
+          title: Availability
+      type: object
+      required:
+      - orders_next_24h
+      - peak_hour
+      - forecast_method
+      - eta_mae_s
+      - eta_improvement
+      - eta_samples
+      - anomalies
+      - warnings
+      - battery_attention
+      - maintenance_due
+      - open_work_orders
+      - recommended_robots
+      - current_robots
+      - availability
+      title: InsightsKpis
+    InsightsSummary:
+      properties:
+        generated_at:
+          type: string
+          title: Generated At
+        trained_at:
+          type: string
+          title: Trained At
+        train_ms:
+          type: number
+          title: Train Ms
+        demo:
+          type: boolean
+          title: Demo
+        kpis:
+          $ref: '#/components/schemas/InsightsKpis'
+        recommendations:
+          items:
+            $ref: '#/components/schemas/Recommendation'
+          type: array
+          title: Recommendations
+      type: object
+      required:
+      - generated_at
+      - trained_at
+      - train_ms
+      - demo
+      - kpis
+      - recommendations
+      title: InsightsSummary
     LocationRef:
       properties:
         kind:
@@ -1777,6 +2853,68 @@ components:
       - role
       - expires
       title: LoginResult
+    MaintenancePlan:
+      properties:
+        id:
+          type: string
+          title: Id
+        kind:
+          type: string
+          enum:
+          - inspection
+          - battery
+          - drive
+          - repair
+          - other
+          title: Kind
+        title:
+          type: string
+          title: Title
+        metric:
+          type: string
+          enum:
+          - hours
+          - km
+          - cycles
+          title: Metric
+        interval:
+          type: number
+          title: Interval
+      type: object
+      required:
+      - id
+      - kind
+      - title
+      - metric
+      - interval
+      title: MaintenancePlan
+    MaintenanceView:
+      properties:
+        plans:
+          items:
+            $ref: '#/components/schemas/MaintenancePlan'
+          type: array
+          title: Plans
+        robots:
+          items:
+            $ref: '#/components/schemas/RobotMaintenance'
+          type: array
+          title: Robots
+        work_orders:
+          items:
+            $ref: '#/components/schemas/WorkOrder'
+          type: array
+          title: Work Orders
+        demo:
+          type: boolean
+          title: Demo
+      type: object
+      required:
+      - plans
+      - robots
+      - work_orders
+      - demo
+      title: MaintenanceView
     Me:
       properties:
         user:
@@ -2237,6 +3375,152 @@ components:
       - pallet
       - reason
       title: PalletMovedData
+    Peak:
+      properties:
+        hour:
+          type: string
+          title: Hour
+        orders:
+          type: number
+          title: Orders
+      type: object
+      required:
+      - hour
+      - orders
+      title: Peak
+    PlanStatus:
+      properties:
+        plan:
+          type: string
+          title: Plan
+        kind:
+          type: string
+          enum:
+          - inspection
+          - battery
+          - drive
+          - repair
+          - other
+          title: Kind
+        title:
+          type: string
+          title: Title
+        metric:
+          type: string
+          enum:
+          - hours
+          - km
+          - cycles
+          title: Metric
+        interval:
+          type: number
+          title: Interval
+        used:
+          type: number
+          title: Used
+        remaining:
+          type: number
+          title: Remaining
+        ratio:
+          type: number
+          title: Ratio
+        status:
+          type: string
+          enum:
+          - ok
+          - due_soon
+          - overdue
+          title: Status
+      type: object
+      required:
+      - plan
+      - kind
+      - title
+      - metric
+      - interval
+      - used
+      - remaining
+      - ratio
+      - status
+      title: PlanStatus
+    Recommendation:
+      properties:
+        severity:
+          type: string
+          enum:
+          - critical
+          - warning
+          - info
+          title: Severity
+        kind:
+          type: string
+          enum:
+          - anomaly
+          - battery
+          - capacity
+          - demand
+          title: Kind
+        robot:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Robot
+        title:
+          type: string
+          title: Title
+        text:
+          type: string
+          title: Text
+      type: object
+      required:
+      - severity
+      - kind
+      - robot
+      - title
+      - text
+      title: Recommendation
+    RetrainForecast:
+      properties:
+        method:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Method
+        backtest:
+          anyOf:
+          - additionalProperties:
+              type: number
+            type: object
+          - type: 'null'
+          title: Backtest
+      type: object
+      required:
+      - method
+      - backtest
+      title: RetrainForecast
+    RetrainResult:
+      properties:
+        trained_at:
+          type: string
+          title: Trained At
+        train_ms:
+          type: number
+          title: Train Ms
+        samples:
+          type: integer
+          title: Samples
+        eta:
+          $ref: '#/components/schemas/EtaModelMetrics'
+        forecast:
+          $ref: '#/components/schemas/RetrainForecast'
+      type: object
+      required:
+      - trained_at
+      - train_ms
+      - samples
+      - eta
+      - forecast
+      title: RetrainResult
     Robot:
       properties:
         name:
@@ -2332,6 +3616,60 @@ components:
       - autopilot
       - payload_kg
       title: Robot
+    RobotAnomaly:
+      properties:
+        robot:
+          type: string
+          title: Robot
+        score:
+          type: number
+          title: Score
+        level:
+          type: string
+          enum:
+          - anomaly
+          - warning
+          - normal
+          title: Level
+        day:
+          type: string
+          title: Day
+        findings:
+          items:
+            $ref: '#/components/schemas/AnomalyFinding'
+          type: array
+          title: Findings
+        trend:
+          items:
+            $ref: '#/components/schemas/AnomalyDay'
+          type: array
+          title: Trend
+      type: object
+      required:
+      - robot
+      - score
+      - level
+      - day
+      - findings
+      - trend
+      title: RobotAnomaly
+    RobotCountersView:
+      properties:
+        hours:
+          type: number
+          title: Hours
+        km:
+          type: number
+          title: Km
+        cycles:
+          type: integer
+          title: Cycles
+      type: object
+      required:
+      - hours
+      - km
+      - cycles
+      title: RobotCountersView
     RobotList:
       properties:
         items:
@@ -2343,6 +3681,28 @@ components:
       required:
       - items
       title: RobotList
+    RobotMaintenance:
+      properties:
+        robot:
+          type: string
+          title: Robot
+        counters:
+          $ref: '#/components/schemas/RobotCountersView'
+        plans:
+          items:
+            $ref: '#/components/schemas/PlanStatus'
+          type: array
+          title: Plans
+        open_orders:
+          type: integer
+          title: Open Orders
+      type: object
+      required:
+      - robot
+      - counters
+      - plans
+      - open_orders
+      title: RobotMaintenance
     RobotUsage:
       properties:
         name:
@@ -2376,6 +3736,50 @@ components:
       - ok
       - command
       title: SimResult
+    SizingRow:
+      properties:
+        robots:
+          type: integer
+          title: Robots
+        utilization:
+          type: number
+          title: Utilization
+        p_wait:
+          type: number
+          title: P Wait
+        mean_wait_s:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mean Wait S
+        p_wait_over_target:
+          type: number
+          title: P Wait Over Target
+        meets_target:
+          type: boolean
+          title: Meets Target
+      type: object
+      required:
+      - robots
+      - utilization
+      - p_wait
+      - mean_wait_s
+      - p_wait_over_target
+      - meets_target
+      title: SizingRow
+    SohPoint:
+      properties:
+        day:
+          type: string
+          title: Day
+        soh:
+          type: number
+          title: Soh
+      type: object
+      required:
+      - day
+      - soh
+      title: SohPoint
     Station:
       properties:
         name:
@@ -2466,6 +3870,101 @@ components:
       required:
       - items
       title: Timeline
+    WorkOrder:
+      properties:
+        id:
+          type: string
+          title: Id
+          examples:
+          - WO-1
+        robot:
+          type: string
+          title: Robot
+        kind:
+          type: string
+          enum:
+          - inspection
+          - battery
+          - drive
+          - repair
+          - other
+          title: Kind
+        title:
+          type: string
+          title: Title
+        priority:
+          type: string
+          enum:
+          - low
+          - normal
+          - high
+          title: Priority
+        status:
+          type: string
+          enum:
+          - open
+          - done
+          title: Status
+        source:
+          type: string
+          enum:
+          - manual
+          - schedule
+          - predictive
+          title: Source
+        note:
+          type: string
+          title: Note
+        plan:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Plan
+        created_at:
+          type: number
+          title: Created At
+        created_by:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Created By
+        completed_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Completed At
+        completed_by:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Completed By
+        resolution:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Resolution
+        meta:
+          additionalProperties: true
+          type: object
+          title: Meta
+      type: object
+      required:
+      - id
+      - robot
+      - kind
+      - title
+      - priority
+      - status
+      - source
+      - note
+      - plan
+      - created_at
+      - created_by
+      - completed_at
+      - completed_by
+      - resolution
+      - meta
+      title: WorkOrder
     OrderCreate:
       description: '`pick` veya `pick_location`, `drop` veya `drop_location` zorunlu; ikisi verilip celisirse 422.'
       properties:
@@ -2753,6 +4252,57 @@ components:
       - password
       title: LoginRequest
       type: object
+    WorkOrderCreate:
+      properties:
+        robot:
+          examples:
+          - robot1
+          title: Robot
+          type: string
+        kind:
+          default: other
+          enum:
+          - inspection
+          - battery
+          - drive
+          - repair
+          - other
+          title: Kind
+          type: string
+        title:
+          maxLength: 120
+          minLength: 1
+          title: Title
+          type: string
+        priority:
+          default: normal
+          enum:
+          - low
+          - normal
+          - high
+          title: Priority
+          type: string
+        note:
+          default: ''
+          maxLength: 1000
+          title: Note
+          type: string
+      required:
+      - robot
+      - title
+      title: WorkOrderCreate
+      type: object
+    WorkOrderComplete:
+      properties:
+        resolution:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          default: null
+          title: Resolution
+      title: WorkOrderComplete
+      type: object
   securitySchemes:
     bearerAuth:
       type: http
@@ -2769,6 +4319,8 @@ tags:
 - name: fleet
 - name: events
 - name: operator
+- name: insights
+- name: maintenance
 - name: admin
 - name: health
 - name: panel

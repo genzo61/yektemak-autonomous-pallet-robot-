@@ -18,8 +18,8 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { OrderCreateMetadata } from './orderCreateMetadata';
-import type { PalletInfo } from './palletInfo';
+import type { OrderCreateMetadata } from './orderCreateMetadata.ts';
+import type { PalletInfo } from './palletInfo.ts';
 
 /**
  * `pick` veya `pick_location`, `drop` veya `drop_location` zorunlu; ikisi verilip celisirse 422.

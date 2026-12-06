@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { ListOutboxStatus } from './listOutboxStatus';
+import type { ListOutboxStatus } from './listOutboxStatus.ts';
 
 export type ListOutboxParams = {
   status?: ListOutboxStatus;

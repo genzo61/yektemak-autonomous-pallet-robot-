@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { SimResultCommand } from './simResultCommand';
+import type { SimResultCommand } from './simResultCommand.ts';
 
 export interface SimResult {
   ok: boolean;

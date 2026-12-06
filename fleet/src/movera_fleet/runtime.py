@@ -25,12 +25,14 @@ from movera_fleet.fleet_core import FleetConfig, FleetCore
 from movera_fleet.fleet_service import FleetService
 from movera_fleet.fleet_store import FleetStore
 from movera_fleet.hub import Hub
+from movera_fleet.intelligence import Intelligence
 from movera_fleet.locations import LocationMap
 from movera_fleet.settings import DEFAULT_EVENTS, ZONES, FleetSettings
 
 log = logging.getLogger("movera_fleet")
 
 SIM_ACTIONS_MAX = 200
+INSIGHTS_SAVE_TICKS = 600  # ongoru durumu ~5 dakikada bir diske (tick 0.5 s)
 LIVE_CHANNELS = {"robot.plan", "fleet.metrics", "fleet.perception", "fleet.light_status"}
 
 
@@ -121,6 +123,12 @@ class FleetRuntime:
         self.keys = load_api_keys(s.api_keys_file or None)
         self.users = load_users(s.users_file or None)
         self.sessions = Sessions(self.core.store)
+        self.intel: Intelligence | None = None
+        if s.insights:
+            state = os.path.expanduser(s.db_path) + ".insights.json" if s.db_path else None
+            if state and s.fresh_db and os.path.exists(state):
+                os.remove(state)
+            self.intel = Intelligence(self.svc, state, s.insights_demo_days)
         with self.lock:
             self.core.log(
                 "Filo yoneticisi basladi"
@@ -351,6 +359,8 @@ class FleetRuntime:
                 if rows:
                     self._last_seq = rows[-1]["seq"]
                     envelopes = [build_envelope(r, self.locations.site, self.locations.erp_of) for r in rows]
+        if self.intel is not None:
+            self.intel.observe(snap["robots"], time.time())
         self.live.publish({"type": "fleet.state", "data": snap}, retain="fleet.state")
         for env in envelopes:
             self.live.publish({"type": "fleet.event", "data": env})
@@ -374,6 +384,8 @@ class FleetRuntime:
             n += 1
             if n % 7200 == 0:
                 self.svc.prune()
+            if self.intel is not None and n % INSIGHTS_SAVE_TICKS == 0:
+                self.intel.save()
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="fleet-tick", daemon=True)
@@ -385,6 +397,8 @@ class FleetRuntime:
             self._thread.join(timeout=5)
         if self.sender:
             self.sender.stop()
+        if self.intel is not None:
+            self.intel.save()
         if self.core.store is not None:
             with self.lock:
                 self.core.store.close()

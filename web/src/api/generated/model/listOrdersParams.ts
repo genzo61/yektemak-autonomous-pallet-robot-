@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { ListOrdersState } from './listOrdersState';
+import type { ListOrdersState } from './listOrdersState.ts';
 
 export type ListOrdersParams = {
   external_ref?: string | null;

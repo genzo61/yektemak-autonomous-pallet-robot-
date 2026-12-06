@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { LocationRefKind } from './locationRefKind';
+import type { LocationRefKind } from './locationRefKind.ts';
 
 export interface LocationRef {
   kind: LocationRefKind;

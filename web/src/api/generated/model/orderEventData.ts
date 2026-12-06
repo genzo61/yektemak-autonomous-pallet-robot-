@@ -18,10 +18,10 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { LocationRef } from './locationRef';
-import type { OrderEventDataFailureCode } from './orderEventDataFailureCode';
-import type { OrderEventDataState } from './orderEventDataState';
-import type { PalletInfo } from './palletInfo';
+import type { LocationRef } from './locationRef.ts';
+import type { OrderEventDataFailureCode } from './orderEventDataFailureCode.ts';
+import type { OrderEventDataState } from './orderEventDataState.ts';
+import type { PalletInfo } from './palletInfo.ts';
 
 export interface OrderEventData {
   order_id: string;

@@ -18,8 +18,8 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { LocationRef } from './locationRef';
-import type { PalletInfo } from './palletInfo';
+import type { LocationRef } from './locationRef.ts';
+import type { PalletInfo } from './palletInfo.ts';
 
 export interface PalletMovedData {
   pallet: PalletInfo;

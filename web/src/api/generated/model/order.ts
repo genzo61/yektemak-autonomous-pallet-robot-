@@ -18,12 +18,12 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { LocationRef } from './locationRef';
-import type { OrderFailureCode } from './orderFailureCode';
-import type { OrderMetadata } from './orderMetadata';
-import type { OrderSource } from './orderSource';
-import type { OrderState } from './orderState';
-import type { Pallet } from './pallet';
+import type { LocationRef } from './locationRef.ts';
+import type { OrderFailureCode } from './orderFailureCode.ts';
+import type { OrderMetadata } from './orderMetadata.ts';
+import type { OrderSource } from './orderSource.ts';
+import type { OrderState } from './orderState.ts';
+import type { Pallet } from './pallet.ts';
 
 export interface Order {
   id: string;

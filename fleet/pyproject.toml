@@ -8,6 +8,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.165.2",
+    "numpy>=2.5.5",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyyaml>=6.0.4",
@@ -71,6 +72,8 @@ ignore = ["E731", "B008", "N818"]
 "tests/*" = ["BLE", "B", "N"]
 "alembic/*" = ["E501", "W291"]
 "src/movera_fleet/api/app.py" = ["N806", "N812"]
+# Matematik gosterimi (X, Z, A matrisleri)
+"src/movera_fleet/intelligence/{ml,models}.py" = ["N803", "N806"]
 
 [tool.mypy]
 python_version = "3.12"

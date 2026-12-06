@@ -42,6 +42,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--panel-port", dest="panel_port", type=int)
     ap.add_argument("--clock", choices=["bridge", "wall"])
     ap.add_argument("--bridge-token", dest="bridge_token")
+    ap.add_argument(
+        "--demo-history",
+        dest="insights_demo_days",
+        type=int,
+        metavar="GUN",
+        help="Ongoruler icin N gunluk sentetik gecmis uret (bos sistemde demo)",
+    )
+    ap.add_argument("--no-insights", dest="insights", action="store_false", default=None)
     ap.add_argument("--log-level", default="info")
     return ap.parse_args(argv)
 

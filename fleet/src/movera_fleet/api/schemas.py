@@ -421,6 +421,310 @@ class Me(BaseModel):
     via: Literal["session", "key"]
 
 
+# ---------------------------------------------------------------------- ongoruler (ML)
+Severity = Literal["critical", "warning", "info"]
+
+
+class InsightsKpis(BaseModel):
+    orders_next_24h: float | None
+    peak_hour: str | None
+    forecast_method: str | None
+    eta_mae_s: float | None
+    eta_improvement: float | None = Field(description="Capraz dogrulamada taban cizgisine gore MAE iyilesmesi (0..1)")
+    eta_samples: int | None
+    anomalies: int
+    warnings: int
+    battery_attention: int
+    maintenance_due: int
+    open_work_orders: int
+    recommended_robots: int | None
+    current_robots: int
+    availability: float
+
+
+class Recommendation(BaseModel):
+    severity: Severity
+    kind: Literal["anomaly", "battery", "capacity", "demand"]
+    robot: str | None
+    title: str
+    text: str
+
+
+class InsightsSummary(BaseModel):
+    generated_at: str
+    trained_at: str
+    train_ms: float
+    demo: bool
+    kpis: InsightsKpis
+    recommendations: list[Recommendation]
+
+
+class FeatureWeight(BaseModel):
+    feature: str
+    weight: float
+
+
+class EtaModelMetrics(BaseModel):
+    status: Literal["ok", "insufficient_data"]
+    samples: int
+    min_samples: int | None = None
+    mae_s: float | None = None
+    baseline_mae_s: float | None = None
+    improvement: float | None = None
+    r2: float | None = None
+    mean_exec_s: float | None = None
+    mean_wait_s: float | None = None
+    importance: list[FeatureWeight] | None = None
+
+
+class EtaPrediction(BaseModel):
+    order: str
+    state: OrderState
+    robot: str | None
+    pick: str | None
+    drop: str | None
+    priority: int | None
+    wait_s: float
+    remaining_s: float
+    eta: str
+    eta_low: str
+    eta_high: str
+
+
+class EtaPredictions(BaseModel):
+    model: EtaModelMetrics
+    trained_at: str
+    demo: bool
+    predictions: list[EtaPrediction]
+
+
+class HourCount(BaseModel):
+    hour: str
+    orders: int
+
+
+class ForecastPoint(BaseModel):
+    hour: str
+    orders: float
+    low: float
+    high: float
+
+
+class Peak(BaseModel):
+    hour: str
+    orders: float
+
+
+class DemandForecast(BaseModel):
+    history: list[HourCount]
+    horizon_h: int
+    method: Literal["holt_winters", "profile_regression", "seasonal_naive", "mean"]
+    status: Literal["ok", "insufficient_data"]
+    forecast: list[ForecastPoint]
+    total_next_24h: float | None = None
+    peak: Peak | None = None
+    backtest: dict[str, float] | None = Field(None, description="Aday model -> son gun geri test MAE")
+    demo: bool
+    trained_at: str
+
+
+class AnomalyFinding(BaseModel):
+    feature: Literal["exec_ratio", "failure_rate", "drain_rate"]
+    label: str
+    value: float
+    baseline: float
+    z: float
+    reference: Literal["own", "fleet"]
+    text: str
+
+
+class AnomalyDay(BaseModel):
+    day: str
+    exec_ratio: float | None
+    failure_rate: float | None
+    drain_rate: float | None
+    tasks: float | None
+
+
+class RobotAnomaly(BaseModel):
+    robot: str
+    score: float
+    level: Literal["anomaly", "warning", "normal"]
+    day: str
+    findings: list[AnomalyFinding]
+    trend: list[AnomalyDay]
+
+
+class AnomalyReport(BaseModel):
+    day: str | None
+    threshold: float
+    robots: list[RobotAnomaly]
+    demo: bool
+
+
+class SohPoint(BaseModel):
+    day: str
+    soh: float
+
+
+class BatteryItem(BaseModel):
+    robot: str
+    cycles: int
+    soh: float | None
+    trend_per_day: float | None
+    days_to_eol: float | None
+    status: Literal["good", "watch", "replace", "insufficient_data"]
+    history: list[SohPoint]
+    fit_r2: float | None = None
+
+
+class BatteryReport(BaseModel):
+    eol_soh: float
+    robots: list[BatteryItem]
+    demo: bool
+
+
+class HeatStation(BaseModel):
+    name: str
+    x: float
+    y: float
+    zone: str | None
+
+
+class Hotspot(BaseModel):
+    x: float
+    y: float
+    occupancy: int
+    congestion: int
+    near: str | None
+
+
+class Heatmap(BaseModel):
+    cell: float
+    x0: float
+    y0: float
+    width: int
+    height: int
+    occupancy: list[int] = Field(description="Satir oncelikli (y sonra x) hucre gecis sayilari")
+    congestion: list[int] = Field(description="Iki robotun 2.5 m'den yakin gectigi orneklerin sayisi")
+    max_occupancy: int
+    max_congestion: int
+    samples: int
+    stations: list[HeatStation]
+    hotspots: list[Hotspot]
+    demo: bool
+
+
+class SizingRow(BaseModel):
+    robots: int
+    utilization: float
+    p_wait: float
+    mean_wait_s: float | None
+    p_wait_over_target: float
+    meets_target: bool
+
+
+class FleetSizing(BaseModel):
+    rate_per_h: float
+    service_s: float
+    availability: float
+    target_wait_s: float
+    max_utilization: float
+    current_robots: int
+    recommended_robots: int | None
+    rate_source: Literal["forecast_peak", "input"]
+    table: list[SizingRow]
+    demo: bool
+
+
+class RetrainForecast(BaseModel):
+    method: str | None
+    backtest: dict[str, float] | None
+
+
+class RetrainResult(BaseModel):
+    trained_at: str
+    train_ms: float
+    samples: int
+    eta: EtaModelMetrics
+    forecast: RetrainForecast
+
+
+# ---------------------------------------------------------------------- bakim
+WorkOrderKind = Literal["inspection", "battery", "drive", "repair", "other"]
+WorkOrderPriority = Literal["low", "normal", "high"]
+
+
+class MaintenancePlan(BaseModel):
+    id: str
+    kind: WorkOrderKind
+    title: str
+    metric: Literal["hours", "km", "cycles"]
+    interval: float
+
+
+class PlanStatus(BaseModel):
+    plan: str
+    kind: WorkOrderKind
+    title: str
+    metric: Literal["hours", "km", "cycles"]
+    interval: float
+    used: float
+    remaining: float
+    ratio: float
+    status: Literal["ok", "due_soon", "overdue"]
+
+
+class RobotCountersView(BaseModel):
+    hours: float
+    km: float
+    cycles: int
+
+
+class RobotMaintenance(BaseModel):
+    robot: str
+    counters: RobotCountersView
+    plans: list[PlanStatus]
+    open_orders: int
+
+
+class WorkOrder(BaseModel):
+    id: str = Field(examples=["WO-1"])
+    robot: str
+    kind: WorkOrderKind
+    title: str
+    priority: WorkOrderPriority
+    status: Literal["open", "done"]
+    source: Literal["manual", "schedule", "predictive"]
+    note: str
+    plan: str | None
+    created_at: float
+    created_by: str | None
+    completed_at: float | None
+    completed_by: str | None
+    resolution: str | None
+    meta: dict[str, Any]
+
+
+class MaintenanceView(BaseModel):
+    plans: list[MaintenancePlan]
+    robots: list[RobotMaintenance]
+    work_orders: list[WorkOrder]
+    demo: bool
+
+
+class WorkOrderCreate(BaseModel):
+    robot: str = Field(examples=["robot1"])
+    kind: WorkOrderKind = "other"
+    title: str = Field(min_length=1, max_length=120)
+    priority: WorkOrderPriority = "normal"
+    note: str = Field("", max_length=1000)
+
+
+class WorkOrderComplete(BaseModel):
+    resolution: str | None = Field(None, max_length=1000)
+
+
 REQUEST_MODELS: list[type[BaseModel]] = [
     OrderCreate,
     OperatorOrderCreate,
@@ -432,4 +736,6 @@ REQUEST_MODELS: list[type[BaseModel]] = [
     GotoRequest,
     SimCommand,
     LoginRequest,
+    WorkOrderCreate,
+    WorkOrderComplete,
 ]

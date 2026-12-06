@@ -18,7 +18,7 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { EstopStateEstop } from './estopStateEstop';
+import type { EstopStateEstop } from './estopStateEstop.ts';
 
 export interface EstopState {
   estop: EstopStateEstop;

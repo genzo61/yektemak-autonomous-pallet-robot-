@@ -65,6 +65,10 @@ class FleetSettings(BaseSettings):
     users_file: str = ""
     cookie_secure: bool = False
 
+    # Ongoruler (ML) ve bakim
+    insights: bool = True
+    insights_demo_days: int = 0  # >0: bos sistemde N gunluk sentetik gecmis uret (demo / egitim)
+
     # ROS koprusu
     clock: Literal["bridge", "wall"] = "wall"  # bridge: filo saati = kopruden gelen simulasyon saati
     bridge_token: str = ""  # bos: kopru ucu kapali

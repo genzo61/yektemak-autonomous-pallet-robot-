@@ -18,8 +18,8 @@
  *
  * OpenAPI spec version: 2.0.0
  */
-import type { MeRole } from './meRole';
-import type { MeVia } from './meVia';
+import type { MeRole } from './meRole.ts';
+import type { MeVia } from './meVia.ts';
 
 export interface Me {
   user: string;
