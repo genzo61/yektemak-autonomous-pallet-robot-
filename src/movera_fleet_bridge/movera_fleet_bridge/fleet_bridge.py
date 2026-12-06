@@ -128,7 +128,7 @@ class FleetBridge(Node):
         self.send({"type": "log", "data": {"text": text, "level": level}})
 
     # ------------------------------------------------------------------ filo -> ROS
-    def handle(self, m):
+    def handle_message(self, m):
         kind = m.get("type")
         robot = m.get("robot")
         if kind == "state":
@@ -196,7 +196,7 @@ class FleetBridge(Node):
             except ValueError:
                 continue
             if isinstance(msg, dict):
-                self.handle(msg)
+                self.handle_message(msg)
 
     # ------------------------------------------------------------------ dunya kontrolu
     def check_world(self):
