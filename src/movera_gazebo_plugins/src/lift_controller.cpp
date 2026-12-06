@@ -16,7 +16,7 @@
 //     <namespace>/robot1</namespace>
 //     <joint_name>lift_platform_joint</joint_name>
 //     <p_gain>..</p_gain><i_gain>..</i_gain><d_gain>..</d_gain><i_max>..</i_max>
-//     <effort_max>5000</effort_max><min>0.0</min><max>0.18</max>
+//     <effort_max>5000</effort_max><min>0.0</min><max>0.18</max><i_band>0.02</i_band>
 //   </plugin>
 
 #include <gz/plugin/Register.hh>
@@ -30,6 +30,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 
+#include <cmath>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -75,6 +76,10 @@ public:
     // Anti-windup: integral toplami, integral terimi i_max'i asmayacak sekilde kirpilir
     // (gz::math::PID sadece terimi kirpiyor; toplam birikip inisi saniyelerce kilitliyordu).
     iacc_max_ = ki_ > 0.0 ? imax / ki_ : 0.0;
+    // Kosullu integral: sadece hedefe yakinken (|e| < i_band) biriktir. Yoksa kalkista ya da palete
+    // anlik takilmada integral dolup platformu ust sinira (stroke) dayiyor, cozulmesi onlarca s suruyordu
+    // (port demosu: hedef 0.17, platform 0.18'de takili -> "Lift ... ulasamadi").
+    iband_ = sdfGet<double>(sdf, "i_band", 0.02);
     // Fizik sistemi eklem konumunu/hizini bu bilesenlere yazar
     if (!ecm.Component<gz::sim::components::JointPosition>(joint_)) {
       ecm.CreateComponent(joint_, gz::sim::components::JointPosition());
@@ -112,7 +117,9 @@ public:
     const double v = (vel && !vel->Data().empty()) ? vel->Data()[0] : 0.0;
     const double dt = std::chrono::duration<double>(info.dt).count();
     const double e = target_.load() - pos->Data()[0];
-    iacc_ = std::clamp(iacc_ + e * dt, -iacc_max_, iacc_max_);
+    if (std::abs(e) < iband_) {
+      iacc_ = std::clamp(iacc_ + e * dt, -iacc_max_, iacc_max_);
+    }
     // Turev olculen hizdan (hedef degisiminde darbe yok)
     const double force = std::clamp(kp_ * e + ki_ * iacc_ - kd_ * v, -emax_, emax_);
     auto * f = ecm.Component<gz::sim::components::JointForceCmd>(joint_);
@@ -125,7 +132,7 @@ public:
 
 private:
   gz::sim::Entity joint_{gz::sim::kNullEntity};
-  double kp_{0}, ki_{0}, kd_{0}, emax_{0}, iacc_{0}, iacc_max_{0};
+  double kp_{0}, ki_{0}, kd_{0}, emax_{0}, iacc_{0}, iacc_max_{0}, iband_{0.02};
   std::atomic<double> target_{0.0};
   double lo_{0.0}, hi_{1.0};
   rclcpp::Node::SharedPtr node_;
