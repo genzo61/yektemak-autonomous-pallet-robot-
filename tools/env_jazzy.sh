@@ -13,6 +13,8 @@ if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   [[ -f "$_nv_egl" ]] && export __EGL_VENDOR_LIBRARY_FILENAMES="$_nv_egl"
   unset _nv_egl
 fi
+# uv (filo backend'i) resmi kurulumla ~/.local/bin'de; etkilesimsiz kabuklar .profile okumaz
+[[ -x "$HOME/.local/bin/uv" && ":$PATH:" != *":$HOME/.local/bin:"* ]] && export PATH="$HOME/.local/bin:$PATH"
 # Proje varsayilani CycloneDDS (Fast DDS yuk altinda servis/abonelik mesaji kaybediyor;
 # Jazzy'de tek robotta bile Nav2 lifecycle aktivasyonu takildi). Disaridan verilirse dokunma.
 export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"

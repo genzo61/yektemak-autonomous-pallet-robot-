@@ -9,6 +9,7 @@ Filo backend'i varsayilan olarak workspace kokundeki fleet/ projesinden `uv run`
 import os
 import secrets
 import shlex
+import shutil
 import tempfile
 
 import yaml
@@ -29,7 +30,9 @@ def default_fleet_cmd():
         return shlex.split(env)
     project = os.path.join(workspace_root(), "fleet")
     if os.path.isfile(os.path.join(project, "pyproject.toml")):
-        return ["uv", "run", "--project", project, "--frozen", "movera-fleet"]
+        # uv'nin resmi kurulumu ~/.local/bin'e koyar; etkilesimsiz kabuklarda o PATH'te olmayabilir
+        uv = shutil.which("uv") or os.path.expanduser("~/.local/bin/uv")
+        return [uv, "run", "--project", project, "--frozen", "movera-fleet"]
     return ["movera-fleet"]
 
 
