@@ -17,6 +17,11 @@ find_package(std_srvs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(rosgraph_msgs REQUIRED)
+find_package(gz_transport_vendor REQUIRED)
+find_package(gz-transport REQUIRED)
+find_package(gz_msgs_vendor REQUIRED)
+find_package(gz-msgs REQUIRED)
 
 add_library(movera_pallet_attacher SHARED src/pallet_attacher.cpp)
 target_link_libraries(movera_pallet_attacher
@@ -35,6 +40,12 @@ target_link_libraries(movera_lift_controller
 install(TARGETS movera_pallet_attacher movera_planar_drive movera_lift_controller
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib)
+
+# Seyreltilmis sim saati (ros_gz_bridge /clock yerine)
+add_executable(gz_clock_publisher src/clock_publisher.cpp)
+target_link_libraries(gz_clock_publisher
+  gz-transport::gz-transport gz-msgs::gz-msgs rclcpp::rclcpp ${rosgraph_msgs_TARGETS})
+install(TARGETS gz_clock_publisher DESTINATION lib/${PROJECT_NAME})
 
 ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/env-hooks/${PROJECT_NAME}.dsv.in")
 ament_package()

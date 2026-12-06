@@ -8,6 +8,10 @@ if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   export __NV_PRIME_RENDER_OFFLOAD=1
   export __GLX_VENDOR_LIBRARY_NAME=nvidia
   export __VK_LAYER_NV_optimus=NVIDIA_only
+  # Basliksiz gz (--headless-rendering) EGL kullanir; onu da NVIDIA'ya sabitle
+  _nv_egl=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+  [[ -f "$_nv_egl" ]] && export __EGL_VENDOR_LIBRARY_FILENAMES="$_nv_egl"
+  unset _nv_egl
 fi
 # Proje varsayilani CycloneDDS (Fast DDS yuk altinda servis/abonelik mesaji kaybediyor;
 # Jazzy'de tek robotta bile Nav2 lifecycle aktivasyonu takildi). Disaridan verilirse dokunma.

@@ -45,8 +45,13 @@ def gz_world_actions(world, gui):
         SetEnvironmentVariable("__GLX_VENDOR_LIBRARY_NAME", "nvidia"),
         SetEnvironmentVariable("QT_QPA_PLATFORM", "xcb"),
     ]
+    nv_egl = "/usr/share/glvnd/egl_vendor.d/10_nvidia.json"
     if not os.path.exists("/proc/driver/nvidia/version"):
         env = env[:2] + env[4:]
+    elif os.path.exists(nv_egl):
+        # gui:=false -> --headless-rendering EGL kullanir; __GLX_* EGL'i etkilemez ve
+        # hibrit makinede EGL Intel/Mesa cihazini secebilir. EGL'i NVIDIA'ya sabitle.
+        env.append(SetEnvironmentVariable("__EGL_VENDOR_LIBRARY_FILENAMES", nv_egl))
 
     # -r: hemen calistir. gui yoksa sunucu basliksiz ama sensorler icin GPU render (EGL).
     args = ["gz", "sim", "-r", "-v", "2"]
@@ -58,7 +63,6 @@ def gz_world_actions(world, gui):
         package="ros_gz_bridge", executable="parameter_bridge", name="gz_world_bridge",
         output="screen",
         arguments=[
-            "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
             f"/world/{w}/set_pose@ros_gz_interfaces/srv/SetEntityPose",
             f"/world/{w}/create@ros_gz_interfaces/srv/SpawnEntity",
             f"/world/{w}/remove@ros_gz_interfaces/srv/DeleteEntity",
@@ -70,7 +74,14 @@ def gz_world_actions(world, gui):
         ],
         parameters=[{"use_sim_time": True}],
     )
-    return env + [gz, bridge]
+    # /clock: kopru her 1 ms'lik adimi aktariyordu (use_sim_time'li her dugum ~1000 msj/s);
+    # seyreltilmis yayinci varsayilan 100 Hz (sim zamani). MOVERA_CLOCK_PERIOD ile ayarlanir.
+    clock = Node(
+        package="movera_gazebo_plugins", executable="gz_clock_publisher",
+        name="gz_clock_publisher", output="screen",
+        parameters=[{"period": float(os.environ.get("MOVERA_CLOCK_PERIOD", "0.01"))}],
+    )
+    return env + [gz, bridge, clock]
 
 
 def gz_spawn_node(ns_topic, name, x, y, yaw, z="0.01", world=None):
