@@ -41,3 +41,23 @@ Ortam: `source tools/env_jazzy.sh`, tüm koşular `gui:=false`, her koşu önces
 3. **Kalıcı filo durumu:** `fresh_db:=true` verilmezse, öldürülen bir önceki koşunun sqlite durumu geri yüklenir. `pallet_unknown` (FLEET_RESTART) alarmı açılır ve dağıtım durur. Bu tasarım gereğidir, ama demo tekrarında şaşırtabilir.
 4. **API v2 kapalı:** anahtar veya panel kullanıcısı yok (`tools/gen_api_key.py`, `tools/add_user.py`). Bu ortam ayarı, geçiş hatası değil.
 5. **SITL yolu (S8) yalnız 3 dk ve 1 robotla denendi;** 3 robot + ArduPilot uzun koşu yapılmadı.
+
+## Performans optimizasyonu (perf/optimizasyon, 2026-12-06)
+
+Ölçüm: i5 10. nesil (8 iş parçacığı), GTX 1650, `gui:=false`.
+
+| Bulgu | Düzeltme | Etki |
+|---|---|---|
+| NVIDIA sürücüsü güncellenmiş ama yeniden başlatılmamıştı (`Driver/library version mismatch`): render Intel'deydi | Yeniden başlatma | gz artık NVIDIA'da (`nvidia-smi`'de `port.world`) |
+| `--headless-rendering` EGL kullanıyor, launch sadece `__GLX_VENDOR_LIBRARY_NAME` ayarlıyordu | `gz_common.py` ve `env_jazzy.sh`: `__EGL_VENDOR_LIBRARY_FILENAMES=10_nvidia.json` | Hibrit makinede EGL NVIDIA'ya sabit |
+| `/clock` her 1 ms'lik adımda köprüleniyordu; boş bir rclpy düğümü `use_sim_time` ile %28 CPU yiyordu (sim saatsiz %3) | `movera_gazebo_plugins/gz_clock_publisher`: gz-transport'tan saati alıp sim zamanında 100 Hz yayınlar (`MOVERA_CLOCK_PERIOD`) | Python düğümleri 3-6 kat düştü (scan_conditioner/fleet_metrics ~%28 → ~%5) |
+| `MissionManager`: `rclpy.spin_once(node)` her çağrıda düğümü global executor'a ekleyip çıkarıyordu; ayrıca BasicNavigator'ın 13 kullanılmayan action client'ı ve 6 servis client'ı her uyanışta wait set'e giriyordu | Düğüm executor'a kalıcı eklenir, kullanılmayan istemciler kapatılır | robot_agent: 3 robotta %122 → ~%55 |
+| Liman robotunda 4 köşe gpu_lidar (3 robotta 12) | Çapraz 2 köşe (sol-ön + sağ-arka, 270°; birlikte 360°) | gz render yükü yarıya |
+
+Kalan darboğaz gz'nin kendisi: robotsuz port dünyası RTF 1.0; Nav2'siz 3 çıplak robotla RTF 0.4–0.6
+(ana iş parçacığı fizik + sensör render senkronu). Tam yığında 3 robot RTF 0.2–0.4.
+`sim_mission` (depo, 1 robot): 2/2 görev, RTF ~0.78. Sonraki adım Gazebo tarafı (fizik adımı, sensörler).
+`nice` ile ROS düğümlerini geri plana almak denendi, ölçülebilir fark yok; eklenmedi.
+
+Açık: main'deki yeniden yapılanmadan sonra port_demo'da filo backend'i kalkmıyor
+(`uv` kurulu değil, `fleet_bridge` için `websockets` modülü yok), bu yüzden `auto:=true` görev dağıtamıyor.
