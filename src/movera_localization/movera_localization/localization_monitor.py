@@ -4,9 +4,11 @@ Gercek konum (ground_truth/odom, dunya = harita cercevesi) ile konum tahmini
 (TF map -> base_footprint) arasindaki farki olcer ve CSV'ye yazar:
 
   t, gt_x, gt_y, gt_yaw, est_x, est_y, est_yaw, odom_x, odom_y, err, err_yaw, odom_err,
-  source, zone, gnss_mode
+  amcl_err, gnss_err, source, zone, gnss_mode
 
 odom_err: sadece kayan tekerlek odometrisiyle olusacak hata (karsilastirma icin).
+amcl_err / gnss_err: ham AMCL pozu ve ham RTK konumu (navsat ciktisi) hatasi; son 1 s
+icinde olcum yoksa bos. Fuzyonun her kaynaga gore kazancini gosterir.
 Kapanista ve her 30 s'de bolge/kaynak kirilimli ozet loglanir; localization/error (JSON, 1 Hz).
 """
 
@@ -16,6 +18,7 @@ import math
 import os
 
 import rclpy
+from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
 from rclpy.node import Node
@@ -57,10 +60,14 @@ class LocalizationMonitor(Node):
             self.csv_file = open(g("csv"), "w", newline="")
             self.csv = csv.writer(self.csv_file)
             self.csv.writerow(["t", "gt_x", "gt_y", "gt_yaw", "est_x", "est_y", "est_yaw", "odom_x",
-                               "odom_y", "err", "err_yaw", "odom_err", "source", "zone", "gnss_mode"])
+                               "odom_y", "err", "err_yaw", "odom_err", "amcl_err", "gnss_err",
+                               "source", "zone", "gnss_mode"])
         self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 20)
         self.create_subscription(Odometry, "odom", self.on_odom, 20)
         self.create_subscription(String, "localization/status", self.on_status, 10)
+        self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", self.on_amcl, 10)
+        self.create_subscription(Odometry, "odometry/gps", self.on_gps, 10)
+        self.amcl = self.gps = None
         self.err_pub = self.create_publisher(String, "localization/error", 10)
         self.create_timer(1.0 / g("rate"), self.on_sample)
         self.create_timer(1.0, self.on_publish)
@@ -74,6 +81,22 @@ class LocalizationMonitor(Node):
     def on_odom(self, msg):
         p = msg.pose.pose
         self.odom = (p.position.x, p.position.y)
+
+    def now(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def on_amcl(self, msg):
+        p = msg.pose.pose.position
+        self.amcl = (p.x, p.y, self.now())
+
+    def on_gps(self, msg):
+        p = msg.pose.pose.position
+        self.gps = (p.x, p.y, self.now())
+
+    def src_err(self, m, gx, gy):
+        if m is None or self.now() - m[2] > 1.0:
+            return ""
+        return f"{math.hypot(m[0] - gx, m[1] - gy):.3f}"
 
     def on_status(self, msg):
         try:
@@ -106,7 +129,8 @@ class LocalizationMonitor(Node):
             ox, oy = self.odom if self.odom else (float("nan"), float("nan"))
             self.csv.writerow([f"{t:.2f}", f"{gx:.3f}", f"{gy:.3f}", f"{gyaw:.3f}", f"{est[0]:.3f}",
                                f"{est[1]:.3f}", f"{est[2]:.3f}", f"{ox:.3f}", f"{oy:.3f}", f"{err:.3f}",
-                               f"{err_yaw:.3f}", f"{odom_err:.3f}", src, zone, mode])
+                               f"{err_yaw:.3f}", f"{odom_err:.3f}", self.src_err(self.amcl, gx, gy),
+                               self.src_err(self.gps, gx, gy), src, zone, mode])
 
     def on_publish(self):
         if self.last:

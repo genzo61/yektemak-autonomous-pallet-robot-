@@ -5,7 +5,7 @@ testi anlamsizdir (odom hic kaymaz). Gercek bir skid/diferansiyel robotta:
 
   * dogrusal hiz olcek hatasi (teker capi, lastik basinci, yuk)  ~ %1-3
   * donus hizi olcek hatasi (kayma; skid'de buyuk)              ~ %2-6
-  * donus hizi sapmasi (bias)                                    ~ 0.2-1 deg/s
+  * donus hizi sapmasi (bias)                                    ~ 0.1-1 deg/s
   * beyaz gurultu
 
 Bu model gercek govde hizlarini (v, w) alir, bozar ve odom cercevesinde entegre eder.
@@ -21,8 +21,8 @@ from typing import Optional
 @dataclass
 class DriftConfig:
     v_scale: float = 0.02          # olculen v = gercek v * (1 + v_scale)
-    w_scale: float = 0.04
-    w_bias: float = 0.006          # rad/s (~0.34 deg/s)
+    w_scale: float = 0.03
+    w_bias: float = 0.002          # rad/s (~0.11 deg/s)
     v_noise: float = 0.01          # m/s std
     w_noise: float = 0.01          # rad/s std
 
