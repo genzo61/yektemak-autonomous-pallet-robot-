@@ -18,6 +18,9 @@
   <exec_depend>movera_fleet_bridge</exec_depend>
   <exec_depend>movera_gnss</exec_depend>
   <exec_depend>movera_localization</exec_depend>
+  <exec_depend>movera_mapping</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>nav2_bringup</exec_depend>
   <exec_depend>movera_autopilot</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>teleop_twist_keyboard</exec_depend>

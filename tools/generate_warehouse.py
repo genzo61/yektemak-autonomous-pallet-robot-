@@ -323,8 +323,10 @@ def route():
 
 
 def write_route():
-    goals = [  # Nav2 gorev noktalari (x, y, yaw)
-        [31.5, 6.0, 0.0], [18.4, 13.5, math.pi / 2], [7.2, 19.5, math.pi], [24.0, 8.5, 0.0],
+    # Nav2 gorev noktalari (x, y, yaw). Raf koridorundaki hedefler koridor boyunca bakar:
+    # 2.4 m govde 3.4 m koridorda ancak tam ortada donebilir, enine park anlamsiz.
+    goals = [
+        [31.5, 6.0, 0.0], [18.4, 13.5, math.pi], [7.2, 19.5, math.pi], [24.0, 8.5, 0.0],
         [HOME[0], HOME[1], 0.0],
     ]
     d = {
