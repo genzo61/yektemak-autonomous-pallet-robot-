@@ -195,6 +195,8 @@ Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğu
 
 ## Karma saha: kapalı depo ↔ açık avlu, hibrit konumlama (tek robot)
 
+![Karma saha](docs/images/karma_saha.jpg)
+
 32 × 18 m'lik küçük bir saha (`tools/generate_mixed.py`): çatılı depo (RTK yok), kapı ve
 bina yanı (RTK FLOAT), açık avlu (RTK FIX, konteyner gölgesinde FLOAT). Robot paleti depodan
 alıp avluya taşır, sonra geri döner. Konum kaynağı çalışırken değişir:

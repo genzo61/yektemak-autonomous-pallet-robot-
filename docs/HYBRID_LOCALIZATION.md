@@ -41,6 +41,15 @@ olduğu yerler var:
                                                 odom1 = RTK, pose0 = AMCL  ──► TF map → odom
 ```
 
+**AMCL hibrit modda iki açıdan farklı çalışıyor.** Fabrika ve depo modları değişmedi.
+
+* **360° tarama:** Ön ve arka filtrelenmiş taramalar `scan_merger` ile birleşip
+  `/<robot>/amcl_scan/scan` olarak AMCL'e gidiyor. Binadan çıkarken ön LiDAR boş avluya
+  bakıyor, arka LiDAR ise binanın duvarlarını görüyor. Bu değişiklik kapalı alandaki hatayı 11 cm'den
+  5.7 cm'ye indirdi.
+* **Daha sıkı tarama modeli:** `sigma_hit 0.08`, `z_hit 0.9`, `z_rand 0.1` ve daha sık güncelleme.
+  Şablondaki Nav2 varsayılanlarıyla AMCL, kayan odometriyle ~15 cm belirsiz kalıyordu.
+
 **Hakemin kuralları** (`movera_localization/arbiter.py`, ROS'tan bağımsız, birim testli):
 
 | Durum | Karar |
@@ -103,7 +112,9 @@ ros2 launch movera_bringup mixed_demo.launch.py gui:=false
 # odometri:       odom:=truth (eski, kaymayan)
 ```
 
-Robot sırayla `IN_1 → OUT_1` ve `IN_2 → OUT_2` görevlerini yapar, sonra `HOME`'a döner. İzlemek için:
+Robot sırayla `IN_1 → OUT_1` ve `IN_2 → OUT_2` görevlerini yapar, sonra `HOME`'a döner.
+`mission_manager`'a, `robot_agent`'ta zaten olan `localizer` parametresi eklendi (varsayılan `amcl`).
+`localization:=gnss` karşılaştırmasında AMCL beklenmesin diye `map_server` verilir. İzlemek için:
 
 ```bash
 ros2 topic echo /robot1/localization/status   # kaynak, bölge, RTK modu, sapmalar, red sayıları
@@ -111,7 +122,11 @@ ros2 topic echo /robot1/localization/error    # gerçek konuma göre hata (sadec
 python3 tools/plot_localization.py ~/.ros/movera_mixed/localization_hybrid_*.csv
 ```
 
-Sonuçlar: [migration/results_hybrid.md](migration/results_hybrid.md).
+Sonuçlar: [migration/results_hybrid.md](migration/results_hybrid.md). Kısaca, RMS değerleri:
+
+* Hibritte kapalı alan 5.7 cm, geçiş 11.4 cm, açık gök 3.9 cm, konteyner gölgesi 23 cm.
+* Sadece AMCL dışarıda 1.5 m'yi geçiyor.
+* Sadece RTK depoda paleti kaçırıyor (görev başarısız).
 
 ## Sıradaki adımlar (sektörde olup burada henüz olmayanlar)
 

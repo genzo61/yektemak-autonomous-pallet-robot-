@@ -31,15 +31,28 @@ SOURCE_COLOR = {"LIDAR+GNSS": "#2ca02c", "LIDAR": "#1f77b4", "GNSS": "#ff7f0e",
 ZONE_COLOR = {"indoor": "#cfe2f3", "transition": "#fde9c9", "outdoor": "#ffffff"}
 
 
-def load(path):
+def zone_of(zones, x, y):
+    """movera_localization.arbiter.Arbiter.zone_at ile ayni kural (ilk eslesen, varsayilan outdoor)."""
+    for z in zones:
+        xa, ya, xb, yb = z["rect"]
+        if min(xa, xb) <= x <= max(xa, xb) and min(ya, yb) <= y <= max(ya, yb):
+            return z["type"]
+    return "outdoor"
+
+
+def load(path, zones):
     rows = list(csv.DictReader(open(path)))
     if not rows:
         raise SystemExit(f"bos CSV: {path}")
     f = lambda k: np.array([float(r[k]) for r in rows])  # noqa: E731
     d = {k: f(k) for k in ("t", "gt_x", "gt_y", "est_x", "est_y", "odom_x", "odom_y", "err", "odom_err")}
     d["t"] = d["t"] - d["t"][0]
-    for k in ("source", "zone", "gnss_mode"):
+    for k in ("amcl_err", "gnss_err"):          # eski CSV'lerde yok; bos = o an olcum yok
+        d[k] = np.array([float(r[k]) if r.get(k) not in (None, "", "nan") else np.nan for r in rows])
+    for k in ("source", "gnss_mode"):
         d[k] = [r[k] if r[k] not in ("None", "") else None for r in rows]
+    # Bolge GERCEK konumdan (hakemsiz koşularda da karsilastirilabilir)
+    d["zone"] = [zone_of(zones, x, y) for x, y in zip(d["gt_x"], d["gt_y"])]
     return d
 
 
@@ -71,15 +84,39 @@ def draw_map(ax, st):
     ax.set_ylabel("y (m)")
 
 
+def stats(e):
+    e = e[~np.isnan(e)]
+    if not len(e):
+        return "-"
+    return f"{100 * np.sqrt(np.mean(e ** 2)):.1f} / {100 * np.percentile(e, 95):.1f} / {100 * e.max():.1f}"
+
+
+def print_table(runs, labels):
+    """Markdown tablo: bolgeye gore RMS / p95 / maks (cm)."""
+    print("| Koşu | Kapalı | Geçiş | Açık | Tümü |")
+    print("|---|---|---|---|---|")
+    for r, lbl in zip(runs, labels):
+        z = np.array(r["zone"])
+        cells = [stats(r["err"][z == k]) for k in ("indoor", "transition", "outdoor")]
+        print(f"| {lbl} | " + " | ".join(cells) + f" | {stats(r['err'])} |")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("csv", nargs="+")
     ap.add_argument("--labels", nargs="*")
     ap.add_argument("-o", "--out")
+    ap.add_argument("--until", type=float, default=None, help="bu sim saniyesinden sonrasini at")
     a = ap.parse_args()
-    runs = [load(p) for p in a.csv]
-    labels = a.labels or [os.path.splitext(os.path.basename(p))[0] for p in a.csv]
     st = yaml.safe_load(open(STATIONS))
+    runs = [load(p, st.get("localization_zones", [])) for p in a.csv]
+    if a.until is not None:
+        for r in runs:
+            m = r["t"] <= a.until
+            for k, v in list(r.items()):
+                r[k] = v[m] if isinstance(v, np.ndarray) else [x for x, keep in zip(v, m) if keep]
+    labels = a.labels or [os.path.splitext(os.path.basename(p))[0] for p in a.csv]
+    print_table(runs, labels)
     d = runs[0]
 
     fig = plt.figure(figsize=(13, 10))
@@ -110,14 +147,18 @@ def main():
             bx.axvspan(t[start], t[min(i, len(t) - 1)], color=ZONE_COLOR.get(z[start] or "outdoor", "#fff"),
                        alpha=0.8, lw=0)
             start = i
+    if len(runs) == 1:
+        bx.plot(d["t"], d["amcl_err"] * 100, ".", ms=2.5, color="#1f77b4", alpha=0.6, label="ham AMCL")
+        bx.plot(d["t"], d["gnss_err"] * 100, ".", ms=2.5, color="#ff7f0e", alpha=0.6, label="ham RTK")
     for r, lbl in zip(runs, labels):
-        bx.plot(r["t"], r["err"] * 100, lw=1.4, label=f"{lbl} konum hatasi")
+        bx.plot(r["t"], r["err"] * 100, lw=1.6,
+                label=f"{lbl} (füzyon)" if len(runs) == 1 else f"{lbl} konum hatasi")
     bx.plot(d["t"], d["odom_err"] * 100, "--", color="#888888", lw=1.0, label="sadece odometri")
     bx.set_yscale("symlog", linthresh=10)
     bx.set_xlabel("sim zamani (s)")
     bx.set_ylabel("hata (cm)")
     bx.grid(True, alpha=0.3)
-    bx.legend(loc="upper left", fontsize=8)
+    bx.legend(loc="upper left", fontsize=8, ncol=2)
     summ = []
     for r, lbl in zip(runs, labels):
         e = r["err"]
@@ -126,7 +167,7 @@ def main():
     oe = d["odom_err"][~np.isnan(d["odom_err"])]
     if len(oe):
         summ.append(f"sadece odometri: son {100 * oe[-1]:.0f} cm, maks {100 * oe.max():.0f} cm")
-    bx.set_title(" | ".join(summ), fontsize=9)
+    bx.set_title("\n".join(" | ".join(summ[i:i + 2]) for i in range(0, len(summ), 2)), fontsize=9)
     out = a.out or os.path.splitext(a.csv[0])[0] + ".png"
     fig.savefig(out, dpi=110, bbox_inches="tight")
     print(out)
