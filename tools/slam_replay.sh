@@ -24,6 +24,8 @@ ros2 service call /slam_toolbox/serialize_map slam_toolbox/srv/SerializePoseGrap
   > /dev/null 2>&1
 ros2 run nav2_map_server map_saver_cli -f "$OUT/slam_map" --occ 0.65 --free 0.196 --ros-args -p use_sim_time:=true \
   > "$OUT/saver.log" 2>&1
-kill -INT $SLAM $LOGGER 2>/dev/null || true
-wait 2>/dev/null || true
+# betik etkilesimsiz: arka plan isleri SIGINT'i yok sayar, TERM gonder
+kill -TERM $SLAM $LOGGER 2>/dev/null || true
+for _ in $(seq 20); do kill -0 $SLAM $LOGGER 2>/dev/null || break; sleep 0.5; done
+kill -KILL $SLAM $LOGGER 2>/dev/null || true
 echo "REPLAY_DONE $OUT"
