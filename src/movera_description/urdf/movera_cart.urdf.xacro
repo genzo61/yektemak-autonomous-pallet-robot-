@@ -1,0 +1,231 @@
+<?xml version="1.0"?>
+<!--
+  MOVERA Cart - alcak platformlu, 4 mecanum tekerli otonom transfer arabasi.
+
+  Olculer:   config/cart/movera_cart.yaml (tek dogruluk kaynagi)
+  Gorsel:    meshes/cart/*.stl  (tools/generate_cart_meshes.py ile uretilir)
+  Carpisma:  basit kutu + teker kureleri (fizik hizli ve kararli kalir)
+  Sensorler: 2 capraz kose LiDAR (on-sol, arka-sag; 270 derece), IMU (yanlilikli jiroskop)
+
+  Surus: movera_planar_drive govdeye (vx, vy, wz) kuvveti uygular. Gercek konum
+  ground_truth/odom konusuna gider ve TF yayinlanmaz; kayan mecanum odometrisini
+  movera_localization/wheel_odom_sim uretir, odom TF'ini robot_localization EKF verir.
+
+  xacro movera_cart.urdf.xacro use_sim:=true ns:=
+-->
+<robot name="movera_cart" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="use_sim" default="true"/>
+  <xacro:arg name="ns" default=""/>
+  <xacro:property name="ns" value="$(arg ns)"/>
+  <xacro:property name="prefix" value="${ns + '/' if ns else ''}"/>
+  <xacro:property name="gz_ns" value="${'/' + ns if ns else ''}"/>
+
+  <xacro:property name="C"
+    value="${xacro.load_yaml('$(find movera_description)/config/cart/movera_cart.yaml')}"/>
+  <xacro:property name="B" value="${C['body']}"/>
+  <xacro:property name="W" value="${C['wheel']}"/>
+  <xacro:property name="L" value="${C['lidar']}"/>
+  <xacro:property name="I" value="${C['imu']}"/>
+  <xacro:property name="hx" value="${B['length'] / 2.0}"/>
+  <xacro:property name="hy" value="${B['width'] / 2.0}"/>
+  <xacro:property name="R" value="${W['radius']}"/>
+  <xacro:property name="mesh" value="package://movera_description/meshes/cart"/>
+
+  <!-- ================= Malzemeler ================= -->
+  <material name="cart_yellow"><color rgba="0.98 0.72 0.05 1.0"/></material>
+  <material name="cart_deck"><color rgba="0.93 0.66 0.06 1.0"/></material>
+  <material name="cart_black"><color rgba="0.06 0.06 0.07 1.0"/></material>
+  <material name="cart_white"><color rgba="0.95 0.95 0.95 1.0"/></material>
+  <material name="cart_led"><color rgba="0.15 1.00 0.35 1.0"/></material>
+  <material name="cart_hmi"><color rgba="0.20 0.21 0.23 1.0"/></material>
+  <material name="cart_screen"><color rgba="0.10 0.45 0.85 1.0"/></material>
+  <material name="cart_red"><color rgba="0.85 0.05 0.05 1.0"/></material>
+  <material name="cart_hub"><color rgba="0.55 0.56 0.58 1.0"/></material>
+  <material name="cart_sensor"><color rgba="0.25 0.26 0.28 1.0"/></material>
+
+  <xacro:macro name="mesh_visual" params="file material z:=0">
+    <visual>
+      <origin xyz="0 0 ${z}" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh}/${file}"/></geometry>
+      <material name="${material}"/>
+    </visual>
+  </xacro:macro>
+
+  <!-- ================= Govde ================= -->
+  <link name="base_footprint"/>
+
+  <!-- base_link teker ekseni yuksekliginde; govde mesh'leri zemin koordinatinda cizildi -->
+  <link name="base_link">
+    <xacro:mesh_visual file="chassis.stl" material="cart_yellow" z="${-R}"/>
+    <xacro:mesh_visual file="deck.stl" material="cart_deck" z="${-R}"/>
+    <xacro:mesh_visual file="trim.stl" material="cart_black" z="${-R}"/>
+    <xacro:mesh_visual file="logo.stl" material="cart_white" z="${-R}"/>
+    <xacro:mesh_visual file="led.stl" material="cart_led" z="${-R}"/>
+    <xacro:mesh_visual file="hmi.stl" material="cart_hmi" z="${-R}"/>
+    <xacro:mesh_visual file="screen.stl" material="cart_screen" z="${-R}"/>
+    <xacro:mesh_visual file="estop.stl" material="cart_red" z="${-R}"/>
+    <collision>
+      <origin xyz="0 0 ${(B['bottom'] + B['deck_top']) / 2.0 - R}" rpy="0 0 0"/>
+      <geometry><box size="${B['length']} ${B['width']} ${B['deck_top'] - B['bottom']}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 ${(B['bottom'] + B['deck_top']) / 2.0 - R}" rpy="0 0 0"/>
+      <mass value="${B['mass']}"/>
+      <xacro:property name="bh" value="${B['deck_top'] - B['bottom']}"/>
+      <inertia ixx="${B['mass'] * (B['width'] ** 2 + bh ** 2) / 12.0}" ixy="0" ixz="0"
+               iyy="${B['mass'] * (B['length'] ** 2 + bh ** 2) / 12.0}" iyz="0"
+               izz="${B['mass'] * (B['length'] ** 2 + B['width'] ** 2) / 12.0}"/>
+    </inertial>
+  </link>
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${R}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= Mecanum tekerler (X dizilimi) =================
+       Silindirler ustten bakinca X cizer: on-sol ve arka-sag '+45', on-sag ve arka-sol '-45'.
+       Tekerler sabit eklemli: surus govdeye kuvvetle yapilir (planar_drive), teker temasi
+       kayganlastirilmis kureler. Gorsel olarak dogru, fizik olarak kararli. -->
+  <xacro:macro name="mecanum" params="name x y hand">
+    <link name="${name}_wheel_link">
+      <xacro:mesh_visual file="wheel_hub.stl" material="cart_hub"/>
+      <xacro:mesh_visual file="rollers_${hand}.stl" material="cart_black"/>
+      <collision>
+        <geometry><sphere radius="${R}"/></geometry>
+      </collision>
+      <inertial>
+        <mass value="${W['mass']}"/>
+        <inertia ixx="${W['mass'] * R * R / 4.0}" ixy="0" ixz="0" iyy="${W['mass'] * R * R / 2.0}"
+                 iyz="0" izz="${W['mass'] * R * R / 4.0}"/>
+      </inertial>
+    </link>
+    <joint name="${name}_wheel_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}_wheel_link"/>
+      <origin xyz="${x} ${y} 0" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="${name}_wheel_link">
+      <mu1>0.02</mu1>
+      <mu2>0.02</mu2>
+      <kp>10000000.0</kp>
+      <kd>1000.0</kd>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:mecanum name="front_left" x="${W['x']}" y="${W['y']}" hand="l"/>
+  <xacro:mecanum name="front_right" x="${W['x']}" y="${-W['y']}" hand="r"/>
+  <xacro:mecanum name="rear_left" x="${-W['x']}" y="${W['y']}" hand="r"/>
+  <xacro:mecanum name="rear_right" x="${-W['x']}" y="${-W['y']}" hand="l"/>
+
+  <!-- ================= Capraz kose LiDAR'lar =================
+       On-sol (+45 derece) ve arka-sag (-135 derece) kosede, govdedeki pahli yuvada.
+       Her biri 270 derece gorur; ikisi birlikte robotun etrafini kapatir. -->
+  <xacro:property name="lz" value="${L['height'] - R}"/>
+  <xacro:property name="lo" value="${L['outset'] / sqrt(2.0)}"/>
+  <xacro:macro name="corner_lidar" params="name x y yaw topic">
+    <link name="${name}_lidar_link">
+      <xacro:mesh_visual file="lidar.stl" material="cart_sensor"/>
+      <xacro:mesh_visual file="lidar_window.stl" material="cart_black"/>
+      <inertial>
+        <mass value="1.0"/>
+        <inertia ixx="0.002" ixy="0" ixz="0" iyy="0.002" iyz="0" izz="0.002"/>
+      </inertial>
+    </link>
+    <joint name="${name}_lidar_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}_lidar_link"/>
+      <origin xyz="${x} ${y} ${lz}" rpy="0 0 ${yaw}"/>
+    </joint>
+    <xacro:if value="$(arg use_sim)">
+      <gazebo reference="${name}_lidar_link">
+        <sensor name="${ns}${name}_lidar" type="gpu_lidar">
+          <always_on>true</always_on>
+          <visualize>false</visualize>
+          <update_rate>${L['rate']}</update_rate>
+          <topic>${gz_ns}/${topic}</topic>
+          <gz_frame_id>${prefix}${name}_lidar_link</gz_frame_id>
+          <lidar>
+            <scan>
+              <horizontal>
+                <samples>${L['samples']}</samples>
+                <resolution>1</resolution>
+                <min_angle>${-radians(L['fov_deg']) / 2.0}</min_angle>
+                <max_angle>${radians(L['fov_deg']) / 2.0}</max_angle>
+              </horizontal>
+              <vertical>
+                <samples>1</samples><resolution>1</resolution>
+                <min_angle>0</min_angle><max_angle>0</max_angle>
+              </vertical>
+            </scan>
+            <range>
+              <min>${L['range_min']}</min>
+              <max>${L['range_max']}</max>
+              <resolution>0.01</resolution>
+            </range>
+            <noise>
+              <type>gaussian</type>
+              <mean>0.0</mean>
+              <stddev>${L['stddev']}</stddev>
+            </noise>
+          </lidar>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+  </xacro:macro>
+
+  <xacro:corner_lidar name="front_left" x="${hx + lo}" y="${hy + lo}" yaw="${pi / 4}" topic="scan_fl_raw"/>
+  <xacro:corner_lidar name="rear_right" x="${-hx - lo}" y="${-hy - lo}" yaw="${-3 * pi / 4}" topic="scan_rr_raw"/>
+
+  <!-- ================= IMU (govde merkezi) ================= -->
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 ${B['bottom'] + 0.05 - R}" rpy="0 0 0"/>
+  </joint>
+
+  <xacro:if value="$(arg use_sim)">
+    <gazebo reference="imu_link">
+      <sensor name="${ns}imu_sensor" type="imu">
+        <always_on>true</always_on>
+        <update_rate>${I['rate']}</update_rate>
+        <visualize>false</visualize>
+        <topic>${gz_ns}/imu/data</topic>
+        <gz_frame_id>${prefix}imu_link</gz_frame_id>
+        <imu>
+          <angular_velocity>
+            <z>
+              <noise type="gaussian">
+                <mean>0.0</mean>
+                <stddev>${I['gyro_noise']}</stddev>
+                <bias_mean>${I['gyro_bias']}</bias_mean>
+                <bias_stddev>${I['gyro_bias'] / 2.0}</bias_stddev>
+              </noise>
+            </z>
+          </angular_velocity>
+          <linear_acceleration>
+            <x><noise type="gaussian"><mean>0.0</mean><stddev>${I['accel_noise']}</stddev></noise></x>
+            <y><noise type="gaussian"><mean>0.0</mean><stddev>${I['accel_noise']}</stddev></noise></y>
+          </linear_acceleration>
+        </imu>
+      </sensor>
+    </gazebo>
+
+    <!-- Holonomik surus: cmd_vel (vx, vy, wz). Gercek konum ground_truth/odom'a, TF yok. -->
+    <gazebo>
+      <plugin name="movera::PlanarDrive" filename="movera_planar_drive">
+        <node_name>${ns + '_' if ns else ''}planar_drive</node_name>
+        <cmd_vel_topic>${gz_ns}/cmd_vel</cmd_vel_topic>
+        <odom_topic>${gz_ns}/ground_truth/odom</odom_topic>
+        <publish_odom_tf>false</publish_odom_tf>
+        <publish_rate>50.0</publish_rate>
+        <cmd_timeout>0.5</cmd_timeout>
+        <odometry_frame>${prefix}odom</odometry_frame>
+        <robot_base_frame>${prefix}base_footprint</robot_base_frame>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+</robot>
