@@ -138,3 +138,37 @@ def clean(grid, min_obstacle_cells=3, max_hole_cells=40):
                 d[j0:j1, i0:i1][m] = FREE
                 stats[key] += int(m.sum())
     return Grid(d, grid.resolution, grid.origin), stats
+
+
+def points_in_polygon(pts, poly):
+    """pts (N, 2) noktalarinin poly (K, 2) cokgeninin icinde olup olmadigi (isin atma)."""
+    poly = np.asarray(poly, float)
+    x, y = pts[:, 0], pts[:, 1]
+    inside = np.zeros(len(pts), bool)
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        cross = (yi > y) != (yj > y)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xc = (xj - xi) * (y - yi) / (yj - yi) + xi
+        inside ^= cross & (x < xc)
+        j = i
+    return inside
+
+
+def keepout(grid, polygons):
+    """Yasak bolgeleri (harita cercevesinde cokgenler) dolu olarak isaretler.
+
+    LiDAR raf gozlerinin altini gorur; harita raf sirasini ayak/yuk noktalari olarak verir
+    ve planlayici aradan gecmeye calisir. Raf bloklari burada kapatilir. Sadece bos ve
+    bilinmeyen hucreler degisir. Yeni Grid ve isaretlenen hucre sayisi doner.
+    """
+    d = grid.data.copy()
+    pts = grid.cell_centers(np.ones(d.shape, bool))
+    mask = np.zeros(d.size, bool)
+    for poly in polygons:
+        mask |= points_in_polygon(pts, poly)
+    mask = mask.reshape(d.shape) & (d != OCC)
+    d[mask] = OCC
+    return Grid(d, grid.resolution, grid.origin), int(mask.sum())

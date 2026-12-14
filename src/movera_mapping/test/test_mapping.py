@@ -142,3 +142,21 @@ def test_world_to_frame_roundtrip():
     back = apply(se2(*origin), np.array([[p[0], p[1]]]))[0]
     assert back == pytest.approx([10.0, 5.0])
     assert p[2] == pytest.approx(0.6)
+
+
+def test_keepout_marks_polygon_cells_only():
+    g = G.Grid(np.zeros((40, 60), np.int8), 0.1, (-1.0, -1.0, 0.0))
+    g.data[0, 0] = G.UNKNOWN
+    out, n = G.keepout(g, [[(1.0, 1.0), (2.0, 1.0), (2.0, 1.5), (1.0, 1.5)]])
+    assert n == 10 * 5
+    assert out.data[22, 25] == G.OCC            # (1.55, 1.25) icerde
+    assert out.data[30, 25] == G.FREE
+    assert out.data[0, 0] == G.UNKNOWN
+    assert g.data[22, 25] == G.FREE             # giris degismez
+
+
+def test_points_in_rotated_polygon():
+    c, s = math.cos(0.5), math.sin(0.5)
+    sq = [(c * x - s * y, s * x + c * y) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    pts = np.array([[0.0, 0.0], [0.9 * c, 0.9 * s], [1.1 * c, 1.1 * s], [3.0, 0.0]])
+    assert G.points_in_polygon(pts, sq).tolist() == [True, True, False, False]

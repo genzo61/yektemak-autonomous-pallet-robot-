@@ -336,6 +336,10 @@ def write_route():
         "route": [[round(x, 3), round(y, 3), m if isinstance(m, str) else round(m, 5)]
                   for x, y, m in route()],
         "nav_goals": [[round(v, 5) for v in g] for g in goals],
+        # Navigasyon yasak bolgeleri [xmin, ymin, xmax, ymax]: raf bloklari. LiDAR gozlerin altini
+        # gordugu icin SLAM haritasi raflari ayak noktalari olarak cikarir; planlayici aradan gecmesin.
+        "keepout": [[round(v, 3) for v in (x0 - 0.25, yc - RACK_DEPTH - 0.25, x1 + 0.25, yc + RACK_DEPTH + 0.25)]
+                    for yc in RACK_ROWS for x0, x1 in RACK_SPANS],
     }
     path = os.path.join(SRC, "movera_mapping", "config", f"{NAME}_route.yaml")
     os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -19,6 +19,13 @@ import yaml
 
 from movera_mapping import grid as G
 from movera_mapping.metrics import align_start, apply, ate, best_fit, map_quality, se2
+from movera_mapping.route import world_to_frame
+
+
+def keepout_polygon(rect, home):
+    """Dunya cercevesindeki [xmin, ymin, xmax, ymax] dikdortgenini harita cercevesine tasir."""
+    x0, y0, x1, y1 = rect
+    return [world_to_frame((x, y, 0.0), home)[:2] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
 
 
 def load_csv(path):
@@ -119,12 +126,14 @@ def main(argv=None):
     ap.add_argument("--csv")
     ap.add_argument("--out", required=True)
     ap.add_argument("--clean", help="temizlenmis haritanin yazilacagi yaml")
+    ap.add_argument("--nav", help="temizlenmis + yasak bolgeli (route.yaml 'keepout') navigasyon haritasi yaml")
     ap.add_argument("--label", default="SLAM")
     a = ap.parse_args(argv)
 
     os.makedirs(a.out, exist_ok=True)
     with open(a.route) as f:
-        home = tuple(yaml.safe_load(f)["home"])
+        route = yaml.safe_load(f)
+    home = tuple(route["home"])
     slam, truth = G.load(a.slam), G.load(a.truth)
     lines = [f"## {a.label}", ""]
 
@@ -148,6 +157,15 @@ def main(argv=None):
         lines += [f"Temizleme: {st['speckles_removed']} benek silindi, {st['holes_filled']} bilinmeyen hucre "
                   f"dolduruldu -> `{os.path.basename(a.clean)}`", ""]
         result["clean"] = st
+
+    if a.nav:
+        c, st = G.clean(slam)
+        polys = [keepout_polygon(r, home) for r in route.get("keepout", [])]
+        c, n = G.keepout(c, polys)
+        G.save(c, a.nav, note=f"movera_mapping map_report --nav: {st}, keepout {n} hucre")
+        lines += [f"Navigasyon haritasi: temizleme + {len(polys)} yasak bolge ({n} hucre) -> "
+                  f"`{os.path.basename(a.nav)}`", ""]
+        result["nav"] = dict(st, keepout_cells=n)
 
     plot_overlay(slam, truth, home, os.path.join(a.out, "map_overlay.png"),
                  f"{a.label}: SLAM haritasi (renk = duvar hatasi) ve gercek engeller (gri)")
