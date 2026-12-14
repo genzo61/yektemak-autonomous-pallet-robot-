@@ -1,0 +1,144 @@
+import math
+
+import numpy as np
+import pytest
+
+from movera_mapping import grid as G
+from movera_mapping.metrics import align_start, ate, map_quality, se2, apply
+from movera_mapping.route import FollowerConfig, RateLimiter, RouteFollower, simulate
+
+
+# --------------------------------------------------------------------------- rota
+def dist_to_polyline(p, pts):
+    best = 1e9
+    for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
+        dx, dy = x1 - x0, y1 - y0
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p[0] - x0) * dx + (p[1] - y0) * dy) / L2))
+        best = min(best, math.hypot(p[0] - x0 - t * dx, p[1] - y0 - t * dy))
+    return best
+
+
+def test_follower_completes_square_and_stays_on_path():
+    wp = [[0, 0, "path"], [5, 0, "path"], [5, 4, "path"], [0, 4, "path"], [0, 0, "path"]]
+    f = RouteFollower(wp)
+    tr = simulate(f, (0.0, 0.0, 0.0), limiter=RateLimiter())
+    assert f.done
+    _, x, y, _ = tr[-1]
+    assert math.hypot(x, y) < 0.08
+    pts = [(a, b) for a, b, _ in wp]
+    assert max(dist_to_polyline((x, y), pts) for _, x, y, _ in tr) < 0.12
+
+
+def test_follower_fixed_heading_strafes_without_turning():
+    wp = [[0, 0, "path"], [0, 3, 0.0], [0, 0, 0.0]]       # yuz +x, sola sonra saga kay
+    f = RouteFollower(wp)
+    tr = simulate(f, (0.0, 0.0, 0.0), limiter=RateLimiter())
+    assert f.done
+    assert max(abs(yaw) for *_, yaw in tr) < 0.02
+    assert max(y for _, _, y, _ in tr) == pytest.approx(3.0, abs=0.08)
+
+
+def test_follower_turns_in_place_before_driving():
+    f = RouteFollower([[0, 0, "path"], [0, 2, "path"]], FollowerConfig())
+    vx, vy, wz = f.update(0.0, 0.0, 0.0)          # hedef +y, robot +x'e bakiyor
+    assert abs(vx) < 0.11 and abs(vy) < 0.11 and wz > 0.3
+
+
+def test_rate_limiter_limits_acceleration():
+    lim = RateLimiter((0.5, 0.4, 0.6))
+    vx, vy, wz = lim((1.0, -1.0, 1.0), 0.1)
+    assert (vx, vy, wz) == pytest.approx((0.05, -0.04, 0.06))
+
+
+def test_follower_rejects_bad_mode():
+    with pytest.raises(ValueError):
+        RouteFollower([[0, 0, "path"], [1, 0, "sideways"]])
+
+
+# --------------------------------------------------------------------------- izgara
+def room(res=0.05, size=(8.0, 6.0), origin=(-1.0, -1.0, 0.0), wall=0.1):
+    W, H = int(size[0] / res), int(size[1] / res)
+    d = np.full((H, W), G.FREE, np.int8)
+    w = int(round(wall / res))
+    d[:w], d[-w:], d[:, :w], d[:, -w:] = G.OCC, G.OCC, G.OCC, G.OCC
+    return G.Grid(d, res, origin)
+
+
+def test_grid_roundtrip(tmp_path):
+    g = room()
+    g.data[10:12, 10:30] = G.UNKNOWN
+    G.save(g, str(tmp_path / "m.yaml"), note="deneme")
+    h = G.load(str(tmp_path / "m.yaml"))
+    assert np.array_equal(g.data, h.data)
+    assert h.origin == g.origin and h.resolution == g.resolution
+
+
+def test_clean_removes_speckles_and_fills_holes_but_keeps_walls():
+    g = room()
+    g.data[50, 50] = G.OCC                         # tek benek
+    g.data[60:63, 70:73] = G.UNKNOWN               # kucuk delik
+    g.data[0:5, 40:45] = G.UNKNOWN                 # kenara acilan bilinmeyen: dokunma
+    c, st = G.clean(g)
+    assert c.data[50, 50] == G.FREE
+    assert np.all(c.data[60:63, 70:73] == G.FREE)
+    assert np.all(c.data[0:5, 40:45] == G.UNKNOWN)
+    assert np.all(c.data[:, :2] == G.OCC)
+    assert st == {"speckles_removed": 1, "holes_filled": 9}
+
+
+# --------------------------------------------------------------------------- olcum
+def slam_from_truth(truth, start):
+    """Gercek haritayi baslangic pozuna gore 'map' cercevesine tasinmis gibi uret."""
+    pts = truth.cell_centers(truth.data == G.OCC)
+    T = np.linalg.inv(se2(*start))
+    local = apply(T, pts)
+    res = truth.resolution
+    ox, oy = local.min(0) - 1.0
+    W = int((local[:, 0].max() - ox + 1.0) / res) + 1
+    H = int((local[:, 1].max() - oy + 1.0) / res) + 1
+    d = np.full((H, W), G.FREE, np.int8)
+    i = np.round((local[:, 0] - ox) / res - 0.5).astype(int)
+    j = np.round((local[:, 1] - oy) / res - 0.5).astype(int)
+    d[j, i] = G.OCC
+    return G.Grid(d, res, (float(ox), float(oy), 0.0))
+
+
+def test_map_quality_perfect_map():
+    truth = room()
+    start = (2.0, 1.5, 0.0)
+    q = map_quality(slam_from_truth(truth, start), truth, start)
+    assert q.mean_err < 0.03 and q.within_10cm > 0.99
+    assert q.recall_10cm > 0.95
+    assert abs(q.align_dyaw_deg) < 0.5
+
+
+def test_map_quality_detects_rotation_error():
+    truth = room()
+    start = (2.0, 1.5, 0.3)
+    slam = slam_from_truth(truth, start)
+    bad = (2.0, 1.5, 0.3 + math.radians(3.0))       # 3 derece yanlis baslangic yonu
+    q = map_quality(slam, truth, bad)
+    assert q.mean_err > 0.05
+    assert abs(abs(q.align_dyaw_deg) - 3.0) < 0.6
+    assert q.mean_err_aligned < 0.04
+
+
+def test_ate_with_start_alignment():
+    t = np.linspace(0, 10, 101)
+    truth = np.column_stack([t, np.zeros_like(t) + 2.0, np.zeros_like(t)])
+    est_local = np.column_stack([t * 1.01, np.zeros_like(t), np.zeros_like(t)])   # %1 olcek hatasi
+    est = align_start(est_local, truth)
+    r = ate(est, truth)
+    assert r["final"] == pytest.approx(0.10, abs=1e-6)
+    assert r["max"] == pytest.approx(0.10, abs=1e-6)
+
+
+def test_world_to_frame_roundtrip():
+    from movera_mapping.route import world_to_frame
+    from movera_mapping.metrics import se2
+    origin = (3.5, 3.0, 0.4)
+    p = world_to_frame((10.0, 5.0, 1.0), origin)
+    back = apply(se2(*origin), np.array([[p[0], p[1]]]))[0]
+    assert back == pytest.approx([10.0, 5.0])
+    assert p[2] == pytest.approx(0.6)
