@@ -12,14 +12,16 @@ Gercek sahadaki akisin aynisi:
 
   gui:=false  (varsayilan) basliksiz Gazebo
   survey:=false  rotayi surme (RViz / teleop ile elle surmek icin)
+  record:=true   mapping: sensor + TF + gercek konum bag'i (out_dir/bag), SLAM ayarlarini ayni
+                 veriyle tekrar tekrar denemek icin (ros2 bag play --clock)
 """
 
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
-                            SetEnvironmentVariable, TimerAction)
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
+                            OpaqueFunction, SetEnvironmentVariable, TimerAction)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -32,6 +34,11 @@ def include(pkg, name, args):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare(pkg), "launch", name])),
         launch_arguments=args.items())
+
+
+# SLAM'i bag'den tekrar kosmak ve ayni metrikleri almak icin gereken her sey
+BAG_TOPICS = ["/clock", "/scan", "/tf", "/tf_static", "/imu/data", "/wheel/odom",
+              "/odometry/filtered", "/ground_truth/odom"]
 
 
 def setup(context):
@@ -61,6 +68,10 @@ def setup(context):
             "slam_toolbox", "online_async_launch.py",
             {"slam_params_file": os.path.join(mapping, "config", "slam_toolbox_cart.yaml"),
              "use_sim_time": "true", "autostart": "true"})]))
+        if arg("record").lower() == "true":
+            bag = os.path.join(out_dir, "bag")
+            actions.append(TimerAction(period=11.0, actions=[ExecuteProcess(
+                cmd=["ros2", "bag", "record", "-o", bag, "--use-sim-time", *BAG_TOPICS], output="log")]))
         if arg("survey").lower() == "true":
             actions.append(TimerAction(period=15.0, actions=[Node(
                 package="movera_mapping", executable="survey_driver", name="survey_driver", output="screen",
@@ -104,6 +115,7 @@ def generate_launch_description():
         DeclareLaunchArgument("gui", default_value="false"),
         DeclareLaunchArgument("rviz", default_value="false"),
         DeclareLaunchArgument("survey", default_value="true", description="mapping: rotayi otomatik sur"),
+        DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),
         DeclareLaunchArgument("speed", default_value="0.6", description="mapping: rota hizi (m/s)"),
         DeclareLaunchArgument("out_dir", default_value="~/.ros/movera_indoor_slam"),
         DeclareLaunchArgument("map", default_value="~/.ros/movera_indoor_slam/slam_map_clean.yaml",
