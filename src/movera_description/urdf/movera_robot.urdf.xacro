@@ -28,6 +28,10 @@
   <xacro:arg name="drive_topic" default="cmd_vel"/>
   <!-- Palet kamerasi (Faz 5 algi): sadece extensions acikken; headless gzserver render maliyeti -->
   <xacro:arg name="camera" default="false"/>
+  <!-- Odometri kaynagi: truth = surus eklentisi gercek konumu odom olarak verir (eski davranis);
+       drift = eklenti gercegi ground_truth/odom'a yazar, TF yayinlamaz; kayan odometriyi ve
+       odom TF'ini movera_localization/wheel_odom_sim uretir (localization:=hybrid). -->
+  <xacro:arg name="odom_source" default="truth"/>
 
   <xacro:include filename="movera_materials.xacro"/>
   <xacro:include filename="movera_base.xacro"/>

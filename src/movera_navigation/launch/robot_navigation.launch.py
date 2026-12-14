@@ -14,6 +14,11 @@ Konum bulma iki sekilde olabilir:
                        navsat_transform_node + ekf_node (robot_localization).
   localization:=ardupilot  Konumu Pixhawk EKF3 verir (movera_autopilot,
                        map -> odom TF). Burada sadece RTK kalite modeli calisir.
+  localization:=hybrid Kapali + acik alan (karma saha). AMCL (TF yayinlamaz) ve RTK
+                       ikisi birden calisir; movera_localization hakemi her olcumu
+                       bolgeye, RTK moduna ve tutarliliga gore suzup tek EKF'ye verir
+                       (map -> odom TF EKF'den). Konum guveni dusunce hiz kisilir.
+                       Bkz. docs/HYBRID_LOCALIZATION.md
 LiDAR duzeni:
   lidar_layout:=front_rear   On + arka LiDAR, laser_filters ile filtrelenir.
   lidar_layout:=corners      4 kose LiDAR, scan_merger ile tek taramada birlesir.
@@ -43,6 +48,18 @@ from movera_tasks.robot_profile import derive, load_profile, polygon
 FRAME_KEYS = ("frame", "frame_id", "base_frame", "robot_base_frame", "global_frame",
               "odom_frame_id", "base_frame_id", "box_frame")
 ROBOT_FRAMES = ("odom", "base_footprint", "base_link")
+
+# Hibrit mod AMCL ayari. Sablondaki (Nav2 varsayilanina yakin) tarama modeli kayan
+# odometriyle ~15 cm belirsiz kaliyordu (sigma_hit 0.2, z_rand 0.5). Gercek LiDAR + kayan
+# teker odometrisinde daha sivri bir likelihood_field ve daha sik guncelleme. Fabrika/depo
+# modlari sablondaki degerlerle aynen kalir.
+HYBRID_AMCL = {
+    "tf_broadcast": False,           # map -> odom'u EKF yayinlar
+    "sigma_hit": 0.08, "z_hit": 0.9, "z_rand": 0.1,
+    "laser_likelihood_max_dist": 1.0, "max_beams": 120,
+    "alpha1": 0.15, "alpha2": 0.15, "alpha3": 0.15, "alpha4": 0.15,
+    "update_min_d": 0.10, "update_min_a": 0.10,
+}
 
 NAV_NODES = ["controller_server", "smoother_server", "planner_server", "behavior_server",
              "bt_navigator", "waypoint_follower", "velocity_smoother"]
@@ -169,6 +186,8 @@ def setup(context):
     overrides = LaunchConfiguration("nav2_overrides").perform(context)
     profile = load_profile(LaunchConfiguration("profile").perform(context))
     extensions = LaunchConfiguration("extensions").perform(context).lower() == "true"
+    odom_source = LaunchConfiguration("odom_source").perform(context)
+    monitor_csv = LaunchConfiguration("monitor_csv").perform(context)
     share = get_package_share_directory("movera_navigation")
 
     params = yaml.safe_load(open(template))
@@ -202,6 +221,11 @@ def setup(context):
     derived = apply_profile(params, profile, layout, bool(overrides))
     if localization in ("gnss", "ardupilot"):
         params.pop("amcl", None)
+    if localization == "hybrid":
+        # map -> odom TF'ini EKF yayinlar; AMCL sadece olcum kaynagi (amcl_pose)
+        params["amcl"]["ros__parameters"].update(HYBRID_AMCL)
+        # Hiz siniri: gorev (yuklu %60) ve konum guveni hakemde birlesir
+        params["controller_server"]["ros__parameters"]["speed_limit_topic"] = "speed_limit_effective"
     nav_nodes = list(NAV_NODES)
     if cm_params is not None:
         params["collision_monitor"] = collision_monitor_params(cm_params, profile, derived, ns)
@@ -248,9 +272,14 @@ def setup(context):
     nodes.append(Node(package="nav2_map_server", executable="map_server", name="map_server",
                       namespace=ns, output="screen", parameters=[nav_file, common]))
     if localization == "gnss":
-        nodes += gnss_nodes(ns, x, y, yaw, stations_file, extensions)
+        nodes += gnss_nodes(ns, x, y, yaw, stations_file, extensions, odom_source)
     elif localization == "ardupilot":
         nodes += gnss_nodes(ns, x, y, yaw, stations_file)[:1]     # sadece rtk_simulator
+    elif localization == "hybrid":
+        loc_nodes.append("amcl")
+        nodes.append(Node(package="nav2_amcl", executable="amcl", name="amcl",
+                          namespace=ns, output="screen", parameters=[nav_file, common]))
+        nodes += hybrid_nodes(ns, x, y, yaw, stations_file, odom_source, monitor_csv)
     else:
         loc_nodes.append("amcl")
         nodes.append(Node(package="nav2_amcl", executable="amcl", name="amcl",
@@ -295,12 +324,9 @@ def lidar_filter_nodes(ns, filt_file):
     ]
 
 
-def gnss_nodes(ns, x, y, yaw, stations_file, extensions=False):
-    """RTK simulatoru + navsat_transform + EKF (map cercevesinde)."""
-    datum = yaml.safe_load(open(stations_file))["datum"]
-    common = {"use_sim_time": True}
-    seed = sum(ord(c) for c in ns)
-    ekf = {
+def ekf_map_params(ns, x, y, yaw):
+    """map cercevesindeki EKF: tekerlek hizlari + IMU yonu + RTK konumu."""
+    return {
         "frequency": 20.0, "two_d_mode": True, "publish_tf": True, "print_diagnostics": False,
         "map_frame": "map", "odom_frame": f"{ns}/odom", "base_link_frame": f"{ns}/base_footprint",
         "world_frame": "map", "transform_timeout": 0.1,
@@ -319,6 +345,17 @@ def gnss_nodes(ns, x, y, yaw, stations_file, extensions=False):
                          False, False, False, False, False, False, False, False, False],
         "initial_state": [x, y, 0.0, 0.0, 0.0, yaw, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     }
+
+
+def gnss_nodes(ns, x, y, yaw, stations_file, extensions=False, odom_source="truth"):
+    """RTK simulatoru + navsat_transform + EKF (map cercevesinde).
+
+    odom_source=drift: odom kayan tekerlek odometrisi; RTK modeli gercek konumu
+    ground_truth/odom'dan olcer."""
+    datum = yaml.safe_load(open(stations_file))["datum"]
+    common = {"use_sim_time": True}
+    seed = sum(ord(c) for c in ns)
+    ekf = ekf_map_params(ns, x, y, yaw)
     navsat = {
         "frequency": 10.0, "delay": 1.0, "magnetic_declination_radians": 0.0, "yaw_offset": 0.0,
         "zero_altitude": True, "broadcast_cartesian_transform": False, "publish_filtered_gps": False,
@@ -339,13 +376,47 @@ def gnss_nodes(ns, x, y, yaw, stations_file, extensions=False):
         Node(package="movera_gnss", executable="rtk_simulator", name="rtk_simulator",
              namespace=ns, output="screen",
              parameters=[common, {"stations_file": stations_file, "frame_id": f"{ns}/base_footprint",
-                                  "seed": seed}]),
+                                  "seed": seed}],
+             remappings=[("odom", "ground_truth/odom")] if odom_source == "drift" else []),
         Node(package="robot_localization", executable="navsat_transform_node", name="navsat_transform",
              namespace=ns, output="screen", parameters=[common, navsat],
              remappings=[("imu", "imu/data"), ("gps/fix", "gnss/fix")]),
         Node(package="robot_localization", executable="ekf_node", name="ekf_map",
              namespace=ns, output="screen", parameters=[common, ekf]),
     ]
+
+
+def hybrid_nodes(ns, x, y, yaw, stations_file, odom_source="truth", monitor_csv=""):
+    """RTK + navsat + hakem + EKF (AMCL ve RTK ayni EKF'de, hakemden suzulmus)."""
+    common = {"use_sim_time": True}
+    rtk, navsat, _ = gnss_nodes(ns, x, y, yaw, stations_file, odom_source=odom_source)
+    ekf_params = ekf_map_params(ns, x, y, yaw)
+    ekf_params.update({
+        # RTK: hakemin suzdugu navsat ciktisi
+        "odom1": f"/{ns}/localization/gnss_odom",
+        # LiDAR + harita: hakemin suzdugu AMCL pozu (x, y, yaw)
+        "pose0": f"/{ns}/localization/lidar_pose",
+        "pose0_config": [True, True, False, False, False, True,
+                         False, False, False, False, False, False, False, False, False],
+        "pose0_differential": False,
+        # Hakem zaten kapi uyguluyor; EKF'nin kendi Mahalanobis esigi sadece son emniyet
+        "pose0_rejection_threshold": 8.0,
+        "odom1_rejection_threshold": 8.0,
+    })
+    nodes = [
+        rtk, navsat,
+        Node(package="robot_localization", executable="ekf_node", name="ekf_map",
+             namespace=ns, output="screen", parameters=[common, ekf_params]),
+        Node(package="movera_localization", executable="localization_arbiter",
+             name="localization_arbiter", namespace=ns, output="screen",
+             parameters=[common, {"stations_file": stations_file}]),
+    ]
+    if odom_source == "drift":
+        nodes.append(Node(package="movera_localization", executable="localization_monitor",
+                          name="localization_monitor", namespace=ns, output="screen",
+                          parameters=[common, {"base_frame": f"{ns}/base_footprint",
+                                               "csv": monitor_csv}]))
+    return nodes
 
 
 def generate_launch_description():
@@ -358,7 +429,12 @@ def generate_launch_description():
         DeclareLaunchArgument("map", default_value=os.path.join(share, "maps", "factory.yaml")),
         DeclareLaunchArgument("nav2_params_file",
                               default_value=os.path.join(share, "config", "nav2_params.yaml")),
-        DeclareLaunchArgument("localization", default_value="amcl", description="amcl | gnss | ardupilot"),
+        DeclareLaunchArgument("localization", default_value="amcl",
+                              description="amcl | gnss | ardupilot | hybrid"),
+        DeclareLaunchArgument("odom_source", default_value="truth",
+                              description="truth | drift (spawn_robot ile ayni olmali)"),
+        DeclareLaunchArgument("monitor_csv", default_value="",
+                              description="hybrid + drift: konum hatasi CSV yolu (bos = yazma)"),
         DeclareLaunchArgument("profile", default_value="small", description="small | port_large"),
         DeclareLaunchArgument("nav2_overrides", default_value="",
                               description="sablonun ustune birlestirilecek yaml (bos = yok)"),

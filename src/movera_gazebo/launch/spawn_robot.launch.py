@@ -30,13 +30,15 @@ def setup(context):
     profile = LaunchConfiguration("profile").perform(context)
     drive_topic = LaunchConfiguration("drive_topic").perform(context)
     camera = LaunchConfiguration("camera").perform(context)
+    odom_source = LaunchConfiguration("odom_source").perform(context)
 
     description = ParameterValue(
         Command(["xacro ",
                  PathJoinSubstitution([FindPackageShare("movera_description"), "urdf",
                                        "movera_robot.urdf.xacro"]),
                  f" use_sim:=true ns:={ns} body_color:={color} lidar_layout:={layout}"
-                 f" profile:={profile} drive_topic:={drive_topic} camera:={camera}"]),
+                 f" profile:={profile} drive_topic:={drive_topic} camera:={camera}"
+                 f" odom_source:={odom_source}"]),
         value_type=str)
 
     rsp = Node(
@@ -55,7 +57,15 @@ def setup(context):
                    parameters=[{"controller_manager": f"/{ns}/controller_manager",
                                 "controllers": ["joint_state_broadcaster"]}])
     controllers = RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[starter]))
-    return [rsp, spawn, bridge, controllers]
+    actions = [rsp, spawn, bridge, controllers]
+    if odom_source == "drift":
+        # Eklenti gercek konumu ground_truth/odom'a yazar; odom + odom TF buradan (kayan)
+        actions.append(Node(package="movera_localization", executable="wheel_odom_sim",
+                            name="wheel_odom_sim", namespace=ns, output="screen",
+                            parameters=[{"use_sim_time": True, "odom_frame": f"{ns}/odom",
+                                         "base_frame": f"{ns}/base_footprint",
+                                         "seed": sum(ord(c) for c in ns)}]))
+    return actions
 
 
 def generate_launch_description():
@@ -67,6 +77,8 @@ def generate_launch_description():
         DeclareLaunchArgument("drive_topic", default_value="cmd_vel",
                               description="surus eklentisinin dinledigi konu (ardupilot: sitl_cmd_vel)"),
         DeclareLaunchArgument("camera", default_value="false", description="palet kamerasi (Faz 5)"),
+        DeclareLaunchArgument("odom_source", default_value="truth",
+                              description="truth | drift (kayan odometri, localization:=hybrid)"),
         DeclareLaunchArgument("x", default_value="0.0"),
         DeclareLaunchArgument("y", default_value="0.0"),
         DeclareLaunchArgument("yaw", default_value="0.0"),
