@@ -218,6 +218,37 @@ python3 tools/plot_localization.py ~/.ros/movera_mixed/localization_hybrid_*.csv
 Ayrıntılar ve kurallar: [docs/HYBRID_LOCALIZATION.md](docs/HYBRID_LOCALIZATION.md);
 ölçümler: [docs/migration/results_hybrid.md](docs/migration/results_hybrid.md).
 
+## Kapalı depo: mecanum taşıma arabası, SLAM → Nav2 (tek robot)
+
+![MOVERA taşıma arabası](docs/images/cart_render.png)
+
+2.4 × 1.4 m low-profile mecanum araba. İki 270° LiDAR'ı çapraz köşelerde, IMU'su var ve teker
+odometrisi kayıyor. 36 × 22 m raflı depoda iki adım çalışır:
+
+1. 221 m'lik rotayı gezip slam_toolbox ile harita çıkarır.
+2. Bu haritayı temizler, raflara yasak bölge koyar ve Nav2'yi (AMCL Omni + MPPI Omni) çalıştırır.
+
+Ground truth bilindiği için hata ölçülür:
+
+* Harita duvar hatası ortalama 3.8 cm (hücrelerin %95'i 10 cm içinde).
+* SLAM konum hatası RMS 6.6 cm. Aynı yolda teker odometrisi 12 m kaçıyor.
+* Nav2 5 hedefin 5'ine de vardı, varış hatası 2–14 cm.
+
+![Depo](docs/images/indoor_depo_genel.jpg)
+
+```bash
+ros2 launch movera_bringup indoor_slam.launch.py mode:=mapping gui:=false out_dir:=$HOME/movera_slam
+ros2 run movera_mapping map_report --slam $HOME/movera_slam/slam_map.yaml \
+  --truth src/movera_mapping/maps/indoor_warehouse_truth.yaml \
+  --route src/movera_mapping/config/indoor_warehouse_route.yaml \
+  --csv $HOME/movera_slam/trajectory_mapping.csv --out $HOME/movera_slam/report \
+  --nav $HOME/movera_slam/slam_map_nav.yaml
+ros2 launch movera_bringup indoor_slam.launch.py mode:=navigation gui:=false \
+  map:=$HOME/movera_slam/slam_map_nav.yaml out_dir:=$HOME/movera_nav
+```
+
+Ayrıntılar ve ölçümler: [docs/INDOOR_SLAM.md](docs/INDOOR_SLAM.md).
+
 ## Liman senaryosu: açık alan, RTK-GNSS, 4 köşe LiDAR, 3 robot
 
 ![Liman paneli](docs/images/liman_panel.jpg)
@@ -417,10 +448,11 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 
 | Paket | İçerik |
 |---|---|
-| `movera_description` | URDF/Xacro: gövde, 4 teker, lift (prismatic), LiDAR'lar, IMU, ros2_control; robot profilleri (`config/profiles`) |
+| `movera_description` | URDF/Xacro: gövde, 4 teker, lift (prismatic), LiDAR'lar, IMU, ros2_control; robot profilleri (`config/profiles`); mecanum taşıma arabası (`movera_cart.urdf.xacro`, mesh'ler `tools/generate_cart_meshes.py`) |
 | `movera_gazebo` | Depo dünyası, palet ve raf modelleri, simülasyon launch'ı |
 | `movera_gazebo_plugins` | Palet bağlayıcı ve komut bekçili düzlemsel sürüş (`planar_drive`) Gazebo plugin'leri (C++) |
-| `movera_navigation` | LiDAR filtresi, slam_toolbox, Nav2 parametreleri, harita, RViz |
+| `movera_navigation` | LiDAR filtresi, slam_toolbox, Nav2 parametreleri, harita, RViz; mecanum araba için Nav2 (`cart_navigation.launch.py`) |
+| `movera_mapping` | Kapalı alan SLAM: rota takipçisi, harita temizleme ve yasak bölge, ground truth'a göre harita/yörünge metrikleri, `map_report`, `nav_mission` (çekirdekler ROS'suz, testli) |
 | `movera_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
 | `movera_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
 | `movera_gnss` | RTK-GNSS alıcı modeli ve simülatörü, WGS84 ↔ UTM dönüşümü |
