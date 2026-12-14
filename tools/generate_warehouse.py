@@ -48,9 +48,11 @@ HOME = (3.5, 3.0, 0.0)
 # raf bloklari: (x0, x1, y_merkez); blok derinligi 2 x 1.1 m (sirt sirta iki raf)
 RACK_DEPTH = 1.1
 RACK_ROWS = [6.0, 11.0, 16.0]
-RACK_SPANS = [(8.6, 17.0), (19.8, 28.2)]
+RACK_SPANS = [(8.6, 16.7), (21.0, 29.1)]   # arada 4.3 m capraz koridor: 2.4 m govde burada doner
 BAY = 2.7
 LEVELS = [1.55, 3.05, 4.55]                  # kiris yukseklikleri (zemin gozu paletli)
+
+CORRIDORS = (7.2, 30.4, (RACK_SPANS[0][1] + RACK_SPANS[1][0]) / 2)   # W, E, C (rota ve hedefler)
 
 COLS = [(4.0, 8.5), (4.0, 13.5), (33.5, 8.5), (33.5, 13.5)]
 DOCK_DOORS_Y = [3.5, 8.0, 14.0, 18.5]
@@ -184,7 +186,7 @@ def zones():
         for i in range(3):
             for j in range(2):
                 if (i, j) != (2, 1):
-                    b += pallet_with_load(31.9 + i * 1.5, y0 + j * 1.1, math.pi / 2)
+                    b += pallet_with_load(32.4 + i * 1.5, y0 + j * 1.1, math.pi / 2)
     # park etmis forklift (sasi + direk + catal)
     fx, fy = 33.6, 11.0
     b += gp.box((fx, fy, 0.55), (2.2, 1.1, 1.1), (0.95, 0.55, 0.05))
@@ -304,7 +306,7 @@ def route():
     sayi = o yonde sabit dur (mecanum yana/geri kayma)."""
     S, N = 2.45, 19.55                           # guney ve kuzey ana koridor ortasi
     A1, A2 = 8.5, 13.5                           # raf arasi koridorlar
-    W, E, C = 7.2, 29.8, 18.4                    # bati, dogu, orta capraz koridor
+    W, E, C = CORRIDORS                          # bati, dogu, orta capraz koridor
     wp = [
         [HOME[0], HOME[1], "path"],
         # 1) buyuk dis dongu (saat yonu tersi): guney -> dogu -> kuzey -> bati -> baslangic
@@ -323,10 +325,11 @@ def route():
 
 
 def write_route():
-    # Nav2 gorev noktalari (x, y, yaw). Raf koridorundaki hedefler koridor boyunca bakar:
-    # 2.4 m govde 3.4 m koridorda ancak tam ortada donebilir, enine park anlamsiz.
+    # Nav2 gorev noktalari (x, y, yaw). Raf arasi koridorlar 2.8 m: 2.4 m govde orada donemez,
+    # sadece boyuna surulur; donusler capraz ve ana koridorlarda. Koridordaki hedef koridor boyunca bakar.
+    W, E, C = CORRIDORS
     goals = [
-        [31.5, 6.0, 0.0], [18.4, 13.5, math.pi], [7.2, 19.5, math.pi], [24.0, 8.5, 0.0],
+        [31.5, 6.0, 0.0], [C, 13.5, math.pi], [W, 19.5, math.pi], [24.5, 8.5, 0.0],
         [HOME[0], HOME[1], 0.0],
     ]
     d = {
@@ -338,7 +341,8 @@ def write_route():
         "nav_goals": [[round(v, 5) for v in g] for g in goals],
         # Navigasyon yasak bolgeleri [xmin, ymin, xmax, ymax]: raf bloklari. LiDAR gozlerin altini
         # gordugu icin SLAM haritasi raflari ayak noktalari olarak cikarir; planlayici aradan gecmesin.
-        "keepout": [[round(v, 3) for v in (x0 - 0.25, yc - RACK_DEPTH - 0.25, x1 + 0.25, yc + RACK_DEPTH + 0.25)]
+        # Pay: uc koruma levhasi x0 - 0.18'e, ayak koruyuculari y'de RACK_DEPTH + 0.13'e kadar.
+        "keepout": [[round(v, 3) for v in (x0 - 0.25, yc - RACK_DEPTH - 0.2, x1 + 0.25, yc + RACK_DEPTH + 0.2)]
                     for yc in RACK_ROWS for x0, x1 in RACK_SPANS],
     }
     path = os.path.join(SRC, "movera_mapping", "config", f"{NAME}_route.yaml")
