@@ -99,9 +99,11 @@ def building():
     b += gp.box((BX1 + 0.35, 0.0, h - 0.15), (0.5, hi - lo + 0.6, 0.15), (0.9, 0.55, 0.1),
                 collide=False)                                                      # kepenk kutusu
     # Raf sirasi (kuzey duvari boyunca): direkler LiDAR yuksekliginde nirengi verir
-    for x in [1.5 + 1.8 * i for i in range(6)]:
+    posts = [1.5 + 1.8 * i for i in range(6)]
+    for x in posts:
         for y in (BY1 - 0.3, BY1 - 1.3):
             b += gp.box((x, y, 1.2), (0.09, 0.09, 2.4), (0.15, 0.30, 0.65))
+    for x in posts[:-1]:                     # raf katlari sadece direkler arasinda
         for z in (0.15, 1.2, 2.2):
             b += gp.box((x + 0.9, BY1 - 0.8, z), (1.8, 1.0, 0.05), (0.95, 0.55, 0.10), collide=False)
     # Bina ici kolonlar + guney duvarinda malzeme yiginlari
