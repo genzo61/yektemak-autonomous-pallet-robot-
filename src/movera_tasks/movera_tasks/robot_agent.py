@@ -38,8 +38,7 @@ class RobotAgent(MissionManager):
         p("battery_idle_per_s", 0.004)    # %/s
         p("battery_charge_per_s", 0.6)    # %/s (sarjdayken)
         p("zone_release_distance", 4.0)   # m
-        # Konum kaynagi: amcl (fabrika) ya da map_server (liman: RTK + EKF, AMCL yok)
-        p("localizer", "amcl")
+        # localizer parametresi (amcl | map_server) MissionManager'da bildirilir
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.name = g("robot_name")
         self.bat_m, self.bat_idle, self.bat_charge = g("battery_per_meter"), g("battery_idle_per_s"), g("battery_charge_per_s")

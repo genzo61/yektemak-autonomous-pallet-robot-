@@ -77,9 +77,11 @@ def setup(context):
             parameters=[{"use_sim_time": True, "base_frame": f"{NS}/base_footprint", "csv": csv}])]))
     if arg("mission").lower() == "true":
         remap = [("amcl_pose", "localization/pose")] if loc == "hybrid" else []
+        localizer = "map_server" if loc == "gnss" else "amcl"
         actions.append(TimerAction(period=40.0, actions=[Node(
             package="movera_tasks", executable="mission_manager", name="mission_manager",
-            namespace=NS, output="screen", parameters=[mission], remappings=remap)]))
+            namespace=NS, output="screen", parameters=[mission, {"localizer": localizer}],
+            remappings=remap)]))
     if arg("rviz").lower() == "true":
         actions.append(Node(package="rviz2", executable="rviz2", output="screen",
                             arguments=["-d", os.path.join(nav, "rviz", "movera_fleet.rviz")],
