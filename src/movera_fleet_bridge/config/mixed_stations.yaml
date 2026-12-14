@@ -1,0 +1,73 @@
+# tools/generate_mixed.py ile uretildi. Dunya ile ayni olmali.
+scenario: mixed
+map: mixed
+world: mixed
+profile: small
+datum:
+  lat: 40.965
+  lon: 27.0
+home:
+- 2.0
+- 0.0
+- 0.0
+stations:
+  IN_1:
+    x: 7.0
+    y: -3.0
+    yaw: 0.0
+    type: inbound
+  IN_2:
+    x: 7.0
+    y: 2.4
+    yaw: 0.0
+    type: inbound
+  OUT_1:
+    x: 22.0
+    y: -3.0
+    yaw: 0.0
+    type: outbound
+  OUT_2:
+    x: 22.0
+    y: 3.0
+    yaw: 0.0
+    type: outbound
+initial_pallets:
+  IN_1: pallet_1
+  IN_2: pallet_2
+gnss_zones:
+- name: depo ici (cati)
+  rect:
+  - -0.3
+  - -6.3
+  - 12.3
+  - 6.3
+  cap: NONE
+- name: bina yani
+  rect:
+  - 12.3
+  - -7.0
+  - 15.5
+  - 7.0
+  cap: FLOAT
+- name: konteyner golgesi
+  rect:
+  - 17.0
+  - 1.8
+  - 27.0
+  - 10.0
+  cap: FLOAT
+localization_zones:
+- name: depo
+  rect:
+  - 0.0
+  - -6.0
+  - 10.5
+  - 6.0
+  type: indoor
+- name: kapi
+  rect:
+  - 10.5
+  - -6.0
+  - 16.0
+  - 6.0
+  type: transition
