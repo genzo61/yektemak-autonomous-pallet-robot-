@@ -30,6 +30,19 @@ from tf2_ros import Buffer, TransformListener
 from movera_tasks.geometry import yaw_from_quaternion
 
 
+def to_bins(x, y, inc, nbins):
+    """Merkeze gore (x, y) noktalarini -pi'den baslayan aci kutularina koyar, kutuda en yakini tutar.
+
+    Kutu k'nin acisi tam -pi + k*inc; nokta EN YAKIN kutuya yuvarlanir. (Asagi yuvarlamak her
+    noktayi ortalama yarim kutu saat yonunde dondururdu -> SLAM/AMCL'de sabit yon hatasi.)"""
+    rng = np.hypot(x, y)
+    ang = np.arctan2(y, x)
+    idx = np.rint((ang + math.pi) / inc).astype(np.int64) % nbins
+    out = np.full(nbins, np.inf, dtype=np.float32)
+    np.minimum.at(out, idx, rng.astype(np.float32))
+    return out
+
+
 class ScanMerger(Node):
 
     def __init__(self):
@@ -138,11 +151,7 @@ class ScanMerger(Node):
     def publish(self, pub, ref, x, y, box):
         keep = ~self.inside(x, y, box)
         x, y = x[keep], y[keep]
-        rng = np.hypot(x, y)
-        ang = np.arctan2(y, x)
-        idx = ((ang + math.pi) / self.inc).astype(np.int64) % self.nbins
-        out = np.full(self.nbins, np.inf, dtype=np.float32)
-        np.minimum.at(out, idx, rng.astype(np.float32))
+        out = to_bins(x, y, self.inc, self.nbins)
         msg = LaserScan()
         msg.header.stamp = ref.header.stamp
         msg.header.frame_id = self.base
