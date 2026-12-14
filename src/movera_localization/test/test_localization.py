@@ -177,6 +177,27 @@ def test_odom_drift_still_robot_does_not_move():
     assert (x, y, yaw) == (1.0, 2.0, 0.5)
 
 
+def test_odom_drift_holonomic_strafe_slips_sideways():
+    cfg = DriftConfig(vy_scale=0.06, vy_noise=0.0, w_bias=0.0, w_noise=0.0, v_noise=0.0)
+    m = OdomDrift(cfg, seed=2)
+    m.reset(0.0, 0.0, 0.0, 0.0)
+    for i in range(1, 501):                 # 10 s, 0.5 m/s sola kayma -> 5 m
+        x, y, yaw, *_ = m.step(i * 0.02, 0.0, 0.0, 0.5)
+    assert abs(y - 5.0 * 1.06) < 0.02       # yan kayma olcegi
+    assert abs(x) < 1e-9 and abs(yaw) < 1e-9
+    assert abs(m.vy - 0.53) < 1e-9
+
+
+def test_odom_drift_holonomic_without_lateral_matches_differential():
+    a, b = OdomDrift(DriftConfig(), seed=5), OdomDrift(DriftConfig(), seed=5)
+    a.reset(0.0, 0.0, 0.0, 0.0)
+    b.reset(0.0, 0.0, 0.0, 0.0)
+    for i in range(1, 300):
+        ra = a.step(i * 0.02, 0.4, 0.1)
+        rb = b.step(i * 0.02, 0.4, 0.1, 0.0)   # vy = 0, vy_noise = 0 (varsayilan)
+    assert ra == rb
+
+
 def test_error_stats():
     s = ErrorStats()
     for e in (0.1, 0.2, 0.3):

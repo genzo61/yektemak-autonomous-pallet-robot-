@@ -6,6 +6,9 @@ YAYINLAMAZ. Bu dugum gercek govde hizlarini movera_localization.odom_drift ile b
   ground_truth/odom (gercek)  ->  odom (kayan) + TF odom -> base_footprint
 
 Boylece konumlama (AMCL / RTK / EKF) gercek bir robottaki gibi kaymayi duzeltmek zorunda kalir.
+
+  holonomic:=true   mecanum robot: yanal hiz (vy) da olculur, bozulur ve yayinlanir.
+  publish_tf:=false odom TF'ini baska bir dugum (or. robot_localization EKF) verir.
 """
 
 import math
@@ -31,6 +34,8 @@ class WheelOdomSim(Node):
         p("odom_frame", "odom")
         p("base_frame", "base_footprint")
         p("seed", 0)
+        p("holonomic", False)
+        p("publish_tf", True)
         cfg = DriftConfig()
         for k, v in vars(cfg).items():
             p(k, float(v))
@@ -38,10 +43,11 @@ class WheelOdomSim(Node):
         for k in vars(cfg):
             setattr(cfg, k, float(g(k)))
         self.odom_frame, self.base_frame = g("odom_frame"), g("base_frame")
+        self.holonomic, self.publish_tf = bool(g("holonomic")), bool(g("publish_tf"))
         self.model = OdomDrift(cfg, seed=g("seed") or None)
         self.started = False
         self.pub = self.create_publisher(Odometry, "odom", 20)
-        self.tf = TransformBroadcaster(self)
+        self.tf = TransformBroadcaster(self) if self.publish_tf else None
         self.create_subscription(Odometry, "ground_truth/odom", self.on_truth, 50)
 
     def on_truth(self, msg):
@@ -52,7 +58,8 @@ class WheelOdomSim(Node):
             self.model.reset(p.position.x, p.position.y, yaw_of(p.orientation), t)
             self.started = True
         tw = msg.twist.twist
-        x, y, yaw, v, w = self.model.step(t, tw.linear.x, tw.angular.z)
+        x, y, yaw, v, w = self.model.step(t, tw.linear.x, tw.angular.z,
+                                          tw.linear.y if self.holonomic else None)
         qz, qw = math.sin(yaw / 2.0), math.cos(yaw / 2.0)
         o = Odometry()
         o.header.stamp = msg.header.stamp
@@ -61,6 +68,7 @@ class WheelOdomSim(Node):
         o.pose.pose.position.x, o.pose.pose.position.y = x, y
         o.pose.pose.orientation.z, o.pose.pose.orientation.w = qz, qw
         o.twist.twist.linear.x = v
+        o.twist.twist.linear.y = self.model.vy
         o.twist.twist.angular.z = w
         pc = [0.0] * 36
         pc[0] = pc[7] = 0.05
@@ -69,11 +77,13 @@ class WheelOdomSim(Node):
         o.pose.covariance = pc
         tc = [0.0] * 36
         tc[0] = 0.02 ** 2
-        tc[7] = 0.01 ** 2
+        tc[7] = (0.03 if self.holonomic else 0.01) ** 2
         tc[14] = tc[21] = tc[28] = 1e6
         tc[35] = 0.03 ** 2
         o.twist.covariance = tc
         self.pub.publish(o)
+        if self.tf is None:
+            return
         ts = TransformStamped()
         ts.header = o.header
         ts.child_frame_id = self.base_frame
