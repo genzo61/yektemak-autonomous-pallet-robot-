@@ -224,6 +224,10 @@ def setup(context):
     if localization == "hybrid":
         # map -> odom TF'ini EKF yayinlar; AMCL sadece olcum kaynagi (amcl_pose)
         params["amcl"]["ros__parameters"].update(HYBRID_AMCL)
+        if layout == "front_rear":
+            # AMCL on + arka taramayi 360 derece birlikte gorur: binadan cikarken on LiDAR
+            # bos avluya bakar, arka LiDAR ise binanin duvarlarini gorur.
+            params["amcl"]["ros__parameters"]["scan_topic"] = "amcl_scan/scan"
         # Hiz siniri: gorev (yuklu %60) ve konum guveni hakemde birlesir
         params["controller_server"]["ros__parameters"]["speed_limit_topic"] = "speed_limit_effective"
     nav_nodes = list(NAV_NODES)
@@ -276,6 +280,15 @@ def setup(context):
     elif localization == "ardupilot":
         nodes += gnss_nodes(ns, x, y, yaw, stations_file)[:1]     # sadece rtk_simulator
     elif localization == "hybrid":
+        if layout == "front_rear":
+            # Alt ad alani: ciktilar /ns/amcl_scan/scan(_dock), girdiler mutlak (suzulmus taramalar)
+            nodes.append(Node(
+                package="movera_tasks", executable="scan_merger", name="scan_merger",
+                namespace=f"{ns}/amcl_scan", output="screen",
+                parameters=[common, {"inputs": [f"/{ns}/scan", f"/{ns}/scan_rear"],
+                                     "base_frame": f"{ns}/base_footprint",
+                                     "self_box": derived["self_box"], "pallet_box": derived["load_box"],
+                                     "range_max": float(profile["lidar"]["range_max"])}]))
         loc_nodes.append("amcl")
         nodes.append(Node(package="nav2_amcl", executable="amcl", name="amcl",
                           namespace=ns, output="screen", parameters=[nav_file, common]))
