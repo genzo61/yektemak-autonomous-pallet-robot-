@@ -9,6 +9,13 @@ kutulara ayrilir ve her kutuda en yakin olcum tutulur. Iki cikti uretilir:
              yaklasilan paletin raylari gorunur kalir.
 
   ros2 run movera_tasks scan_merger --ros-args -r __ns:=/robot1 -p base_frame:=robot1/base_footprint
+
+Istege bagli (varsayilan kapali, eski davranis degismez):
+  motion_compensation  Her tarama, en yeni taramanin zamanina odometri ile tasinir. LiDAR'lar
+                       senkron degilse robot hareket ederken birlesik taramada 'cift duvar'
+                       olusmasini onler (0.6 m/s'de 0.1 s fark = 6 cm). odom_frame gerekir.
+  new_data_only        Son yayindan beri yeni tarama gelmediyse yayinlama (SLAM ayni taramayi
+                       iki kez islemesin).
 """
 
 import math
@@ -36,6 +43,9 @@ class ScanMerger(Node):
         p("max_age", 0.35)                       # bu kadar eski tarama birlestirmeye girmez (s)
         p("self_box", [-0.56, 0.56, -0.29, 0.29])     # robot govdesi + tekerler [xmin xmax ymin ymax]
         p("pallet_box", [-0.66, 0.66, -0.46, 0.46])   # yuklu palet izdusumu
+        p("motion_compensation", False)
+        p("odom_frame", "odom")
+        p("new_data_only", False)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.base = g("base_frame")
         self.inc = float(g("angle_increment"))
@@ -44,6 +54,10 @@ class ScanMerger(Node):
         self.self_box = list(g("self_box"))
         self.pallet_box = list(g("pallet_box"))
         self.nbins = int(round(2 * math.pi / self.inc))
+        self.compensate = bool(g("motion_compensation"))
+        self.odom_frame = g("odom_frame")
+        self.new_only = bool(g("new_data_only"))
+        self.last_pub_stamp = None
 
         self.tf = Buffer()
         self.tfl = TransformListener(self.tf, self)
@@ -70,6 +84,19 @@ class ScanMerger(Node):
             self.poses[frame] = (t.translation.x, t.translation.y, yaw_from_quaternion(t.rotation))
         return self.poses[frame]
 
+    def compensated(self, pose, stamp, ref_stamp):
+        """Sensor pozunu (base'e gore) tarama aninda -> referans anindaki base cercevesine tasir."""
+        try:
+            tr = self.tf.lookup_transform_full(self.base, rclpy.time.Time.from_msg(ref_stamp),
+                                               self.base, rclpy.time.Time.from_msg(stamp), self.odom_frame)
+        except Exception:  # noqa: BLE001
+            return pose
+        t = tr.transform
+        dx, dy, dyaw = t.translation.x, t.translation.y, yaw_from_quaternion(t.rotation)
+        c, s = math.cos(dyaw), math.sin(dyaw)
+        sx, sy, syaw = pose
+        return dx + c * sx - s * sy, dy + s * sx + c * sy, syaw + dyaw
+
     @staticmethod
     def inside(x, y, box):
         return (x > box[0]) & (x < box[1]) & (y > box[2]) & (y < box[3])
@@ -79,6 +106,10 @@ class ScanMerger(Node):
             return
         newest = max(self.latest.values(), key=lambda m: m.header.stamp.sec + m.header.stamp.nanosec * 1e-9)
         t_new = newest.header.stamp.sec + newest.header.stamp.nanosec * 1e-9
+        if self.new_only:
+            if self.last_pub_stamp is not None and t_new <= self.last_pub_stamp:
+                return
+            self.last_pub_stamp = t_new
         xs, ys = [], []
         for m in self.latest.values():
             t = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
@@ -92,6 +123,8 @@ class ScanMerger(Node):
             ok = np.isfinite(r) & (r >= max(self.rmin, m.range_min)) & (r <= min(self.rmax, m.range_max))
             r, a = r[ok], a[ok]
             sx, sy, syaw = pose
+            if self.compensate and t != t_new:
+                sx, sy, syaw = self.compensated(pose, m.header.stamp, newest.header.stamp)
             c, s = math.cos(syaw), math.sin(syaw)
             lx, ly = r * np.cos(a), r * np.sin(a)
             xs.append(sx + c * lx - s * ly)
