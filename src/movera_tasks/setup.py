@@ -29,6 +29,7 @@ setup(
             "scan_merger = movera_tasks.scan_merger:main",
             "controller_starter = movera_tasks.controller_starter:main",
             "stand_detector = movera_tasks.stand_detector:main",
+            "status_marker = movera_tasks.status_marker:main",
         ],
     },
 )

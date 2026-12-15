@@ -89,7 +89,7 @@ def setup(context):
     else:
         raise RuntimeError(f"mode: mapping | navigation, gelen: {mode}")
     if arg("rviz").lower() == "true":
-        actions.append(Node(package="rviz2", executable="rviz2", output="screen", parameters=[sim]))
+        actions.append(include("movera_navigation", "cart_rviz.launch.py", {"use_sim_time": "true"}))
     return actions
 
 
@@ -114,7 +114,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("mode", default_value="mapping", description="mapping | navigation"),
         DeclareLaunchArgument("gui", default_value="false"),
-        DeclareLaunchArgument("rviz", default_value="false"),
+        DeclareLaunchArgument("rviz", default_value="false", description="izleme gorunumu (movera_cart.rviz)"),
         DeclareLaunchArgument("survey", default_value="true", description="mapping: rotayi otomatik sur"),
         DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),
         DeclareLaunchArgument("speed", default_value="0.6", description="mapping: rota hizi (m/s)"),

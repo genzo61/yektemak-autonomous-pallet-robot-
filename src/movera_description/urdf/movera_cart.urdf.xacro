@@ -10,6 +10,7 @@
              Araba yuk sehpasinin altina girer, tablayi kaldirir, sehpa ayaklari yerden kesilir.
              Konu: lift_controller/commands (std_msgs/Float64MultiArray, data[0] = hedef m),
              sehpa kilidi: pallet_attacher/attach (std_srvs/SetBool), eklem durumu: joint_states
+             (LiftController yayinlar, 50 Hz)
 
   Surus: movera_planar_drive govdeye (vx, vy, wz) kuvveti uygular. Gercek konum
   ground_truth/odom konusuna gider ve TF yayinlanmaz; kayan mecanum odometrisini
@@ -277,6 +278,8 @@
         <min>0.0</min>
         <max>${LF['stroke']}</max>
         <max_velocity>${LF['velocity']}</max_velocity>
+        <!-- tabla durumu joint_states'e 50 Hz (gz JointStatePublisher her fizik adiminda, 500 Hz) -->
+        <joint_state_rate>50</joint_state_rate>
       </plugin>
     </gazebo>
     <!-- Sehpa kilidi: planar_drive govdeyi zorla surdugu icin surtunme yuku tasiyamaz; tabla kalkinca
@@ -288,12 +291,6 @@
         <target_prefix>stand</target_prefix>
         <max_xy_distance>${C['stand']['attach_max_xy']}</max_xy_distance>
         <max_yaw_error>${C['stand']['attach_max_yaw']}</max_yaw_error>
-      </plugin>
-    </gazebo>
-    <gazebo>
-      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
-        <topic>${gz_ns}/joint_states</topic>
-        <joint_name>lift_deck_joint</joint_name>
       </plugin>
     </gazebo>
 

@@ -160,7 +160,7 @@ def setup(context):
             parameters=[{**sim, "route_file": route_file, "localizer": localizer,
                          "result_file": os.path.join(out_dir, f"nav_result_{localization}.yaml")}])]))
     if arg("rviz").lower() == "true":
-        actions.append(Node(package="rviz2", executable="rviz2", output="screen", parameters=[sim]))
+        actions.append(include("movera_navigation", "cart_rviz.launch.py", {"use_sim_time": "true"}))
     return actions
 
 
@@ -189,7 +189,7 @@ def generate_launch_description():
         DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),
         DeclareLaunchArgument("speed", default_value="0.6", description="mapping: rota hizi (m/s)"),
         DeclareLaunchArgument("gui", default_value="false"),
-        DeclareLaunchArgument("rviz", default_value="false"),
+        DeclareLaunchArgument("rviz", default_value="false", description="izleme gorunumu (movera_cart.rviz)"),
         DeclareLaunchArgument("map", default_value="", description="bos = sahanin uretilmis haritasi"),
         DeclareLaunchArgument("mission", default_value="true", description="gorev noktalarini gez"),
         DeclareLaunchArgument("out_dir", default_value="~/.ros/movera_mixed_site"),

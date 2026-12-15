@@ -4,7 +4,8 @@
 
 Tek robot, namespace yok (konular /scan, /cmd_vel ...). Zincir:
 
-  gz: scan_fl_raw, scan_rr_raw, imu/data, joint_states (kaldirma tablasi) -> ros_gz_bridge
+  gz: scan_fl_raw, scan_rr_raw, imu/data -> ros_gz_bridge
+  LiftController (gz eklentisi): joint_states 50 Hz -> robot_state_publisher (lift_deck_link TF'i)
   planar_drive: ground_truth/odom (gercek konum, TF yok)
   wheel_odom_sim: ground_truth/odom -> wheel/odom   kayan mecanum odometrisi (TF yok)
   ekf_filter_node: wheel/odom + imu/data -> odometry/filtered + TF odom -> base_footprint
@@ -68,9 +69,7 @@ def setup(context):
              output="screen", parameters=[sim],
              arguments=["/scan_fl_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
                         "/scan_rr_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
-                        "/imu/data@sensor_msgs/msg/Imu[gz.msgs.IMU",
-                        # kaldirma tablasi eklemi -> robot_state_publisher (lift_deck_link TF'i)
-                        "/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model"]),
+                        "/imu/data@sensor_msgs/msg/Imu[gz.msgs.IMU"]),
         Node(package="movera_localization", executable="wheel_odom_sim", name="wheel_odom_sim",
              output="screen", remappings=[("odom", "wheel/odom")],
              parameters=[{**sim, "holonomic": True, "publish_tf": False, "seed": 11,
