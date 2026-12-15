@@ -9,6 +9,7 @@ Ayrıntılı belgeler:
 * Karma ve açık saha: [MIXED_SITE.md](MIXED_SITE.md)
 * Hibrit konumlama: [HYBRID_LOCALIZATION.md](HYBRID_LOCALIZATION.md)
 * Sehpa taşıma görevleri: [CART_TASKS.md](CART_TASKS.md)
+* Karma filo (eski robot + araba, filo API'si): [MIXED_FLEET.md](MIXED_FLEET.md)
 
 ## Çalıştırma
 

@@ -39,6 +39,9 @@ class FleetSettings(BaseSettings):
     auto_ship_time: float = 30.0
     wait_points: dict[str, list[float]] = Field(default_factory=lambda: {z: [0.0, 0.0, 0.0] for z in ZONES})
     payload_kg: float = 0.0
+    # Karma filo: robot -> tasiyabildigi yuk tipleri (pallet | stand; yoksa pallet) ve kapasite (kg)
+    load_types: dict[str, list[str]] = Field(default_factory=dict)
+    robot_payload_kg: dict[str, float] = Field(default_factory=dict)
     dims: Dims = Field(default_factory=Dims)
     profile: str = "small"
 
