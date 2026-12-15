@@ -13,7 +13,7 @@ from geometry_msgs.msg import PoseStamped
 from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
 from nav_msgs.msg import Odometry
 
-from movera_mapping.route import world_to_frame
+from movera_mapping.route import map_origin, world_to_frame
 
 
 def yaw_of(q):
@@ -25,8 +25,9 @@ def main():
     nav = BasicNavigator(node_name="nav_mission")
     nav.declare_parameter("route_file", "")
     nav.declare_parameter("result_file", "nav_result.yaml")
+    nav.declare_parameter("localizer", "amcl")      # gnss modunda AMCL yok: robot_localization
     route = yaml.safe_load(open(nav.get_parameter("route_file").value))
-    home = route["home"]
+    home = map_origin(route)
     truth = {}
 
     def on_gt(m):
@@ -34,7 +35,7 @@ def main():
         truth["pose"] = (p.position.x, p.position.y, yaw_of(p.orientation))
     nav.create_subscription(Odometry, "ground_truth/odom", on_gt, 10)
 
-    nav.waitUntilNav2Active(localizer="amcl")
+    nav.waitUntilNav2Active(localizer=nav.get_parameter("localizer").value)
     results = []
     for k, g in enumerate(route["nav_goals"], 1):
         x, y, yaw = world_to_frame(g, home)

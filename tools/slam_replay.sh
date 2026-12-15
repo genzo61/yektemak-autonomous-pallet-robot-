@@ -1,7 +1,7 @@
 #!/bin/bash
 # SLAM'i kayitli bag ile tekrar kosar: ayni veride farkli slam_toolbox ayarlarini karsilastirmak icin.
 #
-#   ros2 launch movera_bringup indoor_slam.launch.py mode:=mapping record:=true out_dir:=/tmp/s
+#   ros2 launch movera_site_indoor site.launch.py mode:=mapping record:=true out_dir:=/tmp/s
 #   python3 tools/bag_strip_map_tf.py /tmp/s/bag /tmp/s/bag_nomap
 #   tools/slam_replay.sh /tmp/s/bag_nomap my_slam.yaml /tmp/r1 [hiz]
 #   ros2 run movera_mapping map_report --slam /tmp/r1/slam_map.yaml --csv /tmp/r1/trajectory_mapping.csv ...

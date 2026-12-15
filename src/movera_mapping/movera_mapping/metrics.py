@@ -1,7 +1,7 @@
 """SLAM harita ve yorunge kalite olcumleri - ROS bagimsiz, birim testli.
 
 Gercek (ground truth) harita dunya geometrisinin LiDAR yuksekligindeki kesitidir
-(tools/generate_warehouse.py). SLAM haritasinin 'map' cercevesi robotun baslangic pozudur;
+(saha paketinin dunya ureticisi, or. movera_site_indoor/tools/generate_warehouse.py). SLAM haritasinin 'map' cercevesi robotun baslangic pozudur;
 haritayi dunyaya tasimak icin bu poz kullanilir (gercek bir sahada da robot bilinen bir
 noktadan / sarj istasyonundan baslatilir).
 

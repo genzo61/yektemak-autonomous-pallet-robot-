@@ -19,6 +19,7 @@
   <exec_depend>movera_gnss</exec_depend>
   <exec_depend>movera_localization</exec_depend>
   <exec_depend>movera_mapping</exec_depend>
+  <exec_depend>movera_site_indoor</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
   <exec_depend>movera_autopilot</exec_depend>

@@ -16,6 +16,12 @@
 - Konumlama yonu: kapali alanda 2D LiDAR + harita (AMCL), acik alanda RTK-GNSS, gecislerde ikisi
   birlikte (robot_localization EKF + movera_localization hakemi). Gercek robot yok; 2D LiDAR varsay.
 - Gelistirme ve hiz testleri tek robotla, kucuk karma dunyada (mixed: kapali depo + acik avlu).
+- Saha paketleri: her saha (src/movera_site_indoor, movera_site_mixed, movera_site_outdoor)
+  kendi dunyasini, ureticisini (tools/), haritasini, rota/gorev/GNSS ayarlarini ve
+  launch/site.launch.py'sini tasir. Mixed/outdoor'da 'map' = dunya = GNSS datumu (route.yaml
+  map_origin). Robot, sensor zinciri, SLAM/Nav2 ayarlari ortak paketlerde kalir.
+  Yeni sahalarin robotu MOVERA mecanum arabasi. Eski demolar (fabrika/depo, liman, eski mixed) ve
+  haritalari oldugu yerde, eski robotla korunur.
 - Proje adi MOVERA. Eski ad ("yekte" + "mak") tamamen kaldirildi; `git grep -i` ile bos kalmali.
 - Web paneli (genzo61/Fleet_Manegment_Web) ve mobil uygulama (genzo61/Fleet_Manegment_Mobile) ayri
   repolarda; backend'le sadece API uzerinden konusurlar. fleet/ ROS'a bagli degildir, ROS koprusu src/

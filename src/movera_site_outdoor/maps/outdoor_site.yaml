@@ -1,0 +1,10 @@
+image: outdoor_site.pgm
+mode: trinary
+resolution: 0.05
+origin: [-1.0, -18.0, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.25
+
+# src/movera_site_outdoor/tools/generate_outdoor_site.py: dunya geometrisinin z = 0.24 m kesiti.
+# 'map' cercevesi = dunya = GNSS datumu (ENU). Nav2 sabit engel katmani (konum RTK'dan).

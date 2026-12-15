@@ -2,6 +2,8 @@
 
   python3 tools/plot_localization.py runs/localization_hybrid_*.csv [-o cikti.png]
   python3 tools/plot_localization.py a.csv b.csv --labels hybrid amcl -o karsilastirma.png
+  python3 tools/plot_localization.py x.csv --stations src/movera_site_mixed/config/mixed_site_stations.yaml \
+      --map src/movera_site_mixed/maps/mixed_site.yaml      # saha paketleri (varsayilan: eski karma demo)
 
 Ust: karma saha haritasi, bolgeler, gercek yol, tahmin (kaynaga gore renkli) ve sadece
 tekerlek odometrisiyle olusacak yol. Alt: zamana gore konum hatasi, arka plan = bolge.
@@ -56,9 +58,9 @@ def load(path, zones):
     return d
 
 
-def draw_map(ax, st):
-    m = yaml.safe_load(open(MAP))
-    img = Image.open(os.path.join(os.path.dirname(MAP), m["image"]))
+def draw_map(ax, st, map_yaml=MAP):
+    m = yaml.safe_load(open(map_yaml))
+    img = Image.open(os.path.join(os.path.dirname(map_yaml), m["image"]))
     w, h = img.size
     x0, y0 = m["origin"][:2]
     ext = [x0, x0 + w * m["resolution"], y0, y0 + h * m["resolution"]]
@@ -106,9 +108,12 @@ def main():
     ap.add_argument("csv", nargs="+")
     ap.add_argument("--labels", nargs="*")
     ap.add_argument("-o", "--out")
+    ap.add_argument("--stations", default=STATIONS, help="datum + bolgeler (varsayilan: eski karma demo)")
+    ap.add_argument("--map", default=MAP, help="harita yaml (varsayilan: eski karma demo)")
+    ap.add_argument("--title", default="Karma saha", help="grafik basligindaki saha adi")
     ap.add_argument("--until", type=float, default=None, help="bu sim saniyesinden sonrasini at")
     a = ap.parse_args()
-    st = yaml.safe_load(open(STATIONS))
+    st = yaml.safe_load(open(a.stations))
     runs = [load(p, st.get("localization_zones", [])) for p in a.csv]
     if a.until is not None:
         for r in runs:
@@ -122,7 +127,7 @@ def main():
     fig = plt.figure(figsize=(13, 10))
     gs = fig.add_gridspec(2, 1, height_ratios=[1.35, 1.0], hspace=0.25)
     ax = fig.add_subplot(gs[0])
-    draw_map(ax, st)
+    draw_map(ax, st, a.map)
     ax.plot(d["odom_x"], d["odom_y"], "--", color="#888888", lw=1.2, label="sadece tekerlek odometrisi", zorder=2)
     ax.plot(d["gt_x"], d["gt_y"], "-", color="black", lw=2.2, label="gercek yol", zorder=3)
     cols = [SOURCE_COLOR.get(s, "#999999") for s in d["source"]]
@@ -136,7 +141,7 @@ def main():
                 Patch(fill=False, hatch="xx", edgecolor="#3060a0", label="RTK yok"),
                 Patch(fill=False, hatch="//", edgecolor="#b07020", label="RTK en fazla FLOAT")]
     ax.legend(handles=handles, loc="upper left", fontsize=8, ncol=2, framealpha=0.9)
-    ax.set_title(f"Karma saha - {labels[0]}: konum tahmini (renk = kullanilan kaynak)")
+    ax.set_title(f"{a.title} - {labels[0]}: konum tahmini (renk = kullanilan kaynak)")
 
     bx = fig.add_subplot(gs[1])
     # Arka plan: bolge

@@ -160,3 +160,9 @@ def test_points_in_rotated_polygon():
     sq = [(c * x - s * y, s * x + c * y) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     pts = np.array([[0.0, 0.0], [0.9 * c, 0.9 * s], [1.1 * c, 1.1 * s], [3.0, 0.0]])
     assert G.points_in_polygon(pts, sq).tolist() == [True, True, False, False]
+
+
+def test_map_origin_defaults_to_home():
+    from movera_mapping.route import map_origin
+    assert map_origin({"home": [3.5, 3.0, 0.0]}) == (3.5, 3.0, 0.0)
+    assert map_origin({"home": [3.5, 3.0, 0.0], "map_origin": [0, 0, 0]}) == (0, 0, 0)

@@ -1,0 +1,48 @@
+# src/movera_site_mixed/tools/generate_mixed_site.py ile uretildi. Dunya ile ayni olmali.
+# rtk_simulator (gnss_zones), navsat_transform (datum), localization_arbiter (localization_zones)
+scenario: mixed_site
+datum:
+  lat: 40.965
+  lon: 27.0
+home:
+- 3.5
+- 0.0
+- 0.0
+stations: {}
+gnss_zones:
+- name: depo ici (cati)
+  rect:
+  - -0.3
+  - -9.3
+  - 18.3
+  - 9.3
+  cap: NONE
+- name: bina yani
+  rect:
+  - 18.3
+  - -11.0
+  - 22.0
+  - 11.0
+  cap: FLOAT
+- name: konteyner golgesi
+  rect:
+  - 24.5
+  - 7.0
+  - 44.0
+  - 12.0
+  cap: FLOAT
+localization_zones:
+- name: depo
+  rect:
+  - 0.0
+  - -9.0
+  - 16.5
+  - 9.0
+  type: indoor
+- name: kapi
+  rect:
+  - 16.5
+  - -9.0
+  - 23.0
+  - 9.0
+  type: transition
