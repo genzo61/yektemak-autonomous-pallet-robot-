@@ -7,7 +7,7 @@ slam_toolbox'a poz grafini kaydettirir ve haritayi map_saver ile diske yazar.
   ros2 run movera_mapping survey_driver --ros-args -p route_file:=... -p output_dir:=...
 
 Parametreler:
-  route_file   rota YAML (tools/generate_warehouse.py uretir; anahtar 'route')
+  route_file   rota YAML (saha paketinin dunya ureticisi yazar; anahtar 'route')
   output_dir   bossa kaydetme yapilmaz
   map_name     dosya adi (varsayilan slam_map)
   speed        m/s

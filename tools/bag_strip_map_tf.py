@@ -3,7 +3,8 @@
 
   python3 tools/bag_strip_map_tf.py <kayit_bag> <cikis_bag>
 
-indoor_slam.launch.py record:=true ile alinan bag icin. Cikis mcap formatindadir.
+Saha launch dosyasinin record:=true ile aldigi bag icin (or. movera_site_indoor site.launch.py).
+Cikis mcap formatindadir.
 """
 import sys
 

@@ -11,13 +11,13 @@
     DUVARLAR          her 6 m'de bir kolon cikintisi (uzun duz duvar SLAM'i zorlar; gercekte de
                       yapisal kolonlar vardir)
 
-Calistir:  python3 tools/generate_warehouse.py
-Uretilenler:
-    src/movera_gazebo/worlds/indoor_warehouse.world
-    src/movera_mapping/maps/indoor_warehouse_truth.pgm + .yaml
+Calistir:  python3 src/movera_site_indoor/tools/generate_warehouse.py
+Uretilenler (hepsi src/movera_site_indoor altinda):
+    worlds/indoor_warehouse.world
+    maps/indoor_warehouse_truth.pgm + .yaml
         LiDAR tarama yuksekligindeki (0.24 m) gercek engeller. Navigasyon icin DEGIL, SLAM
         haritasinin kalitesini olcmek icin (ground truth).
-    src/movera_mapping/config/indoor_warehouse_route.yaml
+    config/indoor_warehouse_route.yaml
         harita cikarma rotasi (elle surus yerine), Nav2 gorev noktalari ve baslangic pozu.
 
 Dunya orijini depo GB ic kosesi. Robot HOME'da baslar; SLAM haritasinin 'map' cercevesi
@@ -32,10 +32,10 @@ import sys
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+SITE = os.path.dirname(HERE)                                    # src/movera_site_indoor
+sys.path.insert(0, os.path.join(SITE, "..", "..", "tools"))     # depo kokundeki ortak araclar
 import generate_port as gp  # noqa: E402  (SDF yardimcilari: box, cyl, floor, frame, mat ...)
 
-SRC = gp.SRC
 NAME = "indoor_warehouse"
 LIDAR_Z = 0.24                 # movera_cart.yaml lidar.height
 RES = 0.05
@@ -222,7 +222,7 @@ def markings():
 
 def world_sdf():
     return f"""<?xml version="1.0"?>
-<!-- tools/generate_warehouse.py ile uretildi. Elle duzenlemek yerine uretici dosyayi degistirin. -->
+<!-- src/movera_site_indoor/tools/generate_warehouse.py ile uretildi. Elle duzenlemek yerine uretici dosyayi degistirin. -->
 <sdf version="1.9">
   <world name="movera_indoor_warehouse">
     <gravity>0 0 -9.81</gravity>
@@ -295,7 +295,7 @@ def rasterize(path_base):
     with open(path_base + ".yaml", "w") as f:
         f.write(f"image: {os.path.basename(path_base)}.pgm\nmode: trinary\nresolution: {RES}\n"
                 f"origin: [{ox}, {oy}, 0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n\n"
-                f"# tools/generate_warehouse.py: dunya geometrisinin z = {LIDAR_Z} m kesiti (ground truth).\n"
+                f"# src/movera_site_indoor/tools/generate_warehouse.py: dunya geometrisinin z = {LIDAR_Z} m kesiti (ground truth).\n"
                 "# SLAM haritasinin kalitesini olcmek icindir, navigasyonda kullanilmaz.\n")
     print(f"gercek harita: {W}x{H}, {len(gp.OBST)} engel")
 
@@ -345,10 +345,10 @@ def write_route():
         "keepout": [[round(v, 3) for v in (x0 - 0.25, yc - RACK_DEPTH - 0.2, x1 + 0.25, yc + RACK_DEPTH + 0.2)]
                     for yc in RACK_ROWS for x0, x1 in RACK_SPANS],
     }
-    path = os.path.join(SRC, "movera_mapping", "config", f"{NAME}_route.yaml")
+    path = os.path.join(SITE, "config", f"{NAME}_route.yaml")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
-        f.write("# tools/generate_warehouse.py ile uretildi. Dunya ile ayni olmali.\n"
+        f.write("# src/movera_site_indoor/tools/generate_warehouse.py ile uretildi. Dunya ile ayni olmali.\n"
                 "# route: [x, y, mod]  mod = path (yola bak) | yaw (sabit yon, mecanum yan kayma)\n")
         yaml.safe_dump(d, f, sort_keys=False)
 
@@ -357,9 +357,10 @@ def main():
     gp.OBST.clear()
     gp._n[0] = 0
     gp.LIDAR_Z = LIDAR_Z
-    with open(os.path.join(SRC, "movera_gazebo", "worlds", f"{NAME}.world"), "w") as f:
+    os.makedirs(os.path.join(SITE, "worlds"), exist_ok=True)
+    with open(os.path.join(SITE, "worlds", f"{NAME}.world"), "w") as f:
         f.write(world_sdf())
-    maps = os.path.join(SRC, "movera_mapping", "maps")
+    maps = os.path.join(SITE, "maps")
     os.makedirs(maps, exist_ok=True)
     rasterize(os.path.join(maps, f"{NAME}_truth"))
     write_route()

@@ -237,13 +237,13 @@ Ground truth bilindiği için hata ölçülür:
 ![Depo](docs/images/indoor_depo_genel.jpg)
 
 ```bash
-ros2 launch movera_bringup indoor_slam.launch.py mode:=mapping gui:=false out_dir:=$HOME/movera_slam
+ros2 launch movera_site_indoor site.launch.py mode:=mapping gui:=false out_dir:=$HOME/movera_slam
 ros2 run movera_mapping map_report --slam $HOME/movera_slam/slam_map.yaml \
-  --truth src/movera_mapping/maps/indoor_warehouse_truth.yaml \
-  --route src/movera_mapping/config/indoor_warehouse_route.yaml \
+  --truth src/movera_site_indoor/maps/indoor_warehouse_truth.yaml \
+  --route src/movera_site_indoor/config/indoor_warehouse_route.yaml \
   --csv $HOME/movera_slam/trajectory_mapping.csv --out $HOME/movera_slam/report \
   --nav $HOME/movera_slam/slam_map_nav.yaml
-ros2 launch movera_bringup indoor_slam.launch.py mode:=navigation gui:=false \
+ros2 launch movera_site_indoor site.launch.py mode:=navigation gui:=false \
   map:=$HOME/movera_slam/slam_map_nav.yaml out_dir:=$HOME/movera_nav
 ```
 
@@ -452,6 +452,7 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `movera_gazebo` | Depo dünyası, palet ve raf modelleri, simülasyon launch'ı |
 | `movera_gazebo_plugins` | Palet bağlayıcı ve komut bekçili düzlemsel sürüş (`planar_drive`) Gazebo plugin'leri (C++) |
 | `movera_navigation` | LiDAR filtresi, slam_toolbox, Nav2 parametreleri, harita, RViz; mecanum araba için Nav2 (`cart_navigation.launch.py`) |
+| `movera_site_indoor` | Kapalı alan sahası: depo dünyası ve üreticisi, ground truth, rota, görev noktaları, `site.launch.py` (`mode:=mapping \| navigation`) |
 | `movera_mapping` | Kapalı alan SLAM: rota takipçisi, harita temizleme ve yasak bölge, ground truth'a göre harita/yörünge metrikleri, `map_report`, `nav_mission` (çekirdekler ROS'suz, testli) |
 | `movera_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
 | `movera_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |

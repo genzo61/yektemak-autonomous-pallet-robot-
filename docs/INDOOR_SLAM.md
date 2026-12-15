@@ -49,7 +49,7 @@ slam_toolbox (mapping) | AMCL Omni (navigation) ──> map → odom
   * Hareket telafisi her taramayı kendi zaman damgasındaki pozdan birleşik taramanın anına taşır.
 * EKF tekerlekten vx, vy ve dönüş hızını, IMU'dan dönüş hızını alır.
 
-## Dünya: kapalı depo (`tools/generate_warehouse.py`)
+## Dünya: kapalı depo (`src/movera_site_indoor/tools/generate_warehouse.py`)
 
 ![Depo](images/indoor_depo_genel.jpg)
 
@@ -77,7 +77,7 @@ Koridorlar:
 ## 1) Haritalama
 
 ```bash
-ros2 launch movera_bringup indoor_slam.launch.py mode:=mapping gui:=false out_dir:=$HOME/movera_slam
+ros2 launch movera_site_indoor site.launch.py mode:=mapping gui:=false out_dir:=$HOME/movera_slam
 ```
 
 1. `survey_driver` rotayı 0.6 m/s ile sürer.
@@ -90,8 +90,8 @@ Huber kaybı, 0.25 m / 0.2 rad'da bir tarama, döngü kapama araması 5 m.
 
 ```bash
 ros2 run movera_mapping map_report --slam $HOME/movera_slam/slam_map.yaml \
-  --truth src/movera_mapping/maps/indoor_warehouse_truth.yaml \
-  --route src/movera_mapping/config/indoor_warehouse_route.yaml \
+  --truth src/movera_site_indoor/maps/indoor_warehouse_truth.yaml \
+  --route src/movera_site_indoor/config/indoor_warehouse_route.yaml \
   --csv $HOME/movera_slam/trajectory_mapping.csv --out $HOME/movera_slam/report \
   --clean $HOME/movera_slam/slam_map_clean.yaml --nav $HOME/movera_slam/slam_map_nav.yaml
 ```
@@ -130,7 +130,7 @@ koşudan koşuya değişiyor ve aynı ayar 4 ile 10 cm arası sonuç verebiliyor
 bag kaydedilip aynı veri farklı ayarlarla tekrar koşulur:
 
 ```bash
-ros2 launch movera_bringup indoor_slam.launch.py mode:=mapping record:=true gui:=false out_dir:=/tmp/s
+ros2 launch movera_site_indoor site.launch.py mode:=mapping record:=true gui:=false out_dir:=/tmp/s
 python3 tools/bag_strip_map_tf.py /tmp/s/bag /tmp/s/bag_nomap      # kayıttaki map->odom'u at
 ROS_DOMAIN_ID=41 tools/slam_replay.sh /tmp/s/bag_nomap deneme.yaml /tmp/r1 1.5
 ```
@@ -173,7 +173,7 @@ de sadece görülen yüzeyleri sayar.
 ## 3) Nav2
 
 ```bash
-ros2 launch movera_bringup indoor_slam.launch.py mode:=navigation gui:=false \
+ros2 launch movera_site_indoor site.launch.py mode:=navigation gui:=false \
   map:=$HOME/movera_slam/slam_map_nav.yaml out_dir:=$HOME/movera_nav
 ```
 
@@ -230,9 +230,8 @@ dönüklüğünü de ekliyor, kavşaktaki 13.6 cm'nin bir kısmı bundan geliyor
 | `src/movera_description/config/cart/movera_cart.yaml` | Robotun tüm ölçü ve sensör değerleri (tek kaynak) |
 | `src/movera_description/urdf/movera_cart.urdf.xacro` | URDF: mesh görseller, kutu + teker küre çarpışma, 2 LiDAR, IMU, planar_drive |
 | `tools/generate_cart_meshes.py` | Gövde, güverte, tampon, logo, LiDAR, mecanum teker STL'leri |
-| `tools/generate_warehouse.py` | Depo dünyası, ground truth, rota, görev noktaları, yasak bölgeler |
+| `src/movera_site_indoor/` | Saha paketi: dünya, ground truth, rota/görev noktaları/yasak bölgeler, `site.launch.py`, dünya üreticisi (`tools/generate_warehouse.py`) |
 | `src/movera_gazebo/launch/spawn_cart.launch.py` | Robot + köprü + teker odometrisi + EKF + scan_merger |
-| `src/movera_bringup/launch/indoor_slam.launch.py` | `mode:=mapping` / `mode:=navigation` |
 | `tools/slam_replay.sh`, `tools/bag_strip_map_tf.py` | Kayıtlı bag ile SLAM'i tekrar koşup ayar karşılaştırma |
 | `src/movera_mapping/` | Rota takipçisi, harita okuma/yazma/temizleme/yasak bölge, harita ve yörünge metrikleri, rapor, görev koşucusu (çekirdekler ROS'suz ve testli) |
 | `src/movera_navigation/launch/cart_navigation.launch.py` | Araba için Nav2 (AMCL + MPPI Omni) |

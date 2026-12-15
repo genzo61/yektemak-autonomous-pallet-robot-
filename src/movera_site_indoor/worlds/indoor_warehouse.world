@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- tools/generate_warehouse.py ile uretildi. Elle duzenlemek yerine uretici dosyayi degistirin. -->
+<!-- src/movera_site_indoor/tools/generate_warehouse.py ile uretildi. Elle duzenlemek yerine uretici dosyayi degistirin. -->
 <sdf version="1.9">
   <world name="movera_indoor_warehouse">
     <gravity>0 0 -9.81</gravity>

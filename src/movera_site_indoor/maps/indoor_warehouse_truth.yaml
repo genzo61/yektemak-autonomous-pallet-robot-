@@ -6,5 +6,5 @@ negate: 0
 occupied_thresh: 0.65
 free_thresh: 0.25
 
-# tools/generate_warehouse.py: dunya geometrisinin z = 0.24 m kesiti (ground truth).
+# src/movera_site_indoor/tools/generate_warehouse.py: dunya geometrisinin z = 0.24 m kesiti (ground truth).
 # SLAM haritasinin kalitesini olcmek icindir, navigasyonda kullanilmaz.

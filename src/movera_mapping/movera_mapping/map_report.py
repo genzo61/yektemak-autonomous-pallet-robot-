@@ -1,8 +1,8 @@
 """Harita ve yorunge raporu (komut satiri, ROS gerektirmez).
 
   ros2 run movera_mapping map_report --slam out/slam_map.yaml \\
-      --truth share/movera_mapping/maps/indoor_warehouse_truth.yaml \\
-      --route share/movera_mapping/config/indoor_warehouse_route.yaml \\
+      --truth <saha>/maps/<dunya>_truth.yaml \\
+      --route <saha>/config/<dunya>_route.yaml \\
       --csv out/trajectory.csv --out out/report [--clean out/slam_map_clean.yaml]
 
 Cikti: Markdown tablo (ekrana ve <out>/report.md), harita ustuste gorseli (map_overlay.png),

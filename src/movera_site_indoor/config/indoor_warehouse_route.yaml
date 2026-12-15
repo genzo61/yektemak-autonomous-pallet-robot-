@@ -1,4 +1,4 @@
-# tools/generate_warehouse.py ile uretildi. Dunya ile ayni olmali.
+# src/movera_site_indoor/tools/generate_warehouse.py ile uretildi. Dunya ile ayni olmali.
 # route: [x, y, mod]  mod = path (yola bak) | yaw (sabit yon, mecanum yan kayma)
 world: indoor_warehouse
 home:
