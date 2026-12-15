@@ -262,6 +262,9 @@ Ground truth bilindiği için hata ölçülür:
 * SLAM konum hatası RMS 6.6 cm. Aynı yolda teker odometrisi 12 m kaçıyor.
 * Nav2 5 hedefin 5'ine de vardı, varış hatası 2–14 cm.
 
+Üst tablası 60 mm kalkar. Araba dört ayaklı bir yük sehpasının altına girer, onu yerden keser,
+taşır ve bırakır ([docs/CART_LIFT.md](docs/CART_LIFT.md)).
+
 ![Depo](docs/images/indoor_depo_genel.jpg)
 
 ```bash

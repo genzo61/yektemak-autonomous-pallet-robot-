@@ -6,6 +6,10 @@
   Gorsel:    meshes/cart/*.stl  (tools/generate_cart_meshes.py ile uretilir)
   Carpisma:  basit kutu + teker kureleri (fizik hizli ve kararli kalir)
   Sensorler: 2 capraz kose LiDAR (on-sol, arka-sag; 270 derece), IMU (yanlilikli jiroskop)
+  Kaldirma:  ust tabla (lift_deck_link) prizmatik eklemle 0..stroke kalkar (lift_deck_joint).
+             Araba yuk sehpasinin altina girer, tablayi kaldirir, sehpa ayaklari yerden kesilir.
+             Konu: lift_controller/commands (std_msgs/Float64MultiArray, data[0] = hedef m),
+             sehpa kilidi: pallet_attacher/attach (std_srvs/SetBool), eklem durumu: joint_states
 
   Surus: movera_planar_drive govdeye (vx, vy, wz) kuvveti uygular. Gercek konum
   ground_truth/odom konusuna gider ve TF yayinlanmaz; kayan mecanum odometrisini
@@ -27,6 +31,7 @@
   <xacro:property name="W" value="${C['wheel']}"/>
   <xacro:property name="L" value="${C['lidar']}"/>
   <xacro:property name="I" value="${C['imu']}"/>
+  <xacro:property name="LF" value="${C['lift']}"/>
   <xacro:property name="hx" value="${B['length'] / 2.0}"/>
   <xacro:property name="hy" value="${B['width'] / 2.0}"/>
   <xacro:property name="R" value="${W['radius']}"/>
@@ -58,7 +63,6 @@
   <!-- base_link teker ekseni yuksekliginde; govde mesh'leri zemin koordinatinda cizildi -->
   <link name="base_link">
     <xacro:mesh_visual file="chassis.stl" material="cart_yellow" z="${-R}"/>
-    <xacro:mesh_visual file="deck.stl" material="cart_deck" z="${-R}"/>
     <xacro:mesh_visual file="trim.stl" material="cart_black" z="${-R}"/>
     <xacro:mesh_visual file="logo.stl" material="cart_white" z="${-R}"/>
     <xacro:mesh_visual file="led.stl" material="cart_led" z="${-R}"/>
@@ -66,13 +70,13 @@
     <xacro:mesh_visual file="screen.stl" material="cart_screen" z="${-R}"/>
     <xacro:mesh_visual file="estop.stl" material="cart_red" z="${-R}"/>
     <collision>
-      <origin xyz="0 0 ${(B['bottom'] + B['deck_top']) / 2.0 - R}" rpy="0 0 0"/>
-      <geometry><box size="${B['length']} ${B['width']} ${B['deck_top'] - B['bottom']}"/></geometry>
+      <origin xyz="0 0 ${(B['bottom'] + B['deck_bottom']) / 2.0 - R}" rpy="0 0 0"/>
+      <geometry><box size="${B['length']} ${B['width']} ${B['deck_bottom'] - B['bottom']}"/></geometry>
     </collision>
     <inertial>
-      <origin xyz="0 0 ${(B['bottom'] + B['deck_top']) / 2.0 - R}" rpy="0 0 0"/>
+      <origin xyz="0 0 ${(B['bottom'] + B['deck_bottom']) / 2.0 - R}" rpy="0 0 0"/>
       <mass value="${B['mass']}"/>
-      <xacro:property name="bh" value="${B['deck_top'] - B['bottom']}"/>
+      <xacro:property name="bh" value="${B['deck_bottom'] - B['bottom']}"/>
       <inertia ixx="${B['mass'] * (B['width'] ** 2 + bh ** 2) / 12.0}" ixy="0" ixz="0"
                iyy="${B['mass'] * (B['length'] ** 2 + bh ** 2) / 12.0}" iyz="0"
                izz="${B['mass'] * (B['length'] ** 2 + B['width'] ** 2) / 12.0}"/>
@@ -82,6 +86,46 @@
     <parent link="base_footprint"/>
     <child link="base_link"/>
     <origin xyz="0 0 ${R}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= Kaldirma tablasi =================
+       Ust tabla (deck) ayri bir govde: 4 kriko kolonu uzerinde 0..stroke kalkar. Kolonlar
+       tabla inikken govdenin icinde kalir, kalkinca aradaki boslukta gorunur. Mesh zemin
+       koordinatinda cizildi: eklemin orijini zemin seviyesinde (base_link - R). -->
+  <xacro:property name="zd" value="${B['deck_bottom']}"/>
+  <xacro:property name="zt" value="${B['deck_top']}"/>
+  <link name="lift_deck_link">
+    <xacro:mesh_visual file="deck.stl" material="cart_deck"/>
+    <xacro:macro name="lift_column" params="x y">
+      <visual>
+        <origin xyz="${x} ${y} ${zd - LF['stroke'] / 2.0}" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.06" length="${LF['stroke'] + 0.01}"/></geometry>
+        <material name="cart_hub"/>
+      </visual>
+    </xacro:macro>
+    <xacro:lift_column x="${hx - 0.45}" y="${hy - 0.35}"/>
+    <xacro:lift_column x="${hx - 0.45}" y="${-hy + 0.35}"/>
+    <xacro:lift_column x="${-hx + 0.45}" y="${hy - 0.35}"/>
+    <xacro:lift_column x="${-hx + 0.45}" y="${-hy + 0.35}"/>
+    <collision>
+      <origin xyz="0 0 ${(zd + zt) / 2.0}" rpy="0 0 0"/>
+      <geometry><box size="${B['length']} ${B['width']} ${zt - zd}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 ${(zd + zt) / 2.0}" rpy="0 0 0"/>
+      <mass value="${LF['plate_mass']}"/>
+      <inertia ixx="${LF['plate_mass'] * (B['width'] ** 2 + (zt - zd) ** 2) / 12.0}" ixy="0" ixz="0"
+               iyy="${LF['plate_mass'] * (B['length'] ** 2 + (zt - zd) ** 2) / 12.0}" iyz="0"
+               izz="${LF['plate_mass'] * (B['length'] ** 2 + B['width'] ** 2) / 12.0}"/>
+    </inertial>
+  </link>
+  <joint name="lift_deck_joint" type="prismatic">
+    <parent link="base_link"/>
+    <child link="lift_deck_link"/>
+    <origin xyz="0 0 ${-R}" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0.0" upper="${LF['stroke']}" effort="${LF['effort']}" velocity="${LF['velocity']}"/>
+    <dynamics damping="50.0" friction="0.0"/>
   </joint>
 
   <!-- ================= Mecanum tekerler (X dizilimi) =================
@@ -211,6 +255,46 @@
           </linear_acceleration>
         </imu>
       </sensor>
+    </gazebo>
+
+    <!-- Kaldirma: kuvvetle PID (movera_gazebo_plugins/lift_controller.cpp), hedef max_velocity ile
+         rampalanir. Kazanclar tabla + design_load kutlesi m icin: kp = m w^2, kd = 2 z w m. -->
+    <gazebo reference="lift_deck_link">
+      <mu1>${LF['top_mu']}</mu1>
+      <mu2>${LF['top_mu']}</mu2>
+    </gazebo>
+    <xacro:property name="lift_m" value="${LF['plate_mass'] + LF['design_load']}"/>
+    <xacro:property name="lift_kp" value="${lift_m * LF['natural_freq'] ** 2}"/>
+    <gazebo>
+      <plugin name="movera::LiftController" filename="movera_lift_controller">
+        <namespace>${gz_ns}</namespace>
+        <joint_name>lift_deck_joint</joint_name>
+        <p_gain>${lift_kp}</p_gain>
+        <i_gain>${LF['ki_ratio'] * lift_kp}</i_gain>
+        <d_gain>${2.0 * LF['damping_ratio'] * LF['natural_freq'] * lift_m}</d_gain>
+        <i_max>${LF['effort']}</i_max>
+        <effort_max>${LF['effort']}</effort_max>
+        <min>0.0</min>
+        <max>${LF['stroke']}</max>
+        <max_velocity>${LF['velocity']}</max_velocity>
+      </plugin>
+    </gazebo>
+    <!-- Sehpa kilidi: planar_drive govdeyi zorla surdugu icin surtunme yuku tasiyamaz; tabla kalkinca
+         ustteki 'stand*' modeli sabit eklemle baglanir (movera_gazebo_plugins/pallet_attacher.cpp). -->
+    <gazebo>
+      <plugin name="movera::PalletAttacher" filename="movera_pallet_attacher">
+        <namespace>${gz_ns}</namespace>
+        <parent_link>lift_deck_link</parent_link>
+        <target_prefix>stand</target_prefix>
+        <max_xy_distance>${C['stand']['attach_max_xy']}</max_xy_distance>
+        <max_yaw_error>${C['stand']['attach_max_yaw']}</max_yaw_error>
+      </plugin>
+    </gazebo>
+    <gazebo>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>${gz_ns}/joint_states</topic>
+        <joint_name>lift_deck_joint</joint_name>
+      </plugin>
     </gazebo>
 
     <!-- Holonomik surus: cmd_vel (vx, vy, wz). Gercek konum ground_truth/odom'a, TF yok. -->
