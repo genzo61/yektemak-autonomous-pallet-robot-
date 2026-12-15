@@ -1,0 +1,60 @@
+# MOVERA Cart - alcak platformlu, mecanum tekerli transfer arabasi (tek dogruluk kaynagi).
+# Gercek olculer henuz yok: piyasadaki ~3 t sinifi otonom transfer arabalarina gore
+# varsayildi. Degerleri buradan degistirip tools/generate_cart_meshes.py'yi calistirin;
+# URDF, mesh, Nav2 footprint ve tarama birlestirici kutusu bu dosyadan okunur.
+name: movera_cart
+payload_kg: 3000
+
+body:
+  length: 2.40          # m (x)
+  width: 1.40           # m (y)
+  bottom: 0.14          # govde alt kenari (yerden), altta mecanum tekerler gorunur
+  deck_bottom: 0.40     # ust tabla alt yuzeyi
+  deck_top: 0.45        # yukleme yuzeyi yuksekligi
+  corner_radius: 0.06   # LiDAR olmayan koselerin yuvarlatmasi
+  lidar_chamfer: 0.20   # LiDAR koselerindeki 45 derece pah (yuva) bacak uzunlugu
+  mass: 900.0           # kg (aku + sasi + surucu)
+
+wheel:                  # 4 mecanum teker, X dizilimi (O-config degil)
+  radius: 0.125
+  width: 0.10
+  x: 0.85
+  y: 0.52
+  rollers: 9
+  roller_angle_deg: 45.0
+  mass: 12.0
+
+lidar:                  # 2 capraz kose LiDAR (on-sol + arka-sag), her biri 270 derece
+  height: 0.24          # tarama duzlemi (yerden)
+  outset: 0.03          # kose noktasindan capraz disari kayma (yan yuzeyleri teget gorebilsin)
+  fov_deg: 270.0
+  samples: 541          # 0.5 derece
+  range_min: 0.10
+  range_max: 25.0
+  stddev: 0.01
+  rate: 10.0
+
+imu:
+  rate: 100.0
+  gyro_noise: 0.002       # rad/s
+  gyro_bias: 0.0001       # rad/s (~20 deg/saat, iyi bir MEMS)
+  accel_noise: 0.02
+
+drive:                  # holonomik (vx, vy, wz)
+  max_vx: 1.0
+  max_vy: 0.6
+  max_wz: 0.6
+  acc_x: 0.5
+  acc_y: 0.4
+  acc_wz: 0.6
+
+odom_drift:             # mecanum tekerlek odometrisi: yan kayma ve donus kaymasi buyuk
+  v_scale: 0.02
+  vy_scale: 0.06
+  w_scale: 0.05
+  w_bias: 0.003
+  v_noise: 0.01
+  vy_noise: 0.015
+  w_noise: 0.01
+
+footprint_padding: 0.05

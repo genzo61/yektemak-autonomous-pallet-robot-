@@ -1,0 +1,238 @@
+# Kapalı alan: mecanum taşıma arabası, SLAM ve Nav2
+
+Bu dal kapalı alanı ele alıyor. Sıra sahadaki gibi:
+
+1. Robot modeli kurulur.
+2. Depo gezilerek harita çıkarılır.
+3. Harita temizlenip navigasyon haritası yapılır.
+4. Nav2 o harita üzerinde görev yapar.
+
+Her adım ölçülür. Gerçek dünya (ground truth) bilindiği için harita ve konum hataları
+santimetre olarak raporlanır.
+
+![MOVERA taşıma arabası](images/cart_render.png)
+
+![Depoda](images/indoor_araba.jpg)
+
+## Robot: MOVERA low-profile mecanum taşıma arabası
+
+Gerçek ölçüler henüz yok. Değerler bu sınıftaki piyasa ürünlerinden (1–10 t low-profile AMR /
+transfer arabası) seçilmiş tahminlerdir. Hepsi tek dosyada durur:
+`src/movera_description/config/cart/movera_cart.yaml`. URDF, mesh üreticisi, simülasyon
+launch'ı ve Nav2 footprint'i bu dosyadan okur.
+
+| | |
+|---|---|
+| Gövde | 2.40 × 1.40 m, güverte üstü 0.45 m, 900 kg, faydalı yük 3 t (varsayım) |
+| Sürüş | 4 × mecanum teker (Ø 250 mm, 9 makara / 45°). Sınırlar: ileri 1.0, yan 0.6 m/s, dönüş 0.6 rad/s |
+| LiDAR | 2 × 270° 2D LiDAR, çapraz köşelerde: sol-ön +45° ve sağ-arka −135°. Yükseklik 0.24 m, 0.5° çözünürlük, 25 m, σ = 1 cm |
+| IMU | 100 Hz, gyro gürültüsü ve sabit sapma (bias) var |
+| Odometri | Mecanum teker odometrisi kayar: ileri %2, yan %6 (mecanum makaralar yanda daha çok kayar), dönüş %5, gyro bias |
+
+Çapraz yerleşimde iki LiDAR'ın her biri iki kenarı görür ve birlikte 360° kapsarlar. Köşe
+pahları (chamfer) ışınların gövdeye sürtmeden geçmesi için açıldı. Tamponlar ve HMI tarama
+düzleminin altında ya da içeride kalır. Mesh'ler `tools/generate_cart_meshes.py` ile
+üretilir (STL, ROS'suz). Logo "M"dir, başka bir markanın görseli kullanılmadı.
+
+## Simülasyon zinciri
+
+```
+gz: planar_drive (mecanum, cmd_vel x/y/yaw) ──> ground_truth/odom (sadece ölçüm için)
+gz: scan_fl_raw, scan_rr_raw ──> scan_merger ──> /scan (360°, base_footprint, 0.1° kutu, hareket telafili)
+gz: imu ──> imu/data ┐
+wheel_odom_sim (holonomik, kayan) ──> wheel/odom ┴─> robot_localization EKF ──> odom → base_footprint
+slam_toolbox (mapping) | AMCL Omni (navigation) ──> map → odom
+```
+
+* `scan_merger` iki taramayı açıyı en yakın kutuya yuvarlayarak birleştirir.
+  * Önceden aşağı yuvarlıyordu (floor). Bu, haritada 0.4° dönme ve ~16 cm konum hatası yapıyordu.
+  * Hareket telafisi her taramayı kendi zaman damgasındaki pozdan birleşik taramanın anına taşır.
+* EKF tekerlekten vx, vy ve dönüş hızını, IMU'dan dönüş hızını alır.
+
+## Dünya: kapalı depo (`tools/generate_warehouse.py`)
+
+![Depo](images/indoor_depo_genel.jpg)
+
+36 × 22 m bir depo üretilir. İçinde şunlar var:
+
+* 3 sıra çift derin raf (2 blok). Raf gözlerinde ve zeminde paletli yükler, bir kısmı boş.
+* Kolonlar, 4 rampa kapısı, ofis, şarj istasyonu, hazırlık ve sevkiyat paletleri, forklift.
+
+Koridorlar:
+
+* Raf arası koridorlar 2.8 m. Araba bu koridorlarda dönemez, yalnızca boyuna sürülür.
+* Bloklar arasındaki çapraz koridor 4.3 m. 2.4 × 1.4 m gövdenin dönmesi için 2.83 m'lik bir
+  daire gerekir; dönüşler burada ve ana koridorlarda yapılır. İlk düzende çapraz koridor da
+  2.8 m'ydi ve Nav2 kavşakta sıkışıyordu.
+
+![Raf koridoru](images/indoor_koridor.jpg)
+
+Üretici aynı dünyadan şunları da yazar:
+
+* Ground truth haritası: LiDAR yüksekliğinde 5 cm kesit. Haritanın ölçülmesi bununla yapılır.
+* Keşif rotası (221 m). Bir mecanum manevrası içerir: geri gelip yana kayarak rampaya yanaşır.
+* Nav2 görev noktaları.
+* Raf blokları için yasak bölgeler.
+
+## 1) Haritalama
+
+```bash
+ros2 launch movera_bringup indoor_slam.launch.py mode:=mapping gui:=false out_dir:=$HOME/movera_slam
+```
+
+1. `survey_driver` rotayı 0.6 m/s ile sürer.
+2. Rota bitince slam_toolbox'ın pose-graph'ını (`serialize_map`) ve haritayı
+   (`map_saver_cli`) kaydeder.
+3. `trajectory_logger` gerçek konum, teker, EKF ve SLAM pozlarını CSV'ye yazar.
+
+slam_toolbox 2.8 (lifecycle) ayarları `movera_mapping/config/slam_toolbox_cart.yaml` dosyasında:
+Huber kaybı, 0.25 m / 0.2 rad'da bir tarama, döngü kapama araması 5 m.
+
+```bash
+ros2 run movera_mapping map_report --slam $HOME/movera_slam/slam_map.yaml \
+  --truth src/movera_mapping/maps/indoor_warehouse_truth.yaml \
+  --route src/movera_mapping/config/indoor_warehouse_route.yaml \
+  --csv $HOME/movera_slam/trajectory_mapping.csv --out $HOME/movera_slam/report \
+  --clean $HOME/movera_slam/slam_map_clean.yaml --nav $HOME/movera_slam/slam_map_nav.yaml
+```
+
+### Sonuç (224 m, 560 s)
+
+![SLAM haritası ve hata](images/indoor_slam_overlay.png)
+
+| Harita ölçümü | Değer |
+|---|---|
+| Duvar hatası ortalama / medyan / p95 | 3.8 / 0.0 / 10.0 cm |
+| Hücrelerin 5 cm / 10 cm içinde olanı | %80.3 / %95.0 |
+| Kapsama (görülen yüzeylerin 10 cm içinde) | %95.1 |
+| Haritanın global kayması (ICP) | −6.2, 8.3 cm, −0.27° |
+| Kayma giderilince ortalama / p95 / 5 cm içinde | 2.9 / 10.0 cm / %91.1 |
+
+Harita hücresi 5 cm olduğu için medyan hata 0, p95 ise tam iki hücredir. Harita kendi içinde
+3 cm tutarlı. Gerçeğe göre kalan hatanın çoğu haritanın bütün olarak 0.27° dönük olmasından
+geliyor: başlangıçtan 30 m uzakta bu yaklaşık 14 cm eder.
+
+![Yörünge](images/indoor_slam_trajectory.png)
+
+| Konum kestirimi (gerçeğe göre) | RMS hata | Yön RMS |
+|---|---|---|
+| Teker odometrisi (kayan) | 11.8 m | 66° |
+| EKF (teker + IMU) | 38.3 cm | 0.72° |
+| SLAM (map → base_footprint) | **6.6 cm** (maks 17.4 cm) | 0.41° |
+| SLAM, global dönüklük giderilince | 3.4 cm | 0.25° |
+
+Odometri 224 m'de 12 m kaçıyor. SLAM bunu 7 cm'de tutuyor.
+
+### Aynı veriyle ayar denemesi
+
+Simülasyonu her seferinde baştan koşmak ayar karşılaştırması için uygun değil. Odometri kayması
+koşudan koşuya değişiyor ve aynı ayar 4 ile 10 cm arası sonuç verebiliyor. Bunun yerine bir kez
+bag kaydedilip aynı veri farklı ayarlarla tekrar koşulur:
+
+```bash
+ros2 launch movera_bringup indoor_slam.launch.py mode:=mapping record:=true gui:=false out_dir:=/tmp/s
+python3 tools/bag_strip_map_tf.py /tmp/s/bag /tmp/s/bag_nomap      # kayıttaki map->odom'u at
+ROS_DOMAIN_ID=41 tools/slam_replay.sh /tmp/s/bag_nomap deneme.yaml /tmp/r1 1.5
+```
+
+Kayıttaki ayarlarla yapılan tekrar canlı koşunun sonucunu aynen verdi (6.6 cm, −0.27°). Denenen
+değişiklikler ve sonuçları:
+
+| Değişiklik | Global dönme | SLAM RMS | Dönme giderilince |
+|---|---|---|---|
+| mevcut ayar | −0.27° | 6.6 cm | 3.6 cm |
+| `minimum_angle_penalty` 1.0 (odometri yönüne çekim yok) | −0.27° | 6.7 cm | 3.6 cm |
+| `fine_search_angle_offset` 0.1° | +0.40° | 8.1 cm | 4.0 cm |
+| + daha gevşek döngü kapama (yanıt 0.40, zincir 6) | +0.40° | 8.2 cm | 4.1 cm |
+| `correlation_search_space_smear_deviation` 0.05 | −0.33° | 10.7 cm | 5.3 cm |
+
+Dönmenin işareti ayardan ayara değişiyor, yani sistematik bir hata değil; ±0.3° civarında kalan
+bir yön belirsizliği. Hiçbir değişiklik mevcut ayarı geçmedi, ayar olduğu gibi bırakıldı. AMCL
+aynı haritada konumlandığı için bu dönüklük Nav2'yi etkilemez.
+
+**Bilinen sınır:** birleşik tarama robot merkezinden yayılıyormuş gibi işlenir. Köşedeki
+LiDAR'ın gördüğü yüklerin içi bu yüzden "boş" işaretlenebilir. Dış hatlar doğru çıkar, metrik
+de sadece görülen yüzeyleri sayar.
+
+## 2) Navigasyon haritası
+
+`--clean`:
+* 2 hücre ve altındaki tekil benekleri siler.
+* Boş alanın içinde kalmış küçük bilinmeyen delikleri doldurur.
+* Duvara ya da bilinmeyene değen hiçbir şeye dokunmaz.
+
+`--nav` buna ek olarak raf bloklarını yasak bölge yapar. Gerekçesi:
+
+* LiDAR 0.24 m'de raf gözlerinin altını görür, harita raf sırasını tek tek ayak ve yük
+  noktaları olarak verir.
+* NavFn robotu nokta kabul ederek planladığı için yol raf gözlerinin arasından geçebiliyordu.
+  Bir denemede robot koridordan yana kayıp iki yükün arasına sıkıştı.
+* Sahada da raflar navigasyon haritasında elle kapatılır. Burada bu iş üreticideki
+  `keepout` dikdörtgenleriyle otomatik yapılıyor.
+
+## 3) Nav2
+
+```bash
+ros2 launch movera_bringup indoor_slam.launch.py mode:=navigation gui:=false \
+  map:=$HOME/movera_slam/slam_map_nav.yaml out_dir:=$HOME/movera_nav
+```
+
+`movera_navigation/launch/cart_navigation.launch.py` ve `config/cart_nav2_overrides.yaml`:
+
+* **AMCL** `OmniMotionModel` kullanır, 180 ışın.
+* **MPPI** `Omni` modeli kullanır. Hız sınırları: vx −0.4…0.8, vy ±0.5, wz ±0.6.
+  * Tam dikdörtgen footprint ile çarpışma kontrolü yapılır.
+  * `PathAngleCritic` mod 1'de çalışır: robot yolun yönüne hizalanır ama ileri ya da geri
+    fark etmez. Yön toleransı 0.2 rad, ağırlık 4.0; `TwirlingCritic` ağırlığı 3.0.
+    * Varsayılan mod (0) robotu yola çeviriyor, 2.4 m'lik gövde koridora çapraz giriyordu.
+    * 45°'lik tolerans ve yüksek Twirling ağırlığıyla gövde koridorda yan yatıyordu. Yasak
+      bölgeye değince MPPI'nin bütün yörüngeleri ilk adımdan çarpışmalı sayıldı ve robot
+      kilitlendi. MPPI yalnızca footprint'in dış hattını kontrol eder.
+  * Hız `/odometry/filtered`'dan okunur. `controller_server`'ın varsayılan `odom` konusu bu
+    zincirde yok; o hâlde MPPI her döngüde sıfır hızdan başlıyor ve robot 2.5 cm/s'de sürünüyordu.
+* **Planlayıcı:** NavFn, bilinmeyen alana girmez.
+* **velocity_smoother** sınırları MPPI ile aynıdır.
+* `nav_mission` 5 hedefe sırayla gider ve varış hatasını gerçek konuma göre ölçer.
+
+Raf koridorundaki hedefler koridor boyunca bakar, çünkü araba 2.8 m'lik koridorda dönemez.
+
+### Sonuç: 5/5 hedef
+
+![Navigasyon yörüngesi](images/indoor_nav_trajectory.png)
+
+| Hedef (dünya x, y, yön) | Yer | Süre | Varış hatası (gerçeğe göre) |
+|---|---|---|---|
+| 31.5, 6.0, 0° | Doğu rampa önü | 72 s | 4.6 cm / 5.1° |
+| 18.85, 13.5, 180° | Çapraz koridor ile 2. koridorun kavşağı | 104 s | 13.6 cm / 1.4° |
+| 7.2, 19.5, 180° | Kuzeybatı, ofis önü | 92 s | 9.7 cm / 3.9° |
+| 24.5, 8.5, 0° | 1. raf koridorunun içi | 125 s | 10.1 cm / 1.6° |
+| 3.5, 3.0, 0° | Başlangıç | 219 s | 2.3 cm / 3.7° |
+
+Toplam 188 m, 635 s. AMCL konum hatası RMS 7.7 cm, haritanın global dönüklüğü giderilince
+5.8 cm. Aynı yolda EKF 73 cm, teker odometrisi 14 m kaçıyor.
+
+Hedef toleransı haritaya göre 10 cm. Gerçeğe göre ölçülen varış hatası buna haritanın global
+dönüklüğünü de ekliyor, kavşaktaki 13.6 cm'nin bir kısmı bundan geliyor.
+
+**Henüz iyi olmayanlar:**
+
+* Son hedef 219 s sürdü. Robot başlangıç noktasına batı duvarı ile kolonlar arasından
+  yanaşırken ileri geri gidip geldi. Bu sırada MPPI 21 kez çözüm bulamadı.
+* MPPI gövdeyi yolun yönüne her zaman hizalamıyor. Güney koridorda batıya giderken gövde yaklaşık
+  55° çapraz sürdü. 4.4 m'lik koridorda bu sığdı ama 2.8 m'lik raf koridorunda sığmazdı.
+* Sıradaki adım yön bilgili bir planlayıcı (Smac Hybrid / Lattice, omni) ile yolun kendi
+  yönünü vermek ve `PathAlignCritic`'i `use_path_orientations` ile kullanmak.
+
+## Dosyalar
+
+| Dosya | Ne |
+|---|---|
+| `src/movera_description/config/cart/movera_cart.yaml` | Robotun tüm ölçü ve sensör değerleri (tek kaynak) |
+| `src/movera_description/urdf/movera_cart.urdf.xacro` | URDF: mesh görseller, kutu + teker küre çarpışma, 2 LiDAR, IMU, planar_drive |
+| `tools/generate_cart_meshes.py` | Gövde, güverte, tampon, logo, LiDAR, mecanum teker STL'leri |
+| `tools/generate_warehouse.py` | Depo dünyası, ground truth, rota, görev noktaları, yasak bölgeler |
+| `src/movera_gazebo/launch/spawn_cart.launch.py` | Robot + köprü + teker odometrisi + EKF + scan_merger |
+| `src/movera_bringup/launch/indoor_slam.launch.py` | `mode:=mapping` / `mode:=navigation` |
+| `tools/slam_replay.sh`, `tools/bag_strip_map_tf.py` | Kayıtlı bag ile SLAM'i tekrar koşup ayar karşılaştırma |
+| `src/movera_mapping/` | Rota takipçisi, harita okuma/yazma/temizleme/yasak bölge, harita ve yörünge metrikleri, rapor, görev koşucusu (çekirdekler ROS'suz ve testli) |
+| `src/movera_navigation/launch/cart_navigation.launch.py` | Araba için Nav2 (AMCL + MPPI Omni) |
