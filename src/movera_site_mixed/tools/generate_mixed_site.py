@@ -20,7 +20,8 @@ Uretilenler (hepsi src/movera_site_mixed altinda):
         dunya geometrisinden uretilir ve GNSS datumuna baglidir ('map' = dunya cercevesi).
         Gercek sahada bu, SLAM haritasinin olculmus iki noktayla GNSS'e baglanmasina karsilik gelir.
     config/mixed_site_stations.yaml   datum, gnss_zones (RTK tavanlari), localization_zones (hakem)
-    config/mixed_site_route.yaml      Nav2 gorev noktalari, baslangic pozu, map_origin
+    config/mixed_site_route.yaml      harita cikarma rotasi, Nav2 gorev noktalari, baslangic pozu,
+                                      map_origin
 
 Dunya orijini = harita orijini = GNSS datumu (ENU).
 """
@@ -78,6 +79,18 @@ NAV_GOALS = [
     [37.0, 4.0, math.pi],
     [9.0, 0.0, math.pi],
     [HOME[0], HOME[1], 0.0],
+]
+
+# Harita cikarma rotasi (elle surus yerine): [x, y, mod], mod 'path' = yola bak.
+# Depo icinde dongu -> kapi -> avluda dongu + orta gecis -> depoya donus ve ilk donguyu tekrar
+# (dongu kapanisi). Avluda RTK FIX: georef ciftleri buradan gelir.
+SURVEY = [
+    [HOME[0], HOME[1], "path"], [9.0, 0.0, "path"], [15.0, 0.0, "path"],
+    [15.0, -5.5, "path"], [3.0, -5.5, "path"], [3.0, 5.0, "path"], [15.0, 5.0, "path"], [15.0, 0.0, "path"],
+    [21.0, 0.0, "path"], [26.0, -7.0, "path"], [39.0, -7.0, "path"], [39.0, 5.0, "path"],
+    [26.0, 5.0, "path"], [26.0, -2.0, "path"], [36.0, -2.0, "path"], [36.0, 1.0, "path"],
+    [21.0, 0.0, "path"], [15.0, 0.0, "path"], [15.0, -5.5, "path"], [9.0, -5.5, "path"],
+    [9.0, 0.0, "path"], [HOME[0] + 1.5, HOME[1], "path"],
 ]
 
 CONCRETE = (0.66, 0.66, 0.64)
@@ -300,12 +313,14 @@ def write_config():
         "home": list(HOME),
         "map_origin": [0.0, 0.0, 0.0],          # harita dunya (GNSS datum) cercevesinde
         "lidar_z": LIDAR_Z,
+        "route": SURVEY,
         "nav_goals": [[round(v, 5) for v in g] for g in NAV_GOALS],
         "keepout": [],
     }
     with open(os.path.join(cfg, f"{NAME}_route.yaml"), "w") as f:
         f.write("# src/movera_site_mixed/tools/generate_mixed_site.py ile uretildi. Dunya ile ayni olmali.\n"
-                "# nav_goals: [x, y, yaw] map (= dunya) cercevesinde\n")
+                "# route: harita cikarma rotasi [x, y, mod] (dunya); nav_goals: [x, y, yaw] map (= dunya)\n"
+                "# SLAM haritasinin 'map' cercevesi home'dur; georef sonrasi map_origin (= dunya) olur\n")
         yaml.safe_dump(route, f, sort_keys=False)
 
 

@@ -10,17 +10,26 @@ kesintisiz degistirilir; tek map -> odom'u harita cercevesindeki EKF yayinlar.
 
   gui:=false   (varsayilan) basliksiz Gazebo
   mission:=false   gorev noktalarini gezme (RViz / teleop ile elle)
-  out_dir      sonuc: nav_result.yaml, trajectory_navigation.csv, localization.csv (konum hatasi)
+  out_dir      sonuc: nav_result_<mod>.yaml, trajectory_<mod>.csv, localization_<mod>.csv
 
-Harita dunya geometrisinden uretilir ve GNSS datumuna baglidir ('map' = dunya cercevesi):
-src/movera_site_mixed/tools/generate_mixed_site.py.
+Harita iki yoldan gelir:
+  1) map bos (varsayilan): dunya geometrisinden uretilmis, GNSS datumuna bagli harita
+     (src/movera_site_mixed/tools/generate_mixed_site.py).
+  2) SLAM + georef (gercek sahadaki akis):
+       ros2 launch movera_site_mixed site.launch.py mode:=mapping out_dir:=$HOME/mixed_slam
+           robot rotayi surer, slam_toolbox haritayi cikarir; RTK FIX olan her anda
+           (SLAM pozu, RTK konumu) cifti gnss_pairs.csv'ye yazilir
+       ros2 run movera_mapping georef --slam $HOME/mixed_slam/slam_map.yaml \
+           --pairs $HOME/mixed_slam/gnss_pairs.csv --out $HOME/mixed_slam/slam_map_geo.yaml --clean
+           harita GNSS cercevesine dondurulur
+       ros2 launch movera_site_mixed site.launch.py map:=$HOME/mixed_slam/slam_map_geo.yaml
 """
 
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction,
                             SetEnvironmentVariable, TimerAction)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
@@ -31,11 +40,50 @@ import yaml
 
 NAME = "mixed_site"
 
+# SLAM'i bag'den tekrar kosmak icin (kapali alan sahasindaki liste + RTK)
+BAG_TOPICS = ["/clock", "/scan", "/tf", "/tf_static", "/imu/data", "/wheel/odom",
+              "/odometry/filtered", "/ground_truth/odom", "/gnss/fix", "/gnss/quality"]
+
 
 def include(pkg, name, args):
     return IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([FindPackageShare(pkg), "launch", name])),
         launch_arguments=args.items())
+
+
+def robot(arg, world, pose):
+    return [include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world}),
+            TimerAction(period=5.0, actions=[include("movera_gazebo", "spawn_cart.launch.py", pose)])]
+
+
+def mapping(arg, route_file, stations, out_dir):
+    """slam_toolbox + rota surucusu + RTK simulatoru + (SLAM pozu, RTK) cift kaydi."""
+    sim = {"use_sim_time": True}
+    slam_cfg = os.path.join(get_package_share_directory("movera_mapping"), "config", "slam_toolbox_cart.yaml")
+    actions = [
+        TimerAction(period=12.0, actions=[
+            include("slam_toolbox", "online_async_launch.py",
+                    {"slam_params_file": slam_cfg, "use_sim_time": "true", "autostart": "true"}),
+            Node(package="movera_mapping", executable="trajectory_logger", name="trajectory_logger",
+                 output="screen", parameters=[{**sim, "csv": os.path.join(out_dir, "trajectory_mapping.csv")}]),
+            # harita cikarirken de robot RTK tasir: SLAM onu kullanmaz, sadece georef icin kaydedilir
+            Node(package="movera_gnss", executable="rtk_simulator", name="rtk_simulator", output="screen",
+                 parameters=[sim, {"stations_file": stations, "frame_id": "base_footprint", "seed": 7}],
+                 remappings=[("odom", "ground_truth/odom")]),
+            Node(package="movera_mapping", executable="georef_logger", name="georef_logger", output="screen",
+                 parameters=[sim, {"stations_file": stations, "csv": os.path.join(out_dir, "gnss_pairs.csv")}]),
+        ]),
+    ]
+    if arg("record").lower() == "true":
+        actions.append(TimerAction(period=11.0, actions=[ExecuteProcess(
+            cmd=["ros2", "bag", "record", "-o", os.path.join(out_dir, "bag"), "--use-sim-time", *BAG_TOPICS],
+            output="log")]))
+    if arg("survey").lower() == "true":
+        actions.append(TimerAction(period=15.0, actions=[Node(
+            package="movera_mapping", executable="survey_driver", name="survey_driver", output="screen",
+            parameters=[{**sim, "route_file": route_file, "output_dir": out_dir,
+                         "map_name": "slam_map", "speed": float(arg("speed"))}])]))
+    return actions
 
 
 def setup(context):
@@ -54,12 +102,15 @@ def setup(context):
     sim = {"use_sim_time": True}
     pose = {"x": str(hx), "y": str(hy), "yaw": str(hyaw)}
 
+    if arg("mode") == "mapping":
+        return [*robot(arg, world, pose), *mapping(arg, route_file, stations, out_dir)]
+    if arg("mode") != "navigation":
+        raise RuntimeError(f"mode: navigation | mapping, gelen: {arg('mode')}")
     nav_args = {"map": map_yaml, "localization": localization, **pose,
                 "stations_file": stations,
                 "monitor_csv": os.path.join(out_dir, f"localization_{localization}.csv")}
     actions = [
-        include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world}),
-        TimerAction(period=5.0, actions=[include("movera_gazebo", "spawn_cart.launch.py", pose)]),
+        *robot(arg, world, pose),
         TimerAction(period=12.0, actions=[Node(
             package="movera_mapping", executable="trajectory_logger", name="trajectory_logger",
             output="screen",
@@ -97,7 +148,11 @@ def rmw_env(context):
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument("mode", default_value="navigation", description="navigation | mapping"),
         DeclareLaunchArgument("localization", default_value="hybrid", description="hybrid | amcl | gnss"),
+        DeclareLaunchArgument("survey", default_value="true", description="mapping: rotayi otomatik sur"),
+        DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),
+        DeclareLaunchArgument("speed", default_value="0.6", description="mapping: rota hizi (m/s)"),
         DeclareLaunchArgument("gui", default_value="false"),
         DeclareLaunchArgument("rviz", default_value="false"),
         DeclareLaunchArgument("map", default_value="", description="bos = sahanin uretilmis haritasi"),
