@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from movera_cart_tasks.stand_detection import (
+from movera_tasks.stand_detection import (
     DetectorParams, StandGeometry, cluster, detect_stand, scan_to_points, wrap)
 
 GEOM = StandGeometry()   # 2.70 x 1.90 ayak merkezleri, 0.10 ayak

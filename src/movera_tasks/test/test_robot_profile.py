@@ -54,3 +54,23 @@ def test_payload_capacity_per_profile():
     assert payload_kg({"load": {"mass": 1}}) is None
     bad = dict(small, payload_kg=10.0)
     assert any("payload_kg" in e for e in check(bad))
+
+
+def test_cart_agent_params_from_cart_config():
+    import os
+    import yaml
+    from movera_tasks.robot_profile import cart_agent_params, cart_stand_half
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "..", "..", "movera_description", "config", "cart", "movera_cart.yaml")) as f:
+        c = yaml.safe_load(f)
+    sx, sy = cart_stand_half(c)
+    assert (round(sx, 3), round(sy, 3)) == (1.40, 1.00)          # sehpa 2.80 x 2.00
+    p = cart_agent_params(c)
+    assert p["load_type"] == "stand" and p["lift_joint"] == "lift_deck_joint"
+    assert p["stand_leg_dx"] == 2.70 and p["stand_leg_dy"] == 1.90
+    assert p["footprint_loaded"] == [1.42, 1.02, -1.42, -1.02]
+    # hazirlikta arabanin onu (1.27) on ayaklarin dis yuzunden (1.40) 40 cm geride
+    assert p["predock_distance"] == 3.07 and p["undock_distance"] == -3.07
+    # sehpa kilitliyken tabla clearance'in altina inemez: birakma hedefi ona yakin
+    assert 0.0 < p["lift_release"] < c["stand"]["clearance"]
+    assert p["dock_gate_lateral"] <= c["stand"]["gap_y"] / 2

@@ -71,8 +71,11 @@ controller_server:
       time_steps: 56
       model_dt: 0.05
       batch_size: 1000
+      # Cift yonlu: govde ve LiDAR'lar (capraz 270 derece, 360 kapsama) onden-arkadan simetrik.
+      # Yolun basinda donme kapali oldugundan ters yondeki hedefe geri geri gidilir; vx_min
+      # -0.4 iken bu yolculuk yarim hizda (%50 yuk sinirinda 0.2 m/s) suruyordu.
       vx_max: 0.8
-      vx_min: -0.4
+      vx_min: -0.8
       vy_max: 0.5
       wz_max: 0.6
       ax_max: 0.6
@@ -87,8 +90,8 @@ controller_server:
       visualize: false
       critics: [
         "ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic",
-        "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic",
-        "TwirlingCritic"]
+        "PathAlignCritic", "PathFollowCritic", "PathAngleCritic",
+        "TwirlingCritic"]                 # PreferForwardCritic yok: cift yonlu arac
       CostCritic:
         enabled: true
         cost_power: 1
@@ -139,7 +142,7 @@ local_costmap:
           obstacle_min_range: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 1.6           # >= cevreleyen yaricap (1.53 m): footprint kontrolu hizlanir
+        inflation_radius: 1.8           # >= yuklu cevreleyen yaricap (sehpa 2.84x2.04 + pad: 1.78 m)
         cost_scaling_factor: 6.0        # maliyet hizla duser, dar koridorda serbest kalir
 
 global_costmap:
@@ -167,7 +170,7 @@ global_costmap:
           obstacle_min_range: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 1.6           # koridor ortasini tercih ettir; >= cevreleyen yaricap
+        inflation_radius: 1.8           # koridor ortasini tercih ettir; >= yuklu cevreleyen yaricap
         cost_scaling_factor: 3.0
 
 planner_server:
@@ -191,7 +194,7 @@ velocity_smoother:
     smoothing_frequency: 20.0
     feedback: "OPEN_LOOP"
     max_velocity: [0.8, 0.5, 0.6]
-    min_velocity: [-0.4, -0.5, -0.6]
+    min_velocity: [-0.8, -0.5, -0.6]
     max_accel: [0.6, 0.5, 0.8]
     max_decel: [-0.8, -0.6, -1.0]
     deadband_velocity: [0.0, 0.0, 0.0]

@@ -13,6 +13,15 @@ Bir gorevin adimlari:
   7. LOWER        Paleti indir, kilidi birak
   8. UNDOCK       Paletin altindan ileri dogru cik, bos moda don
 
+Yuk tipi (load_type):
+  pallet  (varsayilan) eski robot: paletin raylari arasina girer. Palet on LiDAR ile raylardan
+          bulunur, cizgi takip ile girilir, hizalama kapisinda takilirsa geri cekilip tekrar denenir.
+  stand   MOVERA Cart (mecanum): dort ayakli yuk sehpasinin altina girer. Sehpa birlesik
+          taramada dort ayagindan bulunur (stand_detection), giris boyunca olcum surer; mecanum
+          oldugu icin yanal ve yon hatasi yerinde duzeltilir (kapida durup yana kayar). Sehpanin
+          alti doluysa girilmez. Yukluyken load_state=True yayinlanir: scan_merger tasinan
+          sehpanin ayaklarini /scan'den cikarir. Birakinca sehpanin altindan geri cikilir.
+
 Durum bilgisi: /mission/status (std_msgs/String)
 Ek gorev:      ros2 topic pub --once /mission/request std_msgs/msg/String "{data: 'pick_1:drop_2'}"
 """
@@ -20,20 +29,23 @@ Ek gorev:      ros2 topic pub --once /mission/request std_msgs/msg/String "{data
 import math
 import time
 
+import yaml
+
 import rclpy
 from geometry_msgs.msg import Point32, Polygon, PoseStamped, PoseWithCovarianceStamped, Twist
 from nav2_msgs.msg import SpeedLimit
 from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
 from nav_msgs.msg import Odometry
-from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import JointState, LaserScan
-from std_msgs.msg import Float64MultiArray, String
+from std_msgs.msg import Bool, Float64MultiArray, String
 from std_srvs.srv import SetBool
 
 from movera_tasks.geometry import (
     clamp, normalize_angle, quaternion_from_yaw, to_local, transform_point,
     yaw_from_quaternion)
 from movera_tasks.pallet_detection import PalletGeometry, average_detections, detect_pallet
+from movera_tasks.stand_detection import DetectorParams, StandGeometry, detect_stand, scan_to_points
 
 
 class MissionError(Exception):
@@ -75,6 +87,15 @@ class MissionManager(BasicNavigator):
         # Konum kaynagi: amcl (fabrika, hibrit) ya da map_server (RTK + EKF, AMCL yok).
         # amcl disinda baslangic pozu yayinlanmaz ve AMCL beklenmez.
         p("localizer", "amcl")
+        # Yuk tipi ve ona ozgu ayarlar (bkz. modul aciklamasi). Varsayilanlar eski robotun davranisi.
+        p("load_type", "pallet")              # pallet | stand
+        p("result_file", "")                  # bos degilse her gorevden sonra ozet yaml yazilir
+        p("lift_joint", "lift_platform_joint")
+        p("escape_distance", -1.0)            # hata sonrasi yukun altindan geri cikis; < 0: paletten hesapla
+        p("dock_speed_inside", 0.06)          # yukun altindayken giris hizi (m/s)
+        p("stand_leg_dx", 2.70)               # sehpa ayak merkezleri arasi (m)
+        p("stand_leg_dy", 1.90)
+        p("stand_leg_size", 0.10)
 
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.home = list(g("home"))
@@ -87,7 +108,14 @@ class MissionManager(BasicNavigator):
             "return_home", "predock_distance", "lidar_x", "lift_up", "lift_release",
             "loaded_speed_percent", "footprint_empty", "footprint_loaded", "dock_speed",
             "dock_gate_lateral", "dock_gate_heading", "dock_retries", "undock_distance",
-            "runner_end_to_center")}
+            "runner_end_to_center", "load_type", "escape_distance", "dock_speed_inside", "dock_max_range")}
+        if self.cfg["load_type"] not in ("pallet", "stand"):
+            raise ValueError(f"load_type: pallet | stand, gelen: {self.cfg['load_type']}")
+        self.lift_joint = g("lift_joint")
+        self.stand_geometry = StandGeometry(leg_dx=g("stand_leg_dx"), leg_dy=g("stand_leg_dy"),
+                                            leg_size=g("stand_leg_size"))
+        self.stand_params = DetectorParams(max_range=max(8.0, g("dock_max_range")))
+        self.odom_hist = []      # (zaman, x, y, yaw): taramanin anindaki pozu bulmak icin
         self.pallet_geometry = PalletGeometry(
             runner_spacing=g("runner_spacing"), spacing_tolerance=g("spacing_tolerance"),
             runner_end_to_center=g("runner_end_to_center"), runner_width=g("runner_width"),
@@ -113,12 +141,18 @@ class MissionManager(BasicNavigator):
         self.fp_pubs = [self.create_publisher(Polygon, "local_costmap/footprint", reliable),
                         self.create_publisher(Polygon, "global_costmap/footprint", reliable)]
         self.speed_pub = self.create_publisher(SpeedLimit, "speed_limit", reliable)
+        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                             durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.load_pub = self.create_publisher(Bool, "load_state", latched)
         self.attach_cli = self.create_client(SetBool, "pallet_attacher/attach")
 
     # ------------------------------------------------------------------ abonelikler
     def _on_odom(self, msg):
         p = msg.pose.pose
         self.odom = (p.position.x, p.position.y, yaw_from_quaternion(p.orientation))
+        self.odom_hist.append((msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, *self.odom))
+        if len(self.odom_hist) > 200:
+            del self.odom_hist[:50]
 
     def _on_scan(self, msg):
         self.scan = msg
@@ -127,8 +161,8 @@ class MissionManager(BasicNavigator):
         self.amcl_yaw = yaw_from_quaternion(msg.pose.pose.orientation)
 
     def _on_joints(self, msg):
-        if "lift_platform_joint" in msg.name:
-            self.lift_pos = msg.position[msg.name.index("lift_platform_joint")]
+        if self.lift_joint in msg.name:
+            self.lift_pos = msg.position[msg.name.index(self.lift_joint)]
 
     def _on_request(self, msg):
         task = msg.data.strip()
@@ -225,6 +259,7 @@ class MissionManager(BasicNavigator):
     def set_loaded(self, loaded):
         self.set_footprint(self.cfg["footprint_loaded" if loaded else "footprint_empty"])
         self.set_speed(self.cfg["loaded_speed_percent"] if loaded else 100.0)
+        self.load_pub.publish(Bool(data=bool(loaded)))
         self.spin_for(0.5)
 
     def move_lift(self, height, timeout=8.0):
@@ -296,8 +331,11 @@ class MissionManager(BasicNavigator):
             self.move_lift(0.0)
         except MissionError:
             pass
-        self.say("Hata sonrasi paletin altindan duz geri cikiliyor")
-        self.drive_straight(-(self.cfg["lidar_x"] + 2.0 * self.cfg["runner_end_to_center"]), 0.10)
+        self.say("Hata sonrasi yukun altindan duz geri cikiliyor")
+        esc = self.cfg["escape_distance"]
+        if esc < 0:
+            esc = self.cfg["lidar_x"] + 2.0 * self.cfg["runner_end_to_center"]
+        self.drive_straight(-esc, 0.10)
         self.under_pallet = False
 
     def drive_straight(self, distance, speed=0.12):
@@ -317,6 +355,12 @@ class MissionManager(BasicNavigator):
             self.cmd_pub.publish(cmd)
         self.stop()
         self.spin_for(0.3)
+
+    def dock_at(self, pose_map):
+        """Istasyondaki yukun altina gir (robot hazirlik pozunda, yuke bakiyor)."""
+        if self.cfg["load_type"] == "stand":
+            return self.dock_stand()
+        return self.dock(self.map_yaw_to_odom(pose_map[2]))
 
     def dock(self, expected_yaw_odom):
         """Paletin altina gir. Basari durumunda robot palet merkezinde durur."""
@@ -385,6 +429,131 @@ class MissionManager(BasicNavigator):
             cmd.angular.z = clamp(2.0 * normalize_angle(desired - heading_err), -0.4, 0.4)
             self.cmd_pub.publish(cmd)
 
+    # ------------------------------------------------------------------ sehpa (MOVERA Cart)
+    def odom_at(self, stamp):
+        """Tarama anindaki odom pozu (gecmisten en yakin)."""
+        t = stamp.sec + stamp.nanosec * 1e-9
+        if not self.odom_hist:
+            return self.odom
+        return min(self.odom_hist, key=lambda h: abs(h[0] - t))[1:]
+
+    def detect_stand_odom(self, scan, prior_odom):
+        """Bir taramada sehpayi bulur: (odom'da (x, y, yaw), StandDetection) ya da None."""
+        base = self.odom_at(scan.header.stamp)
+        prior = (*to_local(base, prior_odom[0], prior_odom[1]), normalize_angle(prior_odom[2] - base[2]))
+        pts = scan_to_points(scan.ranges, scan.angle_min, scan.angle_increment, scan.range_min, scan.range_max)
+        d = detect_stand(pts, self.stand_geometry, self.stand_params, prior=prior)
+        if d is None:
+            return None
+        x, y = transform_point(base, d.x, d.y)
+        return (x, y, normalize_angle(base[2] + d.yaw)), d
+
+    def measure_stand(self, prior_odom, samples=8):
+        """Sehpayi birkac taramayla olcer: ((x, y, yaw) odom, en cok engel noktasi, ayak sayisi)."""
+        found, last, blocked = [], None, 0
+        end = self.sim_now() + 4.0
+        while len(found) < samples and self.sim_now() < end:
+            rclpy.spin_once(self, timeout_sec=0.05)
+            if self.scan is None or self.scan is last or self.odom is None:
+                continue
+            last = self.scan
+            r = self.detect_stand_odom(self.scan, prior_odom)
+            if r is not None:
+                found.append(r)
+                blocked = max(blocked, r[1].obstruction)
+        if len(found) < samples // 2:
+            return None
+        xs = [p[0] for p, _ in found]
+        ys = [p[1] for p, _ in found]
+        ref = found[0][0][2]
+        yaws = [ref + normalize_angle(p[2] - ref) for p, _ in found]
+        pose = (sum(xs) / len(xs), sum(ys) / len(ys), normalize_angle(sum(yaws) / len(yaws)))
+        return pose, blocked, min(d.legs for _, d in found)
+
+    def dock_stand(self):
+        """Sehpanin altina gir (mecanum). Basari: araba sehpa merkezinde, sehpa ekseninde."""
+        d = self.cfg["predock_distance"]
+        prior = (*transform_point(self.odom, d, 0.0), self.odom[2])   # hazirlik pozunda, sehpa onde
+        for attempt in range(self.cfg["dock_retries"] + 1):
+            m = self.measure_stand(prior)
+            if m is None:
+                raise MissionError("LiDAR ile sehpa bulunamadi")
+            target, blocked, legs = m
+            if blocked > 0:
+                raise MissionError(f"Sehpanin alti dolu ({blocked} nokta), girilmedi")
+            rel = to_local(target, self.odom[0], self.odom[1])
+            self.say(f"Sehpa olculdu (deneme {attempt + 1}, {legs} ayak): araba sehpaya gore "
+                     f"{-rel[0]:.2f} m geride, {rel[1] * 100:+.1f} cm yanda, "
+                     f"{math.degrees(normalize_angle(self.odom[2] - target[2])):+.1f} derece")
+            ok, target = self._dock_holonomic(target)
+            if ok:
+                return
+            self.say("Sehpaya hizalanamadi, geri cekilip tekrar olculuyor")
+            if getattr(self, "under_pallet", False):
+                self.leave_pallet_backwards()
+            else:
+                self.drive_straight(-0.5, 0.12)
+            prior = target
+        raise MissionError("Sehpaya hizalanilamadi")
+
+    def _dock_holonomic(self, target, timeout=90.0):
+        """Sehpa ekseni boyunca gir; yanal ve yon hatasini govde hizi (vx, vy, wz) ile kapat.
+        Donus: (basari, son hedef)."""
+        tx, ty, tyaw = target
+        g = self.stand_geometry
+        front = self.cfg["footprint_empty"][0]
+        gate = -(g.leg_dx / 2 + g.leg_size / 2 + front + 0.05)   # arabanin onu on ayaklara 5 cm kala
+        gate_lat, gate_head = self.cfg["dock_gate_lateral"], self.cfg["dock_gate_heading"]
+        last_refine, last_scan = 0.0, None
+        end = self.sim_now() + timeout
+        while self.sim_now() < end:
+            rclpy.spin_once(self, timeout_sec=0.02)
+            end += self.guard() or 0.0
+            rx, ry, ryaw = self.odom
+            px, py = to_local((tx, ty, tyaw), rx, ry)
+            he = normalize_angle(ryaw - tyaw)
+
+            # Giris boyunca sehpayi olcmeye devam et (ayaklar araba altindayken de gorunur)
+            if self.scan is not last_scan and self.sim_now() - last_refine > 0.2:
+                last_scan, last_refine = self.scan, self.sim_now()
+                r = self.detect_stand_odom(self.scan, (tx, ty, tyaw))
+                if r is not None:
+                    (nx, ny, nyaw), det = r
+                    if det.obstruction > 0 and px < gate:
+                        self.stop()
+                        raise MissionError(f"Sehpanin alti dolu ({det.obstruction} nokta), girilmedi")
+                    if math.hypot(nx - tx, ny - ty) < 0.10 and abs(normalize_angle(nyaw - tyaw)) < 0.05:
+                        k = 0.3
+                        tx, ty = tx + k * (nx - tx), ty + k * (ny - ty)
+                        tyaw = normalize_angle(tyaw + k * normalize_angle(nyaw - tyaw))
+
+            if px >= -0.005:
+                self.stop()
+                self.spin_for(0.5)
+                px, py = to_local((tx, ty, tyaw), self.odom[0], self.odom[1])
+                he = normalize_angle(self.odom[2] - tyaw)
+                self.say(f"Sehpa altinda: merkez hatasi {px * 100:+.1f} cm ileri, {py * 100:+.1f} cm yan, "
+                         f"{math.degrees(he):+.2f} derece")
+                return True, (tx, ty, tyaw)
+
+            inside = px > gate
+            if inside:
+                self.under_pallet = True
+            # Kapida (on ayaklara girmeden once) hizali degilsek dur ve yerinde duzelt
+            hold = (gate - 0.15 < px <= gate) and (abs(py) > gate_lat or abs(he) > gate_head)
+            vxs = 0.0 if hold else clamp(0.6 * (-px) + 0.02, 0.02,
+                                         self.cfg["dock_speed_inside"] if inside else self.cfg["dock_speed"])
+            vys = clamp(-1.5 * py, -0.10, 0.10)
+            wz = clamp(-1.5 * he, -0.20, 0.20)
+            c, s = math.cos(he), math.sin(he)
+            cmd = Twist()
+            cmd.linear.x = c * vxs + s * vys       # sehpa cercevesinden govde cercevesine
+            cmd.linear.y = -s * vxs + c * vys
+            cmd.angular.z = wz
+            self.cmd_pub.publish(cmd)
+        self.stop()
+        return False, (tx, ty, tyaw)
+
     # ------------------------------------------------------------------ gorev
     def run_task(self, task):
         pick, drop = task.split(":")
@@ -398,25 +567,40 @@ class MissionManager(BasicNavigator):
         self.set_loaded(False)
         self.navigate(sx - d * math.cos(syaw), sy - d * math.sin(syaw), syaw, f"{pick} hazirlik")
         self.spin_for(1.0)
-        self.dock(self.map_yaw_to_odom(syaw))
+        self.dock_at((sx, sy, syaw))
 
         self.say("Lift kalkiyor")
         self.move_lift(self.cfg["lift_up"])
         self.attach(True)
+        self.under_pallet = False   # yuk artik robotla birlikte; hata olursa yuk birakilmaz, robot durur
         self.set_loaded(True)
         self.clearAllCostmaps()
 
         self.navigate(dx, dy, dyaw, f"{drop} birakma")
-        self.say("Palet indiriliyor")
+        self.say("Yuk indiriliyor")
         self.move_lift(self.cfg["lift_release"])
         self.attach(False)
         self.move_lift(0.0)
 
-        self.say("Paletin altindan cikiliyor")
+        self.say("Yukun altindan cikiliyor")
         self.drive_straight(self.cfg["undock_distance"], 0.15)
+        self.under_pallet = False
         self.set_loaded(False)
         self.clearAllCostmaps()
         self.say(f"=== GOREV TAMAM {pick} -> {drop} ===")
+
+    def record(self, task, ok, message, duration):
+        """Gorev sonucunu result_file'a ekler (bos ise hicbir sey yazmaz)."""
+        path = self.get_parameter("result_file").value
+        if not path:
+            return
+        self.results = getattr(self, "results", [])
+        self.results.append({"task": task, "ok": bool(ok), "message": message,
+                             "sim_time_s": round(float(duration), 1)})
+        with open(path, "w") as f:
+            yaml.safe_dump({"load_type": self.cfg["load_type"], "tasks": self.results,
+                            "done": sum(r["ok"] for r in self.results),
+                            "failed": sum(not r["ok"] for r in self.results)}, f, sort_keys=False)
 
     def run(self):
         loc = self.get_parameter("localizer").value
@@ -441,14 +625,19 @@ class MissionManager(BasicNavigator):
                 continue
             task = self.queue.pop(0)
             went_home = False
+            t0 = self.sim_now()
             try:
                 self.run_task(task)
                 done += 1
+                self.record(task, True, "tamam", self.sim_now() - t0)
             except MissionError as e:
                 failed += 1
                 self.stop()
                 self.error(f"Gorev basarisiz ({task}): {e}")
                 self.status_pub.publish(String(data=f"HATA: {e}"))
+                if getattr(self, "under_pallet", False):
+                    self.leave_pallet_backwards()
+                self.record(task, False, str(e), self.sim_now() - t0)
 
 
 def main():

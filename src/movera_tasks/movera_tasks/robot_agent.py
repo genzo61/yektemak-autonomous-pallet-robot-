@@ -323,7 +323,7 @@ class RobotAgent(MissionManager):
             self.spin_for(1.0)
             self.check_cancel()
             self.say(f"{t['pick']}: palet olculuyor")
-            self.dock(self.map_yaw_to_odom(pyaw))
+            self.dock_at(t["pick_pose"])
             self.check_cancel()        # palet altinda, lift asagida: geri cikilir
             self.say(f"{t['pick']}: lift kalkiyor")
             self.move_lift(self.cfg["lift_up"])

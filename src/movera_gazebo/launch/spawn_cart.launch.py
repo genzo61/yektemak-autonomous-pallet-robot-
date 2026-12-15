@@ -8,7 +8,8 @@ Tek robot, namespace yok (konular /scan, /cmd_vel ...). Zincir:
   planar_drive: ground_truth/odom (gercek konum, TF yok)
   wheel_odom_sim: ground_truth/odom -> wheel/odom   kayan mecanum odometrisi (TF yok)
   ekf_filter_node: wheel/odom + imu/data -> odometry/filtered + TF odom -> base_footprint
-  scan_merger: iki 270 derece tarama -> /scan (360 derece, base_footprint, hareket telafili)
+  scan_merger: iki 270 derece tarama -> /scan (360 derece, base_footprint, hareket telafili);
+               load_state=True iken tasinan sehpanin ayaklari /scan'den cikarilir
 """
 
 import math
@@ -38,6 +39,14 @@ def self_box(c, pad=0.10):
     """Govde + kose LiDAR'lari: birlesik taramada bu kutunun icindeki noktalar atilir."""
     o = c["lidar"]["outset"] / math.sqrt(2.0)
     hx, hy = c["body"]["length"] / 2 + o + pad, c["body"]["width"] / 2 + o + pad
+    return [-hx, hx, -hy, hy]
+
+
+def stand_box(c, pad=0.05):
+    """Tasinan yuk sehpasi: yukluyken (load_state) /scan'den bu kutunun icindeki noktalar atilir."""
+    b, st = c["body"], c["stand"]
+    hx = b["length"] / 2 + st["gap_x"] + st["leg_size"] + pad
+    hy = b["width"] / 2 + st["gap_y"] + st["leg_size"] + pad
     return [-hx, hx, -hy, hy]
 
 
@@ -72,7 +81,7 @@ def setup(context):
              parameters=[{**sim, "inputs": ["scan_fl_raw", "scan_rr_raw"], "base_frame": "base_footprint",
                           "range_min": float(c["lidar"]["range_min"]),
                           "range_max": float(c["lidar"]["range_max"]),
-                          "self_box": box, "pallet_box": box, "max_age": 0.25,
+                          "self_box": box, "pallet_box": box, "loaded_box": stand_box(c), "max_age": 0.25,
                           # 0.1 derece: kutulama acisi hatasi 20 m'de en fazla 1.7 cm (0.5'te 8.7 cm)
                           "angle_increment": math.radians(0.1),
                           "motion_compensation": True, "odom_frame": "odom", "new_data_only": True}]),

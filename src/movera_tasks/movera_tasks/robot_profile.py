@@ -171,3 +171,49 @@ def agent_params(p, layout="corners"):
         "battery_idle_per_s": bt["idle_per_s"],
         "battery_charge_per_s": bt["charge_per_s"],
     }
+
+
+def cart_stand_half(c):
+    """MOVERA Cart yuk sehpasinin dis yari olculeri (x, y), movera_cart.yaml sozlugunden."""
+    b, st = c["body"], c["stand"]
+    return (b["length"] / 2 + st["gap_x"] + st["leg_size"], b["width"] / 2 + st["gap_y"] + st["leg_size"])
+
+
+def cart_agent_params(c, footprint_half=(1.27, 0.77), margin=0.02):
+    """MOVERA Cart (load_type=stand) icin mission_manager / robot_agent parametreleri.
+
+    c: movera_cart.yaml sozlugu. footprint_half: Nav2'deki bos araba footprint'inin yari
+    olculeri (cart_nav2_overrides.yaml). Hazirlik noktasi: arabanin onu sehpanin on
+    ayaklarindan 40 cm geride. Birakinca araba ayni mesafe kadar geri cikar.
+    """
+    b, st, lf = c["body"], c["stand"], c["lift"]
+    sx, sy = cart_stand_half(c)
+    fx, fy = footprint_half
+    predock = sx + fx + 0.40
+    lx, ly = max(fx, sx) + margin, max(fy, sy) + margin
+    return {
+        "load_type": "stand",
+        "lift_joint": "lift_deck_joint",
+        "lift_up": float(lf["stroke"]),
+        # sehpa yere basinca tabla ~clearance'ta durur (sehpa kilitliyken daha asagi inemez)
+        "lift_release": round(float(st["clearance"]) * 0.75, 4),
+        "predock_distance": round(predock, 3),
+        "undock_distance": -round(predock, 3),
+        "escape_distance": round(predock, 3),
+        "dock_scan_topic": "scan_dock",
+        "dock_scan_offset_x": 0.0,
+        "lidar_x": 0.0,
+        "dock_speed": 0.15,
+        "dock_speed_inside": 0.12,
+        # ayak - araba payi yanda gap_y, onde gap_x; kapi toleranslari bunun cok altinda
+        "dock_gate_lateral": round(min(0.05, float(st["gap_y"]) / 4), 3),
+        "dock_gate_heading": round(min(0.035, float(st["gap_x"]) / float(b["length"])), 4),
+        "dock_retries": 2,
+        "dock_max_range": 8.0,
+        "loaded_speed_percent": 50.0,
+        "footprint_empty": [fx, fy, -fx, -fy],
+        "footprint_loaded": [round(lx, 3), round(ly, 3), -round(lx, 3), -round(ly, 3)],
+        "stand_leg_dx": round(2 * sx - st["leg_size"], 3),
+        "stand_leg_dy": round(2 * sy - st["leg_size"], 3),
+        "stand_leg_size": float(st["leg_size"]),
+    }

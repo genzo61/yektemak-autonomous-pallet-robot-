@@ -4,7 +4,7 @@
 Calisan simulasyona karsi kosulur (araba + scan_merger + stand_detector ayakta olmali):
 
   ros2 launch movera_site_mixed site.launch.py gui:=false mission:=false
-  ros2 run movera_cart_tasks stand_detector --ros-args -p use_sim_time:=true
+  ros2 run movera_tasks stand_detector --ros-args -p use_sim_time:=true
   python3 tools/stand_detect_check.py --world movera_mixed_site --stand 9 0 0
   python3 tools/stand_detect_check.py --world movera_mixed_site --stand 9 -6.4 0 --via 4.5 -6.4
 

@@ -28,6 +28,7 @@ setup(
             "robot_agent = movera_tasks.robot_agent:main",
             "scan_merger = movera_tasks.scan_merger:main",
             "controller_starter = movera_tasks.controller_starter:main",
+            "stand_detector = movera_tasks.stand_detector:main",
         ],
     },
 )

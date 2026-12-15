@@ -7,7 +7,7 @@ kesintisiz değişmesi. Ayrıntılar ve ölçümler: [docs/MIXED_SITE.md](../../
 
 | Klasör | İçerik |
 |---|---|
-| `launch/site.launch.py` | Robot + Nav2 + konumlama (`localization:=hybrid` varsayılan, `amcl`, `gnss`) + görev; `mode:=mapping` ile SLAM haritalama |
+| `launch/site.launch.py` | Robot + Nav2 + konumlama (`localization:=hybrid` varsayılan, `amcl`, `gnss`) + görev; `mode:=mapping` ile SLAM haritalama; `mode:=tasks` ile sehpa taşıma görevleri ([CART_TASKS](../../docs/CART_TASKS.md)) |
 | `worlds/` | Gazebo dünyası (üretilmiş, elle düzenleme) |
 | `maps/` | Dünyanın LiDAR yüksekliğindeki kesiti; `map` çerçevesi = dünya = GNSS datumu |
 | `config/*_stations.yaml` | Datum, RTK kalite bölgeleri (`gnss_zones`), hakem bölgeleri (`localization_zones`) |
@@ -25,6 +25,9 @@ ros2 launch movera_site_mixed site.launch.py gui:=false mode:=mapping out_dir:=$
 ros2 run movera_mapping georef --slam $HOME/mixed_slam/slam_map.yaml \
     --pairs $HOME/mixed_slam/gnss_pairs.csv --out $HOME/mixed_slam/slam_map_geo.yaml --clean
 ros2 launch movera_site_mixed site.launch.py gui:=false map:=$HOME/mixed_slam/slam_map_geo.yaml
+
+# Sehpa tasima gorevleri (config/mixed_site_tasks.yaml)
+ros2 launch movera_site_mixed site.launch.py gui:=false mode:=tasks out_dir:=/tmp/tasks
 ```
 
 Haritalama çıktıları: `slam_map.*` (+ poz grafiği), `trajectory_mapping.csv`, `gnss_pairs.csv`,

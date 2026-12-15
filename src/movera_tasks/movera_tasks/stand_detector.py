@@ -1,6 +1,6 @@
 """Sehpa dedektoru dugumu: birlesik LiDAR taramasinda hedef sehpayi bulur.
 
-Cekirdek: movera_cart_tasks.stand_detection (ROS'suz, testli). Bu dugum sadece sarar:
+Cekirdek: movera_tasks.stand_detection (ROS'suz, testli). Bu dugum sadece sarar:
 
   scan_dock (LaserScan, base_footprint; govde kutusu cikarilmis)  ->  detect_stand
   stand_detector/target (PoseStamped, abone)  beklenen sehpa pozu = arabanin varacagi poz
@@ -34,7 +34,7 @@ from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
-from movera_cart_tasks.stand_detection import DetectorParams, StandGeometry, detect_stand, scan_to_points
+from movera_tasks.stand_detection import DetectorParams, StandGeometry, detect_stand, scan_to_points
 
 
 def yaw_of(q):
