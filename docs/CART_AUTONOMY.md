@@ -70,13 +70,18 @@ Varsayılan açık; `safety:=false` ile kapatılabilir (karşılaştırma için)
 | Alan | Şekil | Eylem |
 |---|---|---|
 | Yaklaşma | Arabanın güncel ayak izi (boş ya da yüklü), hız yönünde 1.5 s ileri simüle edilir | Çarpışmaya 1.5 s'den az kaldıysa hız o süreye göre kısılır |
-| Dur | Yüklü gövde + 8 cm (3.0 × 2.2 m) | Dur |
-| Yavaşla | 4.6 × 2.5 m (önde/arkada 0.8 m, yanda ~0.2 m pay) | %40 hız |
+| Dur | Boş gövde + 10 cm (2.6 × 1.6 m), son çare | Dur |
+| Yavaşla | Hıza bağlı (`velocity_polygon`): yalnız 0.25 m/s üstünde, gidiş yönüne 1.2 m, yanda 0.4 m pay | %50 hız |
 
 * **Kaynak:** birleşik `/scan`. Yüklüyken taşınan sehpanın ayakları bu taramadan zaten
-  çıkarılır. Tarama 1 s gelmezse araba durur.
-* **Alanların biçimi:** gövde önden-arkadan simetrik olduğu için alanlar da simetrik.
-* **Yan payın dar olması:** 2.8 m'lik raf koridorunda araba sürekli yavaşlamasın diye.
+  çıkarılır (±1.47 × ±1.07 m). Tarama 1 s gelmezse araba durur.
+* **Hareket yönündeki engel:** asıl koruma yaklaşma alanıdır; çarpışma süresine göre yavaşlatıp
+  durdurur. Yalnız çarpışmaya giden hareketi keser, uzaklaşmaya izin verir.
+* **Dur alanı neden dar:** "dur" bütün hareketi keser. İlk denemelerdeki geniş alan
+  (yüklü gövde + 8 cm, 3.0 × 2.2 m) 2.8 m'lik raf koridorunda hafif dönük arabanın köşesini rafa
+  değdirdi. Araba ne ilerleyebildi ne geri dönebildi, kapalı alan denemesi 3/5'te kaldı.
+* **Yavaşla alanı neden hıza bağlı:** sabit 4.6 × 2.5 m'lik alan raf koridorunda sürekli
+  tetikleniyordu. Durur, döner ya da yavaş giderken yavaşla alanı yoktur.
 * **Sehpanın altına girme:** görev yöneticisinin yanaşma komutları doğrudan `cmd_vel`'e gider.
   Monitör yalnız Nav2'den komut geldiğinde yayın yapar, yani çakışmazlar. Ayaklar dur alanının
   içinde kalacağı için yanaşma monitörden geçmez; bunun yerine yanaşmadan önce sehpanın altının

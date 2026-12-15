@@ -230,23 +230,48 @@ collision_monitor:
       min_points: 4
       visualize: false
       enabled: true
-    PolygonStop:                    # yuklu govde (2.84 x 2.04) + 8 cm: icinde engel varsa dur
-      type: "polygon"
-      points: "[[1.50, 1.10], [1.50, -1.10], [-1.50, -1.10], [-1.50, 1.10]]"
-      action_type: "stop"
-      min_points: 4
-      visualize: true
-      polygon_pub_topic: "polygon_stop"
+    PolygonStop:                    # son care: bos govde (2.4 x 1.4) + 10 cm icinde engel varsa dur.
+      type: "polygon"               # Hareket yonundeki engeli FootprintApproach carpismaya kalan sureye
+      points: "[[1.30, 0.80], [1.30, -0.80], [-1.30, -0.80], [-1.30, 0.80]]"   # gore durdurur.
+      action_type: "stop"           # Daha genis kutu raf koridorunda hafif donuk arabanin kosesini
+      min_points: 4                 # rafa degdirip araci kilitliyordu ('dur' tum hareketi keser,
+      visualize: true               # araba geri de donemez). Yukluyken sehpa ayaklari kutusu
+      polygon_pub_topic: "polygon_stop"   # (+-1.47 x +-1.07) taramadan zaten cikarilir.
       enabled: true
-    PolygonSlow:                    # onde/arkada 0.8 m, yanda ~0.2 m pay: %40 hiz. Yanda dar tutuldu,
-      type: "polygon"               # 2.8 m raf koridorunda (duvarlar +-1.4 m) surekli yavaslamasin
-      points: "[[2.30, 1.25], [2.30, -1.25], [-2.30, -1.25], [-2.30, 1.25]]"
-      action_type: "slowdown"
-      slowdown_ratio: 0.4
+    PolygonSlow:                    # hiza bagli: yalniz gidis yonune 1.2 m uzanir, yanda 0.4 m pay.
+      type: "velocity_polygon"      # Durur, doner ya da yavas (< 0.25 m/s) giderken yok: dar
+      action_type: "slowdown"       # koridorda ve donuste rafa yakinlik araci yavaslatmaz.
+      slowdown_ratio: 0.5
       min_points: 4
       visualize: true
       polygon_pub_topic: "polygon_slowdown"
       enabled: true
+      holonomic: true               # hiz = |(vx, vy)|, yon = atan2(vy, vx)
+      velocity_polygons: ["forward", "backward", "other"]
+      forward:                      # ileri (+-40 derece)
+        points: "[[2.40, 1.10], [2.40, -1.10], [-1.30, -1.10], [-1.30, 1.10]]"
+        linear_min: 0.25
+        linear_max: 2.0
+        theta_min: -2.0
+        theta_max: 2.0
+        direction_start_angle: -0.70
+        direction_end_angle: 0.70
+      backward:                     # geri (180 +- 40 derece)
+        points: "[[1.30, 1.10], [1.30, -1.10], [-2.40, -1.10], [-2.40, 1.10]]"
+        linear_min: 0.25
+        linear_max: 2.0
+        theta_min: -2.0
+        theta_max: 2.0
+        direction_start_angle: 2.44
+        direction_end_angle: -2.44
+      other:                        # yavas, yerinde donus, yanal: govde icinde bos alan (yavaslama
+        points: "[[0.10, 0.10], [0.10, -0.10], [-0.10, -0.10], [-0.10, 0.10]]"   # yok; kapsanmayan
+        linear_min: 0.0             # hiz icin uyari basilmasin)
+        linear_max: 2.0
+        theta_min: -2.0
+        theta_max: 2.0
+        direction_start_angle: -3.1416
+        direction_end_angle: 3.1416
     observation_sources: ["scan"]
     scan:
       type: "scan"
