@@ -1,0 +1,29 @@
+# src/movera_site_outdoor/tools/generate_outdoor_site.py ile uretildi. Dunya ile ayni olmali.
+# nav_goals: [x, y, yaw] map (= dunya) cercevesinde
+world: outdoor_site
+home:
+- 4.0
+- 0.0
+- 0.0
+map_origin:
+- 0.0
+- 0.0
+- 0.0
+lidar_z: 0.24
+nav_goals:
+- - 22.0
+  - 0.0
+  - 0.0
+- - 43.0
+  - -6.0
+  - -1.5708
+- - 26.0
+  - -12.5
+  - 3.14159
+- - 12.0
+  - 12.5
+  - 0.0
+- - 4.0
+  - 0.0
+  - 0.0
+keepout: []

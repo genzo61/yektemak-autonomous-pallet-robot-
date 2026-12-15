@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>movera_site_outdoor</name>
+  <version>0.1.0</version>
+  <description>MOVERA acik alan sahasi: citli konteyner / stok sahasi, mecanum araba ile RTK-GNSS konumlama ve Nav2</description>
+  <maintainer email="haydar.ali61@hotmail.com">ali</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>movera_description</exec_depend>
+  <exec_depend>movera_gazebo</exec_depend>
+  <exec_depend>movera_mapping</exec_depend>
+  <exec_depend>movera_navigation</exec_depend>
+  <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>movera_gnss</exec_depend>
+  <exec_depend>movera_localization</exec_depend>
+  <exec_depend>robot_localization</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

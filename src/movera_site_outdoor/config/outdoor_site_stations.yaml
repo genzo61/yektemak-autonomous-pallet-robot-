@@ -1,0 +1,34 @@
+# src/movera_site_outdoor/tools/generate_outdoor_site.py ile uretildi. Dunya ile ayni olmali.
+# rtk_simulator (gnss_zones), navsat_transform (datum)
+scenario: outdoor_site
+datum:
+  lat: 40.97
+  lon: 27.01
+home:
+- 4.0
+- 0.0
+- 0.0
+stations: {}
+gnss_zones:
+- name: kuzey yigin dibi
+  rect:
+  - 8.5
+  - 4.5
+  - 34.5
+  - 10.0
+  cap: FLOAT
+- name: guney yigin dibi
+  rect:
+  - 8.5
+  - -10.0
+  - 34.5
+  - -4.5
+  cap: FLOAT
+- name: yukleme sundurmasi
+  rect:
+  - 37.5
+  - 3.5
+  - 48.5
+  - 14.5
+  cap: FLOAT
+localization_zones: []
