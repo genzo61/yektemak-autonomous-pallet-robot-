@@ -156,6 +156,12 @@ def simulate(follower, start, dt=0.05, max_time=2000.0, limiter=None):
     return trace
 
 
+def map_origin(route):
+    """'map' cercevesinin dunyadaki pozu. SLAM haritasinda robotun basladigi poz (home);
+    dunyaya bagli (GNSS datumlu) uretilmis haritada route.yaml 'map_origin' ile verilir."""
+    return tuple(route.get("map_origin", route["home"]))
+
+
 def world_to_frame(pose, origin):
     """Dunya pozunu (x, y, yaw), dunyada 'origin' pozunda acilan cerceveye tasir
     (or. SLAM 'map' cercevesi = robotun harita cikarmaya basladigi poz)."""

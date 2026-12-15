@@ -19,7 +19,7 @@ import yaml
 
 from movera_mapping import grid as G
 from movera_mapping.metrics import align_start, apply, ate, best_fit, map_quality, se2
-from movera_mapping.route import world_to_frame
+from movera_mapping.route import map_origin, world_to_frame
 
 
 def keepout_polygon(rect, home):
@@ -133,7 +133,7 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)
     with open(a.route) as f:
         route = yaml.safe_load(f)
-    home = tuple(route["home"])
+    home = map_origin(route)
     slam, truth = G.load(a.slam), G.load(a.truth)
     lines = [f"## {a.label}", ""]
 

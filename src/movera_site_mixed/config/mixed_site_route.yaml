@@ -1,0 +1,29 @@
+# src/movera_site_mixed/tools/generate_mixed_site.py ile uretildi. Dunya ile ayni olmali.
+# nav_goals: [x, y, yaw] map (= dunya) cercevesinde
+world: mixed_site
+home:
+- 3.5
+- 0.0
+- 0.0
+map_origin:
+- 0.0
+- 0.0
+- 0.0
+lidar_z: 0.24
+nav_goals:
+- - 10.0
+  - -5.5
+  - 0.0
+- - 30.0
+  - -6.0
+  - 0.0
+- - 37.0
+  - 4.0
+  - 3.14159
+- - 9.0
+  - 0.0
+  - 3.14159
+- - 3.5
+  - 0.0
+  - 0.0
+keepout: []

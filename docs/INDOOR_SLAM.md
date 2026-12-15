@@ -190,6 +190,12 @@ ros2 launch movera_site_indoor site.launch.py mode:=navigation gui:=false \
       kilitlendi. MPPI yalnızca footprint'in dış hattını kontrol eder.
   * Hız `/odometry/filtered`'dan okunur. `controller_server`'ın varsayılan `odom` konusu bu
     zincirde yok; o hâlde MPPI her döngüde sıfır hızdan başlıyor ve robot 2.5 cm/s'de sürünüyordu.
+  * MPPI, `RotationShimController` içinde çalışır (`rotate_to_goal_heading: true`). Robot hedefe
+    xy toleransında varınca shim kontrolü alır ve yerinde son yöne döner. Bu karma sahada çıktı:
+    hedef yönü yolun yönünden farklı olduğunda (örneğin doğudan gelip 180° dönmesi gerektiğinde)
+    MPPI yerinde dönemiyor ve hedefin çevresinde 2–3 m'lik daireler çiziyordu (bir hedef 200 s
+    sürdü, biri hiç bitmedi). Yola başlarken dönme kapalıdır (`angular_dist_threshold` > π),
+    çünkü mecanum yana ya da geri gidebilir.
 * **Planlayıcı:** NavFn, bilinmeyen alana girmez.
 * **velocity_smoother** sınırları MPPI ile aynıdır.
 * `nav_mission` 5 hedefe sırayla gider ve varış hatasını gerçek konuma göre ölçer.
@@ -214,10 +220,15 @@ Toplam 188 m, 635 s. AMCL konum hatası RMS 7.7 cm, haritanın global dönüklü
 Hedef toleransı haritaya göre 10 cm. Gerçeğe göre ölçülen varış hatası buna haritanın global
 dönüklüğünü de ekliyor, kavşaktaki 13.6 cm'nin bir kısmı bundan geliyor.
 
+**RotationShim ile tekrar (aynı harita):** 5/5. Süreler 49 / 47 / 42 / 53 / 163 s (toplam 354 s,
+önce 612 s). Varış hataları 2.3 / 6.6 / 5.3 / 20.4 / 10.2 cm. Hedeflerin çevresindeki ileri geri
+gidip gelmeler azaldı. 4. hedefteki 20 cm'yi tek koşuda gördük, tekrarlanıp tekrarlanmadığını
+bilmiyoruz.
+
 **Henüz iyi olmayanlar:**
 
-* Son hedef 219 s sürdü. Robot başlangıç noktasına batı duvarı ile kolonlar arasından
-  yanaşırken ileri geri gidip geldi. Bu sırada MPPI 21 kez çözüm bulamadı.
+* Son hedef 219 s sürdü (RotationShim ile 163 s). Robot başlangıç noktasına batı duvarı ile
+  kolonlar arasından yanaşırken ileri geri gidip geldi. Bu sırada MPPI 21 kez çözüm bulamadı.
 * MPPI gövdeyi yolun yönüne her zaman hizalamıyor. Güney koridorda batıya giderken gövde yaklaşık
   55° çapraz sürdü. 4.4 m'lik koridorda bu sığdı ama 2.8 m'lik raf koridorunda sığmazdı.
 * Sıradaki adım yön bilgili bir planlayıcı (Smac Hybrid / Lattice, omni) ile yolun kendi
