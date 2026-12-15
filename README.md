@@ -193,7 +193,32 @@ Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğu
 
 **Performans.** Gazebo, iki Nav2 yığını ve rosbridge birlikte ağır bir yük. Bilgisayar zorlanırsa ilk iş `gui:=false` ile Gazebo penceresini kapat, panel haritayı zaten gösteriyor.
 
-## Karma saha: kapalı depo ↔ açık avlu, hibrit konumlama (tek robot)
+## Karma ve açık saha: mecanum araba, hibrit konumlama ve RTK (tek robot)
+
+![Karma saha, hybrid](docs/images/mixed_site_hybrid.png)
+
+İki saha paketi, robot MOVERA taşıma arabası:
+
+* `movera_site_mixed`: 18 × 18 m depo (RTK yok) + 5 m kapı (RTK FLOAT) + açık avlu (RTK FIX).
+  Robot depodan avluya çıkıp geri döner. Konum kaynağı, kapalı alanda LiDAR + harita ile açık
+  alanda RTK arasında kesintisiz değişir (`localization:=hybrid`).
+* `movera_site_outdoor`: 50 × 34 m çitli konteyner sahası, sadece RTK + teker + IMU
+  (`localization:=gnss`).
+
+Ölçülen sonuçlar:
+
+* Karma saha, hybrid: 5/5 hedef, varış hatası 8–13 cm, konum hatası RMS 11 cm. Aynı yolda
+  sadece RTK kapalı alanda 46 cm'ye çıkıyor, teker odometrisi 14 m kaçıyor.
+* Açık saha, gnss: 5/5 hedef, konum hatası RMS 3.5 cm.
+
+```bash
+ros2 launch movera_site_mixed site.launch.py gui:=false            # localization:=amcl|gnss ile karşılaştır
+ros2 launch movera_site_outdoor site.launch.py gui:=false
+```
+
+Ayrıntılar ve ölçümler: [docs/MIXED_SITE.md](docs/MIXED_SITE.md).
+
+## Eski karma demo: kapalı depo ↔ açık avlu, hibrit konumlama (eski robot)
 
 ![Karma saha](docs/images/karma_saha.jpg)
 
@@ -453,6 +478,8 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `movera_gazebo_plugins` | Palet bağlayıcı ve komut bekçili düzlemsel sürüş (`planar_drive`) Gazebo plugin'leri (C++) |
 | `movera_navigation` | LiDAR filtresi, slam_toolbox, Nav2 parametreleri, harita, RViz; mecanum araba için Nav2 (`cart_navigation.launch.py`) |
 | `movera_site_indoor` | Kapalı alan sahası: depo dünyası ve üreticisi, ground truth, rota, görev noktaları, `site.launch.py` (`mode:=mapping \| navigation`) |
+| `movera_site_mixed` | Karma saha (depo + avlu): dünya ve üreticisi, GNSS'e bağlı harita, RTK / hakem bölgeleri, görev noktaları, `site.launch.py` (`localization:=hybrid \| amcl \| gnss`) |
+| `movera_site_outdoor` | Açık saha (konteyner sahası): dünya ve üreticisi, GNSS'e bağlı harita, RTK bölgeleri, görev noktaları, `site.launch.py` (`localization:=gnss \| hybrid`) |
 | `movera_mapping` | Kapalı alan SLAM: rota takipçisi, harita temizleme ve yasak bölge, ground truth'a göre harita/yörünge metrikleri, `map_report`, `nav_mission` (çekirdekler ROS'suz, testli) |
 | `movera_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
 | `movera_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
