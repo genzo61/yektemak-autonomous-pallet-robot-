@@ -25,5 +25,7 @@ setup(
         "trajectory_logger = movera_mapping.trajectory_logger:main",
         "map_report = movera_mapping.map_report:main",
         "nav_mission = movera_mapping.nav_mission:main",
+        "georef = movera_mapping.georef:main",
+        "georef_logger = movera_mapping.georef_logger:main",
     ]},
 )

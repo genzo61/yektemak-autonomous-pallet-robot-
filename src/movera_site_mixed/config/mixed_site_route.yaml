@@ -1,5 +1,6 @@
 # src/movera_site_mixed/tools/generate_mixed_site.py ile uretildi. Dunya ile ayni olmali.
-# nav_goals: [x, y, yaw] map (= dunya) cercevesinde
+# route: harita cikarma rotasi [x, y, mod] (dunya); nav_goals: [x, y, yaw] map (= dunya)
+# SLAM haritasinin 'map' cercevesi home'dur; georef sonrasi map_origin (= dunya) olur
 world: mixed_site
 home:
 - 3.5
@@ -10,6 +11,73 @@ map_origin:
 - 0.0
 - 0.0
 lidar_z: 0.24
+route:
+- - 3.5
+  - 0.0
+  - path
+- - 9.0
+  - 0.0
+  - path
+- - 15.0
+  - 0.0
+  - path
+- - 15.0
+  - -5.5
+  - path
+- - 3.0
+  - -5.5
+  - path
+- - 3.0
+  - 5.0
+  - path
+- - 15.0
+  - 5.0
+  - path
+- - 15.0
+  - 0.0
+  - path
+- - 21.0
+  - 0.0
+  - path
+- - 26.0
+  - -7.0
+  - path
+- - 39.0
+  - -7.0
+  - path
+- - 39.0
+  - 5.0
+  - path
+- - 26.0
+  - 5.0
+  - path
+- - 26.0
+  - -2.0
+  - path
+- - 36.0
+  - -2.0
+  - path
+- - 36.0
+  - 1.0
+  - path
+- - 21.0
+  - 0.0
+  - path
+- - 15.0
+  - 0.0
+  - path
+- - 15.0
+  - -5.5
+  - path
+- - 9.0
+  - -5.5
+  - path
+- - 9.0
+  - 0.0
+  - path
+- - 5.0
+  - 0.0
+  - path
 nav_goals:
 - - 10.0
   - -5.5

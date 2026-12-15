@@ -34,6 +34,8 @@ pahları (chamfer) ışınların gövdeye sürtmeden geçmesi için açıldı. T
 düzleminin altında ya da içeride kalır. Mesh'ler `tools/generate_cart_meshes.py` ile
 üretilir (STL, ROS'suz). Logo "M"dir, başka bir markanın görseli kullanılmadı.
 
+Üst tabla 60 mm kalkar; araba yük sehpasının altına girip onu taşır: [CART_LIFT.md](CART_LIFT.md).
+
 ## Simülasyon zinciri
 
 ```
@@ -227,6 +229,11 @@ bilmiyoruz.
 
 **Henüz iyi olmayanlar:**
 
+* Kaldırma tablası eklendikten sonra iki tekrar koşu: 5/5 (52 / 46 / 42 / 108 / 148 s) ve bir koşuda
+  ilk 4 hedef başarılı, ancak 2. ve 4. hedefte global planlayıcı birkaç kez yol bulamadı
+  (robot duvara yakın, başlangıç hücresi şişirilmiş bölgede) ve kurtarma davranışları çalıştı
+  (142 ve 168 s). LiDAR'lar tablayı görmüyor; bu koşudan koşuya değişen bir davranış.
+
 * Son hedef 219 s sürdü (RotationShim ile 163 s). Robot başlangıç noktasına batı duvarı ile
   kolonlar arasından yanaşırken ileri geri gidip geldi. Bu sırada MPPI 21 kez çözüm bulamadı.
 * MPPI gövdeyi yolun yönüne her zaman hizalamıyor. Güney koridorda batıya giderken gövde yaklaşık
@@ -239,7 +246,7 @@ bilmiyoruz.
 | Dosya | Ne |
 |---|---|
 | `src/movera_description/config/cart/movera_cart.yaml` | Robotun tüm ölçü ve sensör değerleri (tek kaynak) |
-| `src/movera_description/urdf/movera_cart.urdf.xacro` | URDF: mesh görseller, kutu + teker küre çarpışma, 2 LiDAR, IMU, planar_drive |
+| `src/movera_description/urdf/movera_cart.urdf.xacro` | URDF: mesh görseller, kutu + teker küre çarpışma, 2 LiDAR, IMU, planar_drive, kaldırma tablası |
 | `tools/generate_cart_meshes.py` | Gövde, güverte, tampon, logo, LiDAR, mecanum teker STL'leri |
 | `src/movera_site_indoor/` | Saha paketi: dünya, ground truth, rota/görev noktaları/yasak bölgeler, `site.launch.py`, dünya üreticisi (`tools/generate_warehouse.py`) |
 | `src/movera_gazebo/launch/spawn_cart.launch.py` | Robot + köprü + teker odometrisi + EKF + scan_merger |

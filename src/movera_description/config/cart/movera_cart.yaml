@@ -57,4 +57,19 @@ odom_drift:             # mecanum tekerlek odometrisi: yan kayma ve donus kaymas
   vy_noise: 0.015
   w_noise: 0.01
 
+lift:                   # kaldirma tablasi: ust tabla (deck) dikey kriko ile kalkar
+  stroke: 0.06          # m; yuk sehpasinin ayaklarini yerden ~4 cm keser (2 cm bosluk + 4 cm)
+  velocity: 0.02        # m/s (elektrikli kriko; 60 mm ~3 s)
+  plate_mass: 80.0      # kg, hareketli tabla
+  design_load: 1000.0   # kg; PID kazanclari bu yuk icin (payload_kg'a kadar integral tasir)
+  effort: 45000.0       # N; (payload + tabla) x g x 1.5
+  natural_freq: 20.0    # rad/s
+  damping_ratio: 0.7
+  ki_ratio: 1.0          # 1/s; yuk binince sarkmayi ~1 s'de kapatir (0.2 ile 700 kg altinda 3 mm eksik kaliyordu)
+  top_mu: 1.0           # tabla ust yuzeyi (kaucuk kaplama)
+
+stand:                  # yuk sehpasi (araba altina girer, tabla kaldirir); movera_gazebo/models/movera_cart_stand
+  attach_max_xy: 0.15   # m; sehpa merkezine bu kadar yakinken kilitlenir (simulasyon baglayicisi)
+  attach_max_yaw: 0.10  # rad
+
 footprint_padding: 0.05

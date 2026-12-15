@@ -17,7 +17,11 @@
 //     <joint_name>lift_platform_joint</joint_name>
 //     <p_gain>..</p_gain><i_gain>..</i_gain><d_gain>..</d_gain><i_max>..</i_max>
 //     <effort_max>5000</effort_max><min>0.0</min><max>0.18</max>
+//     <max_velocity>0.02</max_velocity>   (istege bagli, m/s; 0 = sinirsiz)
 //   </plugin>
+//
+// max_velocity > 0 ise PID'in hedefi komuta bu hizla yaklasir (gercek kriko / elektrikli
+// silindir gibi). Verilmezse hedef aninda degisir (eski davranis).
 
 #include <gz/plugin/Register.hh>
 #include <gz/sim/Joint.hh>
@@ -71,6 +75,7 @@ public:
     kp_ = sdfGet<double>(sdf, "p_gain", 1000.0);
     ki_ = sdfGet<double>(sdf, "i_gain", 0.0);
     kd_ = sdfGet<double>(sdf, "d_gain", 100.0);
+    vmax_ = sdfGet<double>(sdf, "max_velocity", 0.0);
     emax_ = emax;
     // Anti-windup: integral toplami, integral terimi i_max'i asmayacak sekilde kirpilir
     // (gz::math::PID sadece terimi kirpiyor; toplam birikip inisi saniyelerce kilitliyordu).
@@ -111,7 +116,17 @@ public:
     auto * vel = ecm.Component<gz::sim::components::JointVelocity>(joint_);
     const double v = (vel && !vel->Data().empty()) ? vel->Data()[0] : 0.0;
     const double dt = std::chrono::duration<double>(info.dt).count();
-    const double e = target_.load() - pos->Data()[0];
+    const double goal = target_.load();
+    if (vmax_ > 0.0) {
+      if (!ramp_init_) {
+        setpoint_ = pos->Data()[0];
+        ramp_init_ = true;
+      }
+      setpoint_ += std::clamp(goal - setpoint_, -vmax_ * dt, vmax_ * dt);
+    } else {
+      setpoint_ = goal;
+    }
+    const double e = setpoint_ - pos->Data()[0];
     iacc_ = std::clamp(iacc_ + e * dt, -iacc_max_, iacc_max_);
     // Turev olculen hizdan (hedef degisiminde darbe yok)
     const double force = std::clamp(kp_ * e + ki_ * iacc_ - kd_ * v, -emax_, emax_);
@@ -126,6 +141,8 @@ public:
 private:
   gz::sim::Entity joint_{gz::sim::kNullEntity};
   double kp_{0}, ki_{0}, kd_{0}, emax_{0}, iacc_{0}, iacc_max_{0};
+  double vmax_{0.0}, setpoint_{0.0};
+  bool ramp_init_{false};
   std::atomic<double> target_{0.0};
   double lo_{0.0}, hi_{1.0};
   rclcpp::Node::SharedPtr node_;

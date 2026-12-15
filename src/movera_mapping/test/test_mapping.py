@@ -166,3 +166,64 @@ def test_map_origin_defaults_to_home():
     from movera_mapping.route import map_origin
     assert map_origin({"home": [3.5, 3.0, 0.0]}) == (3.5, 3.0, 0.0)
     assert map_origin({"home": [3.5, 3.0, 0.0], "map_origin": [0, 0, 0]}) == (0, 0, 0)
+
+
+# --------------------------------------------------------------------------- georeferans
+from movera_mapping import georef as GR  # noqa: E402
+
+
+def test_fit_rigid_recovers_transform_with_noise():
+    rng = np.random.default_rng(1)
+    src = rng.uniform(-20, 20, size=(200, 2))
+    T = (math.radians(37.0), 12.5, -4.0)
+    dst = GR.apply_rigid(T, src) + rng.normal(0, 0.02, size=src.shape)
+    th, tx, ty = GR.fit_rigid_2d(src, dst)
+    assert abs(th - T[0]) < math.radians(0.05)
+    assert abs(tx - T[1]) < 0.01 and abs(ty - T[2]) < 0.01
+
+
+def test_invert_rigid_roundtrip():
+    T = (0.7, 3.0, -2.0)
+    p = np.array([[1.0, 2.0], [-5.0, 4.0]])
+    assert np.allclose(GR.apply_rigid(GR.invert_rigid(T), GR.apply_rigid(T, p)), p)
+
+
+def test_robust_fit_rejects_rtk_jumps():
+    rng = np.random.default_rng(2)
+    src = np.column_stack([np.linspace(0, 30, 300), 5 * np.sin(np.linspace(0, 6, 300))])
+    T = (math.radians(-12.0), 3.5, 0.2)
+    dst = GR.apply_rigid(T, src) + rng.normal(0, 0.015, size=src.shape)
+    dst[::25] += 0.8                                  # 12 sicrama
+    (th, tx, ty), keep, r = GR.robust_fit(src, dst)
+    assert keep.sum() == 300 - 12
+    assert abs(th - T[0]) < math.radians(0.05) and math.hypot(tx - T[1], ty - T[2]) < 0.01
+
+
+def test_spread_flags_collinear_points():
+    line = np.column_stack([np.linspace(0, 20, 50), np.zeros(50)])
+    big, small = GR.spread(line)
+    assert big > 5 and small < 1e-6
+
+
+def test_transform_grid_moves_obstacle_to_world_position():
+    # 'map' = robotun baslangic pozu (10, 5, 90 derece); engel haritada (2, 0) -> dunyada (10, 7)
+    data = np.zeros((80, 80), np.int8)
+    g = G.Grid(data, 0.05, (-2.0, -2.0, 0.0))
+    i, j = g.world_to_cell(np.array([[2.0, 0.0]]))
+    g.data[j[0] - 1:j[0] + 2, i[0] - 1:i[0] + 2] = G.OCC
+    geo = GR.transform_grid(g, (math.pi / 2, 10.0, 5.0))
+    assert geo.origin[2] == 0.0
+    occ = geo.cell_centers(geo.data == G.OCC)
+    assert np.allclose(occ.mean(axis=0), [10.0, 7.0], atol=0.05)
+    tilted = GR.transform_grid(g, (math.radians(30.0), 0.0, 0.0))
+    assert (tilted.data == G.UNKNOWN).any()          # egik kopyanin kose bosluklari bilinmiyor
+
+
+def test_transform_grid_keeps_thin_wall_continuous():
+    g = G.Grid(np.zeros((100, 100), np.int8), 0.05, (0.0, 0.0, 0.0))
+    g.data[50, 10:90] = G.OCC                        # 1 hucre kalinliginda 4 m duvar
+    T = (math.radians(30.0), 1.0, 2.0)
+    geo = GR.transform_grid(g, T)
+    line = np.column_stack([np.linspace(0.6, 4.4, 200), np.full(200, 2.525)])
+    i, j = geo.world_to_cell(GR.apply_rigid(T, line))
+    assert np.all(geo.data[j, i] == G.OCC)           # egik duvarda delik yok

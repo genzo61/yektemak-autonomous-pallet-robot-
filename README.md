@@ -210,6 +210,9 @@ Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğu
 * Karma saha, hybrid: 5/5 hedef, varış hatası 8–13 cm, konum hatası RMS 11 cm. Aynı yolda
   sadece RTK kapalı alanda 46 cm'ye çıkıyor, teker odometrisi 14 m kaçıyor.
 * Açık saha, gnss: 5/5 hedef, konum hatası RMS 3.5 cm.
+* Karma saha SLAM ile haritalanıp RTK ile GNSS'e bağlandı (`mode:=mapping`, sonra `georef`):
+  duvar hatası ortalama 3.3 cm, global kayma 2 cm'nin altında. Bu haritayla hybrid 5/5 hedef,
+  konum hatası RMS 7.3 cm.
 
 ```bash
 ros2 launch movera_site_mixed site.launch.py gui:=false            # localization:=amcl|gnss ile karşılaştır
@@ -258,6 +261,9 @@ Ground truth bilindiği için hata ölçülür:
 * Harita duvar hatası ortalama 3.8 cm (hücrelerin %95'i 10 cm içinde).
 * SLAM konum hatası RMS 6.6 cm. Aynı yolda teker odometrisi 12 m kaçıyor.
 * Nav2 5 hedefin 5'ine de vardı, varış hatası 2–14 cm.
+
+Üst tablası 60 mm kalkar. Araba dört ayaklı bir yük sehpasının altına girer, onu yerden keser,
+taşır ve bırakır ([docs/CART_LIFT.md](docs/CART_LIFT.md)).
 
 ![Depo](docs/images/indoor_depo_genel.jpg)
 

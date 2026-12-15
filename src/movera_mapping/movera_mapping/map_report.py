@@ -5,6 +5,9 @@
       --route <saha>/config/<dunya>_route.yaml \\
       --csv out/trajectory.csv --out out/report [--clean out/slam_map_clean.yaml]
 
+GNSS'e baglanmis sahalarda (route.yaml map_origin) ham SLAM haritasi icin --map-frame home,
+georef ciktisi icin varsayilan (route) kullanilir.
+
 Cikti: Markdown tablo (ekrana ve <out>/report.md), harita ustuste gorseli (map_overlay.png),
 yorunge gorseli (trajectory.png). --clean verilirse temizlenmis harita da yazilir
 (Nav2 bu haritayi kullanir).
@@ -128,12 +131,15 @@ def main(argv=None):
     ap.add_argument("--clean", help="temizlenmis haritanin yazilacagi yaml")
     ap.add_argument("--nav", help="temizlenmis + yasak bolgeli (route.yaml 'keepout') navigasyon haritasi yaml")
     ap.add_argument("--label", default="SLAM")
+    ap.add_argument("--map-frame", choices=["route", "home"], default="route",
+                    help="haritanin 'map' cercevesi: route = route.yaml map_origin (yoksa home); "
+                         "home = robotun baslangic pozu (GNSS'e baglanmamis ham SLAM haritasi)")
     a = ap.parse_args(argv)
 
     os.makedirs(a.out, exist_ok=True)
     with open(a.route) as f:
         route = yaml.safe_load(f)
-    home = map_origin(route)
+    home = map_origin(route) if a.map_frame == "route" else tuple(route["home"])
     slam, truth = G.load(a.slam), G.load(a.truth)
     lines = [f"## {a.label}", ""]
 

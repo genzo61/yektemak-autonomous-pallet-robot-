@@ -18,6 +18,8 @@
   <exec_depend>movera_gnss</exec_depend>
   <exec_depend>movera_localization</exec_depend>
   <exec_depend>robot_localization</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>ros2bag</exec_depend>
   <exec_depend>rviz2</exec_depend>
 
   <export>
