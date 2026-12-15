@@ -201,3 +201,56 @@ velocity_smoother:
     max_accel: [0.6, 0.5, 0.8]
     max_decel: [-0.8, -0.6, -1.0]
     deadband_velocity: [0.0, 0.0, 0.0]
+
+# Guvenlik katmani (safety:=true, varsayilan): planlayicidan bagimsiz son kontrol.
+# Hiz zinciri: controller -> velocity_smoother -> cmd_vel_smoothed -> collision_monitor -> cmd_vel.
+# Kaynak birlesik /scan (iki capraz LiDAR, 360 derece); yukluyken tasinan sehpanin ayaklari
+# scan_merger'da zaten cikarilir. Gorev yoneticisinin yanasma komutlari dogrudan cmd_vel'e gider
+# (monitor yalniz gelen komut oldugunda yayinlar); sehpa altina girmeden once altinin bos oldugu
+# ayrica kontrol edilir. Alanlar base_footprint'te, govde onden-arkadan simetrik oldugu icin simetrik.
+collision_monitor:
+  ros__parameters:
+    use_sim_time: true
+    base_frame_id: "base_footprint"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"
+    cmd_vel_out_topic: "cmd_vel"
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.5
+    source_timeout: 1.0             # tarama 1 s gelmezse dur (LiDAR dusmesi)
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons: ["FootprintApproach", "PolygonStop", "PolygonSlow"]
+    FootprintApproach:              # guncel ayak izi (bos / yuklu) hiz yonunde simule edilir:
+      type: "polygon"               # carpismaya 1.5 s'den az kaldiysa hiz o sureye gore kisilir
+      action_type: "approach"
+      footprint_topic: "local_costmap/published_footprint"
+      time_before_collision: 1.5
+      simulation_time_step: 0.1
+      min_points: 4
+      visualize: false
+      enabled: true
+    PolygonStop:                    # yuklu govde (2.84 x 2.04) + 8 cm: icinde engel varsa dur
+      type: "polygon"
+      points: "[[1.50, 1.10], [1.50, -1.10], [-1.50, -1.10], [-1.50, 1.10]]"
+      action_type: "stop"
+      min_points: 4
+      visualize: true
+      polygon_pub_topic: "polygon_stop"
+      enabled: true
+    PolygonSlow:                    # onde/arkada 0.8 m, yanda ~0.2 m pay: %40 hiz. Yanda dar tutuldu,
+      type: "polygon"               # 2.8 m raf koridorunda (duvarlar +-1.4 m) surekli yavaslamasin
+      points: "[[2.30, 1.25], [2.30, -1.25], [-2.30, -1.25], [-2.30, 1.25]]"
+      action_type: "slowdown"
+      slowdown_ratio: 0.4
+      min_points: 4
+      visualize: true
+      polygon_pub_topic: "polygon_slowdown"
+      enabled: true
+    observation_sources: ["scan"]
+    scan:
+      type: "scan"
+      topic: "scan"
+      min_height: 0.0
+      max_height: 2.0
+      enabled: true

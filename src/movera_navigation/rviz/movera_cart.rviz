@@ -199,6 +199,35 @@ Visualization Manager:
       Color: 255; 255; 0
       Alpha: 1
   - Class: rviz_common/Group
+    Name: Guvenlik (collision_monitor)
+    Enabled: true
+    Value: true
+    Displays:
+    - Class: rviz_default_plugins/Polygon
+      Name: Dur alani
+      Enabled: true
+      Value: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /polygon_stop
+      Color: 255; 0; 0
+      Alpha: 1
+    - Class: rviz_default_plugins/Polygon
+      Name: Yavasla alani
+      Enabled: true
+      Value: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /polygon_slowdown
+      Color: 255; 170; 0
+      Alpha: 1
+  - Class: rviz_common/Group
     Name: Konumlama
     Enabled: true
     Value: true

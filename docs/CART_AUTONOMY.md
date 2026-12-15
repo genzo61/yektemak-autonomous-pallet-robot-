@@ -61,6 +61,55 @@ Görevli koşular sonucu `out_dir`'e yazar: `nav_result*.yaml` (navigasyon), `ta
 * **Araçlar:** Nav2 paneli, `2D Pose Estimate`, `Nav2 Goal`.
 * **Değiştirme:** görünüm `tools/generate_cart_rviz.py` ile üretilir; değişiklik o dosyada yapılır.
 
+## Güvenlik katmanı (`collision_monitor`)
+
+Planlayıcıdan bağımsız son kontrol. Hız zinciri:
+`controller → velocity_smoother → cmd_vel_smoothed → collision_monitor → cmd_vel`.
+Varsayılan açık; `safety:=false` ile kapatılabilir (karşılaştırma için).
+
+| Alan | Şekil | Eylem |
+|---|---|---|
+| Yaklaşma | Arabanın güncel ayak izi (boş ya da yüklü), hız yönünde 1.5 s ileri simüle edilir | Çarpışmaya 1.5 s'den az kaldıysa hız o süreye göre kısılır |
+| Dur | Yüklü gövde + 8 cm (3.0 × 2.2 m) | Dur |
+| Yavaşla | 4.6 × 2.5 m (önde/arkada 0.8 m, yanda ~0.2 m pay) | %40 hız |
+
+* **Kaynak:** birleşik `/scan`. Yüklüyken taşınan sehpanın ayakları bu taramadan zaten
+  çıkarılır. Tarama 1 s gelmezse araba durur.
+* **Alanların biçimi:** gövde önden-arkadan simetrik olduğu için alanlar da simetrik.
+* **Yan payın dar olması:** 2.8 m'lik raf koridorunda araba sürekli yavaşlamasın diye.
+* **Sehpanın altına girme:** görev yöneticisinin yanaşma komutları doğrudan `cmd_vel`'e gider.
+  Monitör yalnız Nav2'den komut geldiğinde yayın yapar, yani çakışmazlar. Ayaklar dur alanının
+  içinde kalacağı için yanaşma monitörden geçmez; bunun yerine yanaşmadan önce sehpanın altının
+  boş olduğu LiDAR ile kontrol edilir.
+* **RViz:** dur ve yavaşla alanları "Guvenlik" grubunda görünür.
+
+Deneme aracı `tools/safety_check.py`:
+
+```bash
+ros2 launch movera_site_mixed site.launch.py gui:=false mission:=false out_dir:=/tmp/s   # safety:=false
+python3 tools/safety_check.py --scenario cross --out /tmp/s/safety.yaml                  # ya da block
+```
+
+* Araba depodan avludaki (38, 0) hedefine gider; avluda 0.8 m/s ile doğuya sürer.
+* **`cross`:** yaya (r 0.25 m) yolun 4 m güneyinden 1.2 m/s ile yürür. Araba geçiş çizgisine
+  4 m kala yaya yürümeye başlar ve yol çizgisine arabanın ön tamponuyla aynı anda varır.
+* **`block`:** arabanın 4.5 m önüne aniden palet yığını (1.2 × 1.0 m) konur ve orada kalır.
+* **Ölçülen:** gövde (gerçek poz) ile engel arasındaki en küçük boşluk.
+* **Ölçüm çekirdeği:** `movera_tasks/trial_metrics.py` (birim testli).
+
+| Senaryo | Güvenlik | Hedef | En küçük boşluk | Engel yakınken en düşük hız | Monitör |
+|---|---|---|---|---|---|
+| Kesişen yaya | kapalı | vardı | **0.20 m** | 0.05 m/s | |
+| Kesişen yaya | açık | vardı | **0.53 m** | 0.00 m/s (durdu) | yavaşla ×4 |
+| Ani palet | açık | vardı (etrafından yeni yol) | 0.62 m (1) | 0.00 m/s | yaklaşma ×2, yavaşla ×6 |
+
+(1) Palet çevreleyen daireyle ölçüldü (temkinli); gerçek boşluk daha büyük.
+
+* **Güvenlik kapalıyken:** MPPI yayadan kaçmaya çalıştı ama 20 cm'ye kadar yaklaştı.
+* **Güvenlik açıkken:** araba yayanın önünde durdu, yaya geçince devam etti.
+* **Beklenen ERROR satırları:** dururken Nav2'nin "Failed to make progress" / "patience
+  exceeded" basması normal; davranış ağacı kurtarıp göreve devam ediyor.
+
 ## Uçtan uca kontrol (2026-12-15)
 
 Tek araba, `gui:=false`. Varış hatası gerçek konuma göre ölçüldü. "Çapraz açı", araba 0.3 m/s'nin
