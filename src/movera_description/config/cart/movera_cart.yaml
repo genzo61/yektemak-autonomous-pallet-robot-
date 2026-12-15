@@ -69,6 +69,10 @@ lift:                   # kaldirma tablasi: ust tabla (deck) dikey kriko ile kal
   top_mu: 1.0           # tabla ust yuzeyi (kaucuk kaplama)
 
 stand:                  # yuk sehpasi (araba altina girer, tabla kaldirir); movera_gazebo/models/movera_cart_stand
+  leg_size: 0.10        # m; kare kesitli celik ayak
+  gap_x: 0.10           # m; araba ile ayaklar arasi pay (on/arka, her yanda)
+  gap_y: 0.20           # m; (sol/sag, her yanda)
+  clearance: 0.02       # m; tabla inikken tabla ile sehpa alti arasi bosluk
   attach_max_xy: 0.15   # m; sehpa merkezine bu kadar yakinken kilitlenir (simulasyon baglayicisi)
   attach_max_yaw: 0.10  # rad
 
