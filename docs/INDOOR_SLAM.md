@@ -149,8 +149,34 @@ değişiklikler ve sonuçları:
 | `correlation_search_space_smear_deviation` 0.05 | −0.33° | 10.7 cm | 5.3 cm |
 
 Dönmenin işareti ayardan ayara değişiyor, yani sistematik bir hata değil; ±0.3° civarında kalan
-bir yön belirsizliği. Hiçbir değişiklik mevcut ayarı geçmedi, ayar olduğu gibi bırakıldı. AMCL
+bir yön belirsizliği. Bu kayıtta hiçbir değişiklik mevcut ayarı geçmedi. AMCL
 aynı haritada konumlandığı için bu dönüklük Nav2'yi etkilemez.
+
+### Jiroskop sapmasına dayanıklılık (`fine_search_angle_offset` 0.1°)
+
+Sonraki koşular aynı ayarla çok farklı çıktı: SLAM RMS 3.8 / 12.4 / 22 / 25 / 30 cm. Fark
+koşudan koşuya değişen IMU sapmasından geliyor. Gazebo jiroskop sapmasını her koşuda rastgele
+seçiyor; EKF'nin yön hatası koşu sonunda 0.2° ile 4.8° arasında değişti ve SLAM RMS bununla
+birlikte büyüdü. SLAM pozunun yön hatası EKF'ninkini yarı yarıya izliyordu. Tarama eşleştirici
+yön kaymasını düzeltmiyordu:
+
+* İnce aramanın açı çözünürlüğü `fine_search_angle_offset` kadar (0.2°).
+* İki düğüm arasında (0.25 m) sapmanın eklediği yön hatası 0.01°'nin altında.
+* Eşleştirici bu kadar küçük farkı göremeyip odometrinin yönünü seçiyor, hata birikiyor.
+
+Aynı kaydı farklı jiroskoplarla denemek için `tools/bag_strip_map_tf.py --gyro-bias` kayıttaki
+odom → base_footprint'e sabit bir sapma ekler (−0.00015 rad/s, 560 s'de −4.8°):
+
+| Ayar | sapma yok | −0.00015 rad/s | +0.00015 rad/s |
+|---|---|---|---|
+| `fine_search_angle_offset` 0.2° (eski) | 8.8 cm, 0.25° | 31.0 cm, 0.72° | 16.5 cm, −0.42° |
+| **0.1° (yeni)** | **9.0 cm, 0.33°** | **7.7 cm, 0.39°** | **11.2 cm, 0.40°** |
+| 0.05° | | 9.5 cm, 0.41° | |
+| tarama tamponu 40 / 20 m (0.2° ile) | | 17.1 cm, 0.56° | |
+
+Hücrelerde SLAM yörüngesinin RMS hatası ve haritanın global dönüklüğü var. 0.1° kötü jiroskopta
+hatayı 2–4 kat azaltıyor, sapmasız kayıtta fark yok. Önceki denemedeki 0.1° sonucu (8.1 cm)
+sapması küçük tek bir kayıttan geliyordu.
 
 **Bilinen sınır:** birleşik tarama robot merkezinden yayılıyormuş gibi işlenir. Köşedeki
 LiDAR'ın gördüğü yüklerin içi bu yüzden "boş" işaretlenebilir. Dış hatlar doğru çıkar, metrik
@@ -182,10 +208,13 @@ ros2 launch movera_site_indoor site.launch.py mode:=navigation gui:=false \
 `movera_navigation/launch/cart_navigation.launch.py` ve `config/cart_nav2_overrides.yaml`:
 
 * **AMCL** `OmniMotionModel` kullanır, 180 ışın.
-* **MPPI** `Omni` modeli kullanır. Hız sınırları: vx −0.4…0.8, vy ±0.5, wz ±0.6.
+* **MPPI** `Omni` modeli kullanır. Hız sınırları: vx ±0.8, vy ±0.3, wz ±0.6 (yanal sınırın nedeni: [CART_AUTONOMY.md](CART_AUTONOMY.md)).
+  * Araba çift yönlüdür (gövde ve çapraz LiDAR'lar önden-arkadan simetrik), `PreferForwardCritic`
+    kullanılmaz. Geri hız 0.4 iken ters yöndeki hedefe yarım hızla gidiliyordu
+    ([CART_TASKS.md](CART_TASKS.md)).
   * Tam dikdörtgen footprint ile çarpışma kontrolü yapılır.
   * `PathAngleCritic` mod 1'de çalışır: robot yolun yönüne hizalanır ama ileri ya da geri
-    fark etmez. Yön toleransı 0.2 rad, ağırlık 4.0; `TwirlingCritic` ağırlığı 3.0.
+    fark etmez. Yön toleransı 0.2 rad, ağırlık 10 (önce 4); `TwirlingCritic` ağırlığı 2 (önce 3).
     * Varsayılan mod (0) robotu yola çeviriyor, 2.4 m'lik gövde koridora çapraz giriyordu.
     * 45°'lik tolerans ve yüksek Twirling ağırlığıyla gövde koridorda yan yatıyordu. Yasak
       bölgeye değince MPPI'nin bütün yörüngeleri ilk adımdan çarpışmalı sayıldı ve robot
@@ -227,6 +256,11 @@ dönüklüğünü de ekliyor, kavşaktaki 13.6 cm'nin bir kısmı bundan geliyor
 gidip gelmeler azaldı. 4. hedefteki 20 cm'yi tek koşuda gördük, tekrarlanıp tekrarlanmadığını
 bilmiyoruz.
 
+**Çift yönlü sürüş + yanal hız 0.3 ile tekrar (yeni SLAM haritası):** 5/5. Süreler
+58 / 42 / 28 / 57 / 39 s (toplam 224 s). Varış hataları 10.6 / 1.2 / 11.4 / 12.2 / 11.4 cm.
+Gövde ile hareket yönü arasındaki açının medyanı 4° (önce 38°); yolun %62'si geri geri.
+Ayrıntılar: [CART_AUTONOMY.md](CART_AUTONOMY.md).
+
 **Henüz iyi olmayanlar:**
 
 * Kaldırma tablası eklendikten sonra iki tekrar koşu: 5/5 (52 / 46 / 42 / 108 / 148 s) ve bir koşuda
@@ -236,8 +270,10 @@ bilmiyoruz.
 
 * Son hedef 219 s sürdü (RotationShim ile 163 s). Robot başlangıç noktasına batı duvarı ile
   kolonlar arasından yanaşırken ileri geri gidip geldi. Bu sırada MPPI 21 kez çözüm bulamadı.
-* MPPI gövdeyi yolun yönüne her zaman hizalamıyor. Güney koridorda batıya giderken gövde yaklaşık
-  55° çapraz sürdü. 4.4 m'lik koridorda bu sığdı ama 2.8 m'lik raf koridorunda sığmazdı.
+* ~~MPPI gövdeyi yolun yönüne her zaman hizalamıyor (güney koridorda 55° çapraz).~~ Yanal hız
+  sınırı 0.3 ve `PathAngleCritic` ağırlığı 10 ile çözüldü (medyan 4°, 30°'yi aşan süre %2).
+* MPPI kapalı alanda koşu başına 14–18 kez çözüm bulamıyor (`Optimizer fail to compute path`).
+  Bir koşuda sabır süresi doldu, kurtarma davranışı robotu çıkardı.
 * Sıradaki adım yön bilgili bir planlayıcı (Smac Hybrid / Lattice, omni) ile yolun kendi
   yönünü vermek ve `PathAlignCritic`'i `use_path_orientations` ile kullanmak.
 

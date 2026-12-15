@@ -280,6 +280,9 @@ ros2 launch movera_site_indoor site.launch.py mode:=navigation gui:=false \
 
 Ayrıntılar ve ölçümler: [docs/INDOOR_SLAM.md](docs/INDOOR_SLAM.md).
 
+Üç sahada (kapalı / karma / açık) haritalama, navigasyon ve sehpa taşıma; RViz izleme görünümü
+(`rviz:=true`) ve uçtan uca kontrol sonuçları: [docs/CART_AUTONOMY.md](docs/CART_AUTONOMY.md).
+
 ## Liman senaryosu: açık alan, RTK-GNSS, 4 köşe LiDAR, 3 robot
 
 ![Liman paneli](docs/images/liman_panel.jpg)

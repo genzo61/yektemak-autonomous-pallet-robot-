@@ -71,9 +71,15 @@ controller_server:
       time_steps: 56
       model_dt: 0.05
       batch_size: 1000
+      # Cift yonlu: govde ve LiDAR'lar (capraz 270 derece, 360 kapsama) onden-arkadan simetrik.
+      # Yolun basinda donme kapali oldugundan ters yondeki hedefe geri geri gidilir; vx_min
+      # -0.4 iken bu yolculuk yarim hizda (%50 yuk sinirinda 0.2 m/s) suruyordu.
       vx_max: 0.8
-      vx_min: -0.4
-      vy_max: 0.5
+      vx_min: -0.8
+      # Yanal hiz 0.3: mecanum yana giderken ileriye gore ~3 kat kayar (odom_drift: yan %6, ileri %2).
+      # 0.5 iken MPPI govdeyi yola hizalamadan capraz gidiyordu (zamanin yarisinda > 30 derece,
+      # AMCL acikta kayiyordu); 0.3 ile govde yola hizali (medyan 4-12 derece). docs/CART_AUTONOMY.md
+      vy_max: 0.3
       wz_max: 0.6
       ax_max: 0.6
       ax_min: -0.6
@@ -81,14 +87,14 @@ controller_server:
       ay_min: -0.5
       az_max: 0.8
       vx_std: 0.2
-      vy_std: 0.15
+      vy_std: 0.1
       wz_std: 0.3
       transform_tolerance: 0.3
       visualize: false
       critics: [
         "ConstraintCritic", "CostCritic", "GoalCritic", "GoalAngleCritic",
-        "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic",
-        "TwirlingCritic"]
+        "PathAlignCritic", "PathFollowCritic", "PathAngleCritic",
+        "TwirlingCritic"]                 # PreferForwardCritic yok: cift yonlu arac
       CostCritic:
         enabled: true
         cost_power: 1
@@ -102,7 +108,7 @@ controller_server:
       PathAngleCritic:                  # omni: govdeyi yolun yonune hizala, ileri/geri fark etmez (mod 1).
         enabled: true                   # Varsayilan mod 0 robotu yola donduruyor, 45 derece tolerans ise
         cost_power: 1                   # 2.4 m govdeyi koridorda yan yatirip raf yasak bolgesine soktu
-        cost_weight: 4.0
+        cost_weight: 10.0               # 4 -> 10: capraz gitmeye karsi (TwirlingCritic 3 -> 2 ile)
         offset_from_furthest: 4
         threshold_to_consider: 0.5
         max_angle_to_furthest: 0.2
@@ -110,7 +116,7 @@ controller_server:
       TwirlingCritic:                   # omni: gereksiz donmeyi cezalandir (cok yuksekse hizalanmayi engeller)
         enabled: true
         cost_power: 1
-        cost_weight: 3.0
+        cost_weight: 2.0
 
 local_costmap:
   local_costmap:
@@ -139,7 +145,7 @@ local_costmap:
           obstacle_min_range: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 1.6           # >= cevreleyen yaricap (1.53 m): footprint kontrolu hizlanir
+        inflation_radius: 1.8           # >= yuklu cevreleyen yaricap (sehpa 2.84x2.04 + pad: 1.78 m)
         cost_scaling_factor: 6.0        # maliyet hizla duser, dar koridorda serbest kalir
 
 global_costmap:
@@ -167,7 +173,7 @@ global_costmap:
           obstacle_min_range: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 1.6           # koridor ortasini tercih ettir; >= cevreleyen yaricap
+        inflation_radius: 1.8           # koridor ortasini tercih ettir; >= yuklu cevreleyen yaricap
         cost_scaling_factor: 3.0
 
 planner_server:
@@ -190,8 +196,8 @@ velocity_smoother:
     use_sim_time: true
     smoothing_frequency: 20.0
     feedback: "OPEN_LOOP"
-    max_velocity: [0.8, 0.5, 0.6]
-    min_velocity: [-0.4, -0.5, -0.6]
+    max_velocity: [0.8, 0.3, 0.6]
+    min_velocity: [-0.8, -0.3, -0.6]
     max_accel: [0.6, 0.5, 0.8]
     max_decel: [-0.8, -0.6, -1.0]
     deadband_velocity: [0.0, 0.0, 0.0]

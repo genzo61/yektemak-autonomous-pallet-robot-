@@ -16,6 +16,8 @@ Istege bagli (varsayilan kapali, eski davranis degismez):
                        olusmasini onler (0.6 m/s'de 0.1 s fark = 6 cm). odom_frame gerekir.
   new_data_only        Son yayindan beri yeni tarama gelmediyse yayinlama (SLAM ayni taramayi
                        iki kez islemesin).
+  loaded_box           Bos degilse 'load_state' (std_msgs/Bool) konusuna abone olur; yukluyken
+                       scan'den bu kutu cikarilir (MOVERA Cart: tasinan sehpanin ayaklari).
 """
 
 import math
@@ -23,8 +25,9 @@ import math
 import numpy as np
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
+from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformListener
 
 from movera_tasks.geometry import yaw_from_quaternion
@@ -56,6 +59,10 @@ class ScanMerger(Node):
         p("max_age", 0.35)                       # bu kadar eski tarama birlestirmeye girmez (s)
         p("self_box", [-0.56, 0.56, -0.29, 0.29])     # robot govdesi + tekerler [xmin xmax ymin ymax]
         p("pallet_box", [-0.66, 0.66, -0.46, 0.46])   # yuklu palet izdusumu
+        # Bos degilse: yukluyken (load_state = True) /scan'den bu kutu cikarilir, bosken pallet_box.
+        # MOVERA Cart: tasidigi sehpanin ayaklari govdenin disinda kalir, bos arabada ise ayni
+        # yerde baska engeller olabilir. Bos (varsayilan): her zaman pallet_box (eski robot).
+        p("loaded_box", [0.0])
         p("motion_compensation", False)
         p("odom_frame", "odom")
         p("new_data_only", False)
@@ -66,6 +73,9 @@ class ScanMerger(Node):
         self.max_age = float(g("max_age"))
         self.self_box = list(g("self_box"))
         self.pallet_box = list(g("pallet_box"))
+        lb = list(g("loaded_box"))
+        self.loaded_box = lb if len(lb) == 4 else None
+        self.loaded = False
         self.nbins = int(round(2 * math.pi / self.inc))
         self.compensate = bool(g("motion_compensation"))
         self.odom_frame = g("odom_frame")
@@ -80,6 +90,10 @@ class ScanMerger(Node):
             self.create_subscription(LaserScan, t, lambda m, t=t: self.latest.__setitem__(t, m),
                                      qos_profile_sensor_data)
         self.pub = self.create_publisher(LaserScan, "scan", qos_profile_sensor_data)
+        if self.loaded_box is not None:
+            latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                 durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self.create_subscription(Bool, "load_state", self.on_load_state, latched)
         self.pub_dock = self.create_publisher(LaserScan, "scan_dock", qos_profile_sensor_data)
         self.create_timer(0.1, self.on_timer)
         self._warned = set()
@@ -109,6 +123,12 @@ class ScanMerger(Node):
         c, s = math.cos(dyaw), math.sin(dyaw)
         sx, sy, syaw = pose
         return dx + c * sx - s * sy, dy + s * sx + c * sy, syaw + dyaw
+
+    def on_load_state(self, msg):
+        if msg.data != self.loaded:
+            self.loaded = msg.data
+            self.get_logger().info("Yuklu: /scan'den yuk kutusu cikariliyor" if self.loaded
+                                   else "Bos: /scan'den yalniz govde kutusu cikariliyor")
 
     @staticmethod
     def inside(x, y, box):
@@ -145,7 +165,8 @@ class ScanMerger(Node):
         if not xs:
             return
         x, y = np.concatenate(xs), np.concatenate(ys)
-        self.publish(self.pub, newest, x, y, self.pallet_box)
+        box = self.loaded_box if (self.loaded and self.loaded_box is not None) else self.pallet_box
+        self.publish(self.pub, newest, x, y, box)
         self.publish(self.pub_dock, newest, x, y, self.self_box)
 
     def publish(self, pub, ref, x, y, box):

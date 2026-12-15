@@ -57,7 +57,8 @@ slam_toolbox:
 
     distance_variance_penalty: 0.5
     angle_variance_penalty: 1.0
-    fine_search_angle_offset: 0.00349
+    fine_search_angle_offset: 0.00175     # 0.1 derece: ince aramanin aci cozunurlugu (vars. 0.2); jiroskop
+                                          # sapmasinin yavas yon kaymasini duzeltebilsin (INDOOR_SLAM.md)
     coarse_search_angle_offset: 0.349
     coarse_angle_resolution: 0.0349
     minimum_angle_penalty: 0.9

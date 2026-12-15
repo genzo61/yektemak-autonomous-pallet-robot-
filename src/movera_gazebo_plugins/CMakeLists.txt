@@ -13,6 +13,7 @@ find_package(gz_plugin_vendor REQUIRED)
 find_package(gz-plugin REQUIRED COMPONENTS register)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -30,7 +31,7 @@ target_link_libraries(movera_planar_drive
 
 add_library(movera_lift_controller SHARED src/lift_controller.cpp)
 target_link_libraries(movera_lift_controller
-  gz-sim::gz-sim gz-plugin::register rclcpp::rclcpp ${std_msgs_TARGETS})
+  gz-sim::gz-sim gz-plugin::register rclcpp::rclcpp ${std_msgs_TARGETS} ${sensor_msgs_TARGETS})
 
 install(TARGETS movera_pallet_attacher movera_planar_drive movera_lift_controller
   LIBRARY DESTINATION lib

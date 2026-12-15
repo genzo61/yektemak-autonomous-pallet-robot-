@@ -27,9 +27,6 @@ SRC = os.path.join(HERE, "..", "src")
 CFG = os.path.join(SRC, "movera_description", "config", "cart", "movera_cart.yaml")
 OUT = os.path.join(SRC, "movera_gazebo", "models", "movera_cart_stand")
 
-LEG = 0.10
-GAP_X, GAP_Y = 0.10, 0.20
-CLEARANCE = 0.02
 TOP_T = 0.06
 STAND_MASS = 120.0
 PALLET = (1.2, 0.8, 0.144)
@@ -52,7 +49,8 @@ def box(name, pose, size, rgb, collide=True):
 def main():
     with open(CFG) as f:
         c = yaml.safe_load(f)
-    b = c["body"]
+    b, st = c["body"], c["stand"]
+    LEG, GAP_X, GAP_Y, CLEARANCE = st["leg_size"], st["gap_x"], st["gap_y"], st["clearance"]
     in_x, in_y = b["length"] + 2 * GAP_X, b["width"] + 2 * GAP_Y
     L, W = in_x + 2 * LEG, in_y + 2 * LEG
     z0 = b["deck_top"] + CLEARANCE                 # tabla alt yuzeyi

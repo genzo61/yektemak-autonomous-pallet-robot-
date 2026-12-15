@@ -18,6 +18,11 @@
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>controller_manager_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>movera_description</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

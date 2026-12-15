@@ -23,8 +23,14 @@ Harita iki yoldan gelir:
            --pairs $HOME/mixed_slam/gnss_pairs.csv --out $HOME/mixed_slam/slam_map_geo.yaml --clean
            harita GNSS cercevesine dondurulur
        ros2 launch movera_site_mixed site.launch.py map:=$HOME/mixed_slam/slam_map_geo.yaml
+
+Yuk tasima (mode:=tasks): config/mixed_site_tasks.yaml'daki sehpalar sahaya konur, gorev
+yoneticisi (movera_tasks mission_manager, load_type=stand) her gorevde sehpanin onune gider,
+LiDAR ile olcer, altina girer, kaldirir, tasir, birakir ve cikar. Sonuc: out_dir/tasks_result.yaml
+  ros2 launch movera_site_mixed site.launch.py mode:=tasks
 """
 
+import math
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -86,6 +92,32 @@ def mapping(arg, route_file, stations, out_dir):
     return actions
 
 
+def tasks(arg, site, cfg_file, localization, out_dir, world_name):
+    """Sehpalari koy + gorev yoneticisi (sehpa modu)."""
+    from movera_tasks.robot_profile import cart_agent_params
+    with open(cfg_file) as f:
+        t = yaml.safe_load(f)
+    with open(os.path.join(get_package_share_directory("movera_description"), "config", "cart",
+                           "movera_cart.yaml")) as f:
+        cart = yaml.safe_load(f)
+    stand_sdf = os.path.join(get_package_share_directory("movera_gazebo"), "models", "movera_cart_stand",
+                             "model.sdf")
+    spawns = [ExecuteProcess(cmd=["ros2", "run", "ros_gz_sim", "create", "-world", world_name, "-file", stand_sdf,
+                                  "-name", name, "-x", str(x), "-y", str(y), "-z", "0.005",
+                                  "-Y", str(math.radians(yaw))], output="log")
+              for name, (x, y, yaw) in t.get("stands", {}).items()]
+    params = {"use_sim_time": True, **cart_agent_params(cart),
+              "home": [float(v) for v in t["home"]],
+              "station_names": list(t["stations"]),
+              **{f"stations.{k}": [float(v) for v in p] for k, p in t["stations"].items()},
+              "tasks": list(t["tasks"]),
+              "localizer": "amcl" if localization == "amcl" else "robot_localization",
+              "result_file": os.path.join(out_dir, "tasks_result.yaml")}
+    manager = Node(package="movera_tasks", executable="mission_manager", name="mission_manager", output="screen",
+                   remappings=[("odom", "odometry/filtered")], parameters=[params])
+    return [TimerAction(period=9.0, actions=spawns), TimerAction(period=30.0, actions=[manager])]
+
+
 def setup(context):
     arg = lambda n: LaunchConfiguration(n).perform(context)  # noqa: E731
     localization = arg("localization")
@@ -104,8 +136,8 @@ def setup(context):
 
     if arg("mode") == "mapping":
         return [*robot(arg, world, pose), *mapping(arg, route_file, stations, out_dir)]
-    if arg("mode") != "navigation":
-        raise RuntimeError(f"mode: navigation | mapping, gelen: {arg('mode')}")
+    if arg("mode") not in ("navigation", "tasks"):
+        raise RuntimeError(f"mode: navigation | mapping | tasks, gelen: {arg('mode')}")
     nav_args = {"map": map_yaml, "localization": localization, **pose,
                 "stations_file": stations,
                 "monitor_csv": os.path.join(out_dir, f"localization_{localization}.csv")}
@@ -117,7 +149,10 @@ def setup(context):
             parameters=[{**sim, "csv": os.path.join(out_dir, f"trajectory_{localization}.csv")}])]),
         TimerAction(period=12.0, actions=[include("movera_navigation", "cart_navigation.launch.py", nav_args)]),
     ]
-    if arg("mission").lower() == "true":
+    if arg("mode") == "tasks":
+        actions += tasks(arg, site, os.path.join(site, "config", f"{NAME}_tasks.yaml"), localization, out_dir,
+                         "movera_mixed_site")
+    elif arg("mission").lower() == "true":
         # amcl ilk pozu bekler; hybrid/gnss'te map -> odom'u ekf_global yayinlar
         localizer = "amcl" if localization == "amcl" else "robot_localization"
         actions.append(TimerAction(period=30.0, actions=[Node(
@@ -125,7 +160,7 @@ def setup(context):
             parameters=[{**sim, "route_file": route_file, "localizer": localizer,
                          "result_file": os.path.join(out_dir, f"nav_result_{localization}.yaml")}])]))
     if arg("rviz").lower() == "true":
-        actions.append(Node(package="rviz2", executable="rviz2", output="screen", parameters=[sim]))
+        actions.append(include("movera_navigation", "cart_rviz.launch.py", {"use_sim_time": "true"}))
     return actions
 
 
@@ -148,13 +183,13 @@ def rmw_env(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("mode", default_value="navigation", description="navigation | mapping"),
+        DeclareLaunchArgument("mode", default_value="navigation", description="navigation | mapping | tasks"),
         DeclareLaunchArgument("localization", default_value="hybrid", description="hybrid | amcl | gnss"),
         DeclareLaunchArgument("survey", default_value="true", description="mapping: rotayi otomatik sur"),
         DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),
         DeclareLaunchArgument("speed", default_value="0.6", description="mapping: rota hizi (m/s)"),
         DeclareLaunchArgument("gui", default_value="false"),
-        DeclareLaunchArgument("rviz", default_value="false"),
+        DeclareLaunchArgument("rviz", default_value="false", description="izleme gorunumu (movera_cart.rviz)"),
         DeclareLaunchArgument("map", default_value="", description="bos = sahanin uretilmis haritasi"),
         DeclareLaunchArgument("mission", default_value="true", description="gorev noktalarini gez"),
         DeclareLaunchArgument("out_dir", default_value="~/.ros/movera_mixed_site"),

@@ -67,8 +67,8 @@ Karma sahada iki koşu, ikisi de GEÇTİ:
 
 ## Sınırlar
 
-* Kaldırma ve taşıma Nav2 görevine bağlı değil. "Sehpanın altına gir, kaldır, götür" bir görev
-  katmanı işi; bir sonraki adım.
+* Kaldırma ve taşıma Nav2 görevine bağlı değil. Görev katmanı adım adım kuruluyor:
+  [CART_TASKS.md](CART_TASKS.md).
 * Nav2 footprint'i sehpa yüklüyken büyümüyor (2.80 × 2.00). Yüklü sürüşte footprint'in
   değişmesi gerekecek.
 * Araba sehpanın altındayken LiDAR'lar sehpanın ayaklarını görür (gövde kenarına 10–20 cm).

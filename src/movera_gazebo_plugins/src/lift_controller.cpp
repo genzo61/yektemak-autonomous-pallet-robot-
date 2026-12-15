@@ -22,6 +22,14 @@
 //
 // max_velocity > 0 ise PID'in hedefi komuta bu hizla yaklasir (gercek kriko / elektrikli
 // silindir gibi). Verilmezse hedef aninda degisir (eski davranis).
+//
+//     <joint_state_rate>50</joint_state_rate>  (istege bagli, Hz; 0 = yayinlama)
+//
+// joint_state_rate > 0 ise eklem konumu/hizi <ns>/joint_states'e (sensor_msgs/JointState,
+// simulasyon saati) bu hizda yayinlanir; robot_state_publisher tablanin TF'ini buradan uretir.
+// gz-sim 8'in JointStatePublisher sistemi her fizik adiminda (500 Hz) yayinliyor ve hiz
+// ayari yok: /joint_states ve /tf 500 Hz'e cikiyor, butun TF dinleyicileri (EKF, SLAM,
+// AMCL, Nav2) bu yuku tasiyordu. Gercek kriko surucusu de durumunu birkac on Hz'de verir.
 
 #include <gz/plugin/Register.hh>
 #include <gz/sim/Joint.hh>
@@ -32,6 +40,7 @@
 #include <gz/sim/components/JointVelocity.hh>
 
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 
 #include <algorithm>
@@ -62,7 +71,8 @@ public:
     gz::sim::EntityComponentManager & ecm, gz::sim::EventManager &) override
   {
     gz::sim::Model model(entity);
-    const auto joint_name = sdfGet<std::string>(sdf, "joint_name", "lift_platform_joint");
+    joint_name_ = sdfGet<std::string>(sdf, "joint_name", "lift_platform_joint");
+    const auto & joint_name = joint_name_;
     joint_ = model.JointByName(ecm, joint_name);
     if (joint_ == gz::sim::kNullEntity) {
       gzerr << "LiftController: eklem bulunamadi: " << joint_name << std::endl;
@@ -76,6 +86,8 @@ public:
     ki_ = sdfGet<double>(sdf, "i_gain", 0.0);
     kd_ = sdfGet<double>(sdf, "d_gain", 100.0);
     vmax_ = sdfGet<double>(sdf, "max_velocity", 0.0);
+    const double js_rate = sdfGet<double>(sdf, "joint_state_rate", 0.0);
+    js_period_ = js_rate > 0.0 ? 1.0 / js_rate : 0.0;
     emax_ = emax;
     // Anti-windup: integral toplami, integral terimi i_max'i asmayacak sekilde kirpilir
     // (gz::math::PID sadece terimi kirpiyor; toplam birikip inisi saniyelerce kilitliyordu).
@@ -99,6 +111,9 @@ public:
           target_.store(std::clamp(msg->data[0], lo_, hi_));
         }
       });
+    if (js_period_ > 0.0) {
+      js_pub_ = node_->create_publisher<sensor_msgs::msg::JointState>("joint_states", rclcpp::QoS(10));
+    }
     spinner_.start(node_);
     RCLCPP_INFO(node_->get_logger(), "Lift PID hazir (kp %.0f, ki %.0f, kd %.0f, sinir %.0f N)",
       kp_, ki_, kd_, emax);
@@ -126,6 +141,7 @@ public:
     } else {
       setpoint_ = goal;
     }
+    publishJointState(info, pos->Data()[0], v);
     const double e = setpoint_ - pos->Data()[0];
     iacc_ = std::clamp(iacc_ + e * dt, -iacc_max_, iacc_max_);
     // Turev olculen hizdan (hedef degisiminde darbe yok)
@@ -139,6 +155,29 @@ public:
   }
 
 private:
+  void publishJointState(const gz::sim::UpdateInfo & info, double position, double velocity)
+  {
+    if (!js_pub_) {
+      return;
+    }
+    const double t = std::chrono::duration<double>(info.simTime).count();
+    if (t - js_last_ < js_period_ - 1e-9) {
+      return;
+    }
+    js_last_ = t;
+    sensor_msgs::msg::JointState msg;
+    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    msg.header.stamp.sec = static_cast<int32_t>(ns / 1000000000LL);
+    msg.header.stamp.nanosec = static_cast<uint32_t>(ns % 1000000000LL);
+    msg.name = {joint_name_};
+    msg.position = {position};
+    msg.velocity = {velocity};
+    js_pub_->publish(msg);
+  }
+
+  std::string joint_name_;
+  double js_period_{0.0}, js_last_{-1e9};
+  rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr js_pub_;
   gz::sim::Entity joint_{gz::sim::kNullEntity};
   double kp_{0}, ki_{0}, kd_{0}, emax_{0}, iacc_{0}, iacc_max_{0};
   double vmax_{0.0}, setpoint_{0.0};

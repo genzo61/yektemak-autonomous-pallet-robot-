@@ -1,0 +1,26 @@
+# Karma saha: MOVERA Cart yuk sehpasi tasima gorevleri (site.launch.py mode:=tasks).
+# Cerceve: map = dunya = GNSS datumu. Istasyon pozu = sehpa merkezi; yon = arabanin sehpanin
+# altina girdigi yon (hazirlik noktasi bu yonde predock_distance kadar geride).
+#
+# Depo icindeki iki tampon alandan avludaki iki yukleme alanina. Sehpalar istasyon kaydindan
+# bilerek kaydirilmis konur (insan / forklift koyar, kayit kaba): araba gercek yeri LiDAR ile olcer.
+
+home: [3.5, 0.0, 0.0]
+
+stations:
+  DEPO_A: [9.0, -6.2, 0.0]          # depo guney tampon alani (raflarin onu)
+  DEPO_B: [10.5, 5.35, 0.0]         # depo kuzey tampon alani: raflar (y 7.0) ile kolonlar (y 3.5)
+                                    # arasindaki bandin ortasi; hazirlik noktasinda araba
+                                    # (donme capi 3.0 m) her engelden >= 16 cm uzakta donebilir
+  AVLU_1: [30.0, -6.0, 0.0]         # avlu yukleme alani 1
+  AVLU_2: [30.0, 4.0, 3.14159]      # avlu yukleme alani 2 (dogudan girilir)
+
+tasks:
+  - DEPO_A:AVLU_1
+  - DEPO_B:AVLU_2
+
+# Simulasyonda baslangicta konan sehpalar: [x, y, yaw_derece]. Kayittan sapma: A 15 cm / 3 derece,
+# B 21 cm / -4 derece.
+stands:
+  stand_A: [9.12, -6.11, 3.0]
+  stand_B: [10.35, 5.50, -4.0]
