@@ -38,6 +38,8 @@ ErrorCode = Literal[
     "STATION_RESERVED",
     "PALLET_MISMATCH",
     "OVERWEIGHT",
+    "LOAD_MISMATCH",
+    "LOAD_TYPE_UNSUPPORTED",
     "DUPLICATE_EXTERNAL_REF",
     "IDEMPOTENCY_KEY_REUSED",
     "ORDER_FINISHED",
@@ -190,6 +192,8 @@ class Robot(BaseModel):
     gnss: dict[str, Any] | None
     autopilot: dict[str, Any] | None
     payload_kg: float | None
+    load_types: list[Literal["pallet", "stand"]] = Field(
+        description="Tasiyabildigi yuk tipleri: pallet (palet robotu), stand (MOVERA Cart yuk sehpasi)")
 
 
 class RobotList(BaseModel):
@@ -201,6 +205,8 @@ class Station(BaseModel):
     erp_location: str | None
     type: str = Field(examples=["charge", "inbound", "storage", "production", "outbound"])
     zone: str | None
+    load: Literal["pallet", "stand"] = Field(description="Istasyondaki yuk tipi; siparisi yalniz bu tipi "
+                                             "tasiyan robotlar alir")
     x: float
     y: float
     yaw: float
