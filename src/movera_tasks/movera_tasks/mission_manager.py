@@ -72,6 +72,9 @@ class MissionManager(BasicNavigator):
         p("runner_width", 0.08)
         p("spacing_tolerance", 0.08)
         p("dock_max_range", 3.0)
+        # Konum kaynagi: amcl (fabrika, hibrit) ya da map_server (RTK + EKF, AMCL yok).
+        # amcl disinda baslangic pozu yayinlanmaz ve AMCL beklenmez.
+        p("localizer", "amcl")
 
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.home = list(g("home"))
@@ -416,8 +419,10 @@ class MissionManager(BasicNavigator):
         self.say(f"=== GOREV TAMAM {pick} -> {drop} ===")
 
     def run(self):
-        self.setInitialPose(self.make_pose(*self.home))
-        self.waitUntilNav2Active()
+        loc = self.get_parameter("localizer").value
+        if loc == "amcl":
+            self.setInitialPose(self.make_pose(*self.home))
+        self.waitUntilNav2Active(localizer=loc)
         self.set_loaded(False)
         self.say("Nav2 hazir, gorevler basliyor")
         done, failed, went_home = 0, 0, True

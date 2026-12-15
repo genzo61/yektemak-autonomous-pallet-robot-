@@ -18,6 +18,8 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>lifecycle_msgs</exec_depend>
   <exec_depend>movera_extensions</exec_depend>
+  <exec_depend>movera_localization</exec_depend>
+  <exec_depend>movera_gnss</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

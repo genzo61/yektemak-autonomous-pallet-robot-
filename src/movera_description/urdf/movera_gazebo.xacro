@@ -41,10 +41,16 @@
     <plugin name="movera::PlanarDrive" filename="movera_planar_drive">
       <node_name>${ns + '_' if ns else ''}planar_drive</node_name>
       <cmd_vel_topic>${gz_ns}/$(arg drive_topic)</cmd_vel_topic>
-      <odom_topic>${gz_ns}/odom</odom_topic>
+      <xacro:if value="${'$(arg odom_source)' == 'drift'}">
+        <odom_topic>${gz_ns}/ground_truth/odom</odom_topic>
+        <publish_odom_tf>false</publish_odom_tf>
+      </xacro:if>
+      <xacro:unless value="${'$(arg odom_source)' == 'drift'}">
+        <odom_topic>${gz_ns}/odom</odom_topic>
+        <publish_odom_tf>true</publish_odom_tf>
+      </xacro:unless>
       <publish_rate>50.0</publish_rate>
       <cmd_timeout>0.5</cmd_timeout>
-      <publish_odom_tf>true</publish_odom_tf>
       <odometry_frame>${prefix}odom</odometry_frame>
       <robot_base_frame>${prefix}base_footprint</robot_base_frame>
       <covariance_x>0.0001</covariance_x>

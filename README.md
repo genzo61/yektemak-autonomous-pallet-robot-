@@ -193,6 +193,31 @@ Filo yöneticisi de açılışta Gazebo'da fabrika dünyasının yüklü olduğu
 
 **Performans.** Gazebo, iki Nav2 yığını ve rosbridge birlikte ağır bir yük. Bilgisayar zorlanırsa ilk iş `gui:=false` ile Gazebo penceresini kapat, panel haritayı zaten gösteriyor.
 
+## Karma saha: kapalı depo ↔ açık avlu, hibrit konumlama (tek robot)
+
+![Karma saha](docs/images/karma_saha.jpg)
+
+32 × 18 m'lik küçük bir saha (`tools/generate_mixed.py`): çatılı depo (RTK yok), kapı ve
+bina yanı (RTK FLOAT), açık avlu (RTK FIX, konteyner gölgesinde FLOAT). Robot paleti depodan
+alıp avluya taşır, sonra geri döner. Konum kaynağı çalışırken değişir:
+
+* İçeride 2D LiDAR + harita (AMCL) kullanılır.
+* Kapıda AMCL ve RTK birlikte kullanılır.
+* Dışarıda RTK kullanılır.
+
+İkisini `movera_localization` hakemi süzüp tek bir robot_localization EKF'sine verir. Odometri
+gerçekçi olsun diye kayar (`odom:=drift`).
+
+```bash
+pkill -9 -f 'gz sim'
+ros2 launch movera_bringup mixed_demo.launch.py gui:=false        # localization:=amcl|gnss ile karşılaştır
+ros2 topic echo /robot1/localization/status
+python3 tools/plot_localization.py ~/.ros/movera_mixed/localization_hybrid_*.csv
+```
+
+Ayrıntılar ve kurallar: [docs/HYBRID_LOCALIZATION.md](docs/HYBRID_LOCALIZATION.md);
+ölçümler: [docs/migration/results_hybrid.md](docs/migration/results_hybrid.md).
+
 ## Liman senaryosu: açık alan, RTK-GNSS, 4 köşe LiDAR, 3 robot
 
 ![Liman paneli](docs/images/liman_panel.jpg)
@@ -399,6 +424,7 @@ ros2 service call /pallet_attacher/attach std_srvs/srv/SetBool "{data: true}"
 | `movera_tasks` | LiDAR palet tespiti, docking, görev yöneticisi, haritalama gezgini |
 | `movera_bringup` | Tek robot (mapping / navigation / mission) ve filo (`fleet_sim`, `fleet_demo`) launch dosyaları |
 | `movera_gnss` | RTK-GNSS alıcı modeli ve simülatörü, WGS84 ↔ UTM dönüşümü |
+| `movera_localization` | Hibrit konumlama: AMCL ↔ RTK kaynak hakemi (bölge, RTK modu, tutarlılık kapısı, AMCL yeniden tohumlama, hız sınırı), kayan tekerlek odometrisi simülatörü, konum hatası izleyicisi |
 | `movera_fleet_bridge` | ROS köprüsü (`fleet_bridge`), filo launch dosyaları, istasyon/filo ayarları, ERP lokasyon eşlemesi |
 | `movera_autopilot` | ArduPilot Rover SITL bağlantısı: JSON fizik köprüsü, GUIDED hız, EKF3 → TF, geofence/arm/HOLD denetçisi, GNSS bozulma sürücüsü |
 | `movera_extensions` | Faz 5: aktörler, hava/LiDAR koşulları, LiDAR odometrisi, palet kimliği, metrikler, REST API v1 (yerel, kimliksiz), 10 robot hafif filo |

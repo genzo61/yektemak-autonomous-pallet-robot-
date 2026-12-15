@@ -9,8 +9,13 @@
 - Simulasyonu her zaman gui:=false ile calistir. Loglari dosyaya yaz, sadece tail/grep ile bak.
 - Kutuphane surumlerini ezberden yazma; her birinin guncel kararli surumunu kontrol et.
 - Emin olmadigin seyi tahmin etme, sor.
-- Otonom kodda (src/ altindaki robot yazilimi) sadece isim degisikligi (eski proje adi -> movera,
-  paket/repo adi vb.) yapilir; davranis/mantik degisikligi su an YOK.
+- Otonom kod (src/) gelistirmeye acik. Kural: mevcut modlar (localization:=amcl | gnss | ardupilot,
+  fabrika/liman/depo demolari) bozulmaz; yeni davranis yeni bir mod/launch argumani ile eklenir
+  (ornek: localization:=hybrid, mixed_demo). Yeni mantik once ROS'tan bagimsiz, birim testli
+  bir cekirdek olarak yazilir, dugum sadece onu sarar.
+- Konumlama yonu: kapali alanda 2D LiDAR + harita (AMCL), acik alanda RTK-GNSS, gecislerde ikisi
+  birlikte (robot_localization EKF + movera_localization hakemi). Gercek robot yok; 2D LiDAR varsay.
+- Gelistirme ve hiz testleri tek robotla, kucuk karma dunyada (mixed: kapali depo + acik avlu).
 - Proje adi MOVERA. Eski ad ("yekte" + "mak") tamamen kaldirildi; `git grep -i` ile bos kalmali.
 - Web paneli (genzo61/Fleet_Manegment_Web) ve mobil uygulama (genzo61/Fleet_Manegment_Mobile) ayri
   repolarda; backend'le sadece API uzerinden konusurlar. fleet/ ROS'a bagli degildir, ROS koprusu src/
