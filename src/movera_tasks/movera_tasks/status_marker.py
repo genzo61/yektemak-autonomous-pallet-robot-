@@ -60,7 +60,8 @@ class StatusMarker(Node):
         m.pose.position.z = float(self.height)
         m.pose.orientation.w = 1.0
         m.scale.z = 0.45
-        m.color.r = m.color.g = m.color.b = m.color.a = 1.0
+        # koyu lacivert: acik gri harita ve costmap renkleri uzerinde okunur
+        m.color.r, m.color.g, m.color.b, m.color.a = 0.05, 0.05, 0.35, 1.0
         m.text = "\n".join(lines)
         self.pub.publish(m)
 
