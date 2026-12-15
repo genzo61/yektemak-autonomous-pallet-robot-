@@ -115,6 +115,47 @@ python3 tools/safety_check.py --scenario cross --out /tmp/s/safety.yaml         
 * **Beklenen ERROR satırları:** dururken Nav2'nin "Failed to make progress" / "patience
   exceeded" basması normal; davranış ağacı kurtarıp göreve devam ediyor.
 
+## Tekrarlı deneme (güvenlik katmanı açık)
+
+Tek koşu şansa bağlı olabilir. `tools/run_trials.py` aynı senaryoyu N kez sıfırdan kurulan
+simülasyonla koşar. Sonuçları `summary.yaml` ve `summary.md`'ye yazar: başarı oranı, hedef süresi
+ve varış hatası dağılımı (p50 / p95 / en kötü), çapraz açı ve ERROR satırları.
+
+```bash
+python3 tools/run_trials.py --name mixed_hybrid --n 5 --out $HOME/trials -- movera_site_mixed site.launch.py
+python3 tools/run_trials.py --name tasks --n 3 --out $HOME/trials --done "TUM GOREVLER BITTI" \
+  -- movera_site_mixed site.launch.py mode:=tasks
+python3 tools/run_trials.py --name cross --n 3 --out $HOME/trials \
+  --client "python3 tools/safety_check.py --scenario cross --out {dir}/safety.yaml" \
+  -- movera_site_mixed site.launch.py mission:=false
+```
+
+* Her deneme kendi süreç grubunda başlar ve sonunda kapatılır.
+* Açık bir Gazebo varsa araç başlamaz.
+* Kapanışta basılan satırlar ERROR sayısına girmez.
+
+Sonuçlar (2026-12-15, `gui:=false`, güvenlik açık):
+
+| Senaryo | Deneme | Hedef | Hedef süresi p50 / p95 | Varış hatası p50 / p95 / en kötü | Çapraz açı medyanı |
+|---|---|---|---|---|---|
+| Karma, hibrit | 3/3 | 15/15 | 31 / 49 s | 9.5 / 20.5 / 22.2 cm | 11° |
+| Kapalı, AMCL (SLAM haritası) | 3/3 | 15/15 | 63 / 89 s | 7.1 / 14.0 / 16.3 cm | 6° |
+| Açık, GNSS | 3/3 | 15/15 | 35 / 80 s | 8.7 / 14 / 18.0 cm | 9° |
+| Sehpa taşıma (karma, 2 görev) | 2/2 | 4/4 | 172 / 192 s | | 14° |
+| Kesişen yaya | 3/3 | 3/3 | | boşluk 0.36–0.45 m, temas 0 | |
+| Ani palet | 2/2 | 2/2 | | boşluk 0.39–0.65 m, temas 0 | |
+
+* **Kapalı alandaki maliyet:** güvenlik kapalıyken aynı haritada hedef başına ~45 s
+  sürüyordu, açıkken p50 63 s. Fark, 2.8 m'lik koridorda yavaşla alanının tetiklenmesinden
+  geliyor.
+* **Kapalı alandaki ERROR'lar:** 15 hedefte 4 "Failed to make progress" basıldı; hepsini davranış
+  ağacı kurtardı.
+* **Engel denemeleri:** yaklaşma ve yavaşla alanları devreye girdi (ör. yaklaşma ×2,
+  yavaşla ×4). Engel yanındaki en düşük hız 0.05–0.13 m/s oldu.
+* **Açık sahada:** bilinen `navsat_transform` başlangıç satırı dışında ERROR yok.
+* **Bu ayarlara nasıl varıldı:** ilk geniş dur alanıyla kapalı alan 3/5'te kaldı (bkz.
+  yukarıda, "Dur alanı neden dar"). Düzeltmeden sonra bütün seriler yeniden koşuldu.
+
 ## Uçtan uca kontrol (2026-12-15)
 
 Tek araba, `gui:=false`. Varış hatası gerçek konuma göre ölçüldü. "Çapraz açı", araba 0.3 m/s'nin
