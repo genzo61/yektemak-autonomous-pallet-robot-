@@ -48,13 +48,15 @@ def gz_pose(name):
 
 class Check(Node):
 
-    def __init__(self):
+    def __init__(self, cmd_topic="cmd_vel_dock"):
         super().__init__("cart_lift_check")
         self.pose = None
         self.lift = None
         self.create_subscription(Odometry, "ground_truth/odom", self.on_odom, 20)
         self.create_subscription(JointState, "joint_states", self.on_js, 20)
-        self.cmd = self.create_publisher(Twist, "cmd_vel", 10)
+        # command_mux (varsayilan) acikken tekerlek komutu cmd_vel_dock girisinden gider;
+        # cart_navigation cmd_mux:=false ise --cmd_topic cmd_vel
+        self.cmd = self.create_publisher(Twist, cmd_topic, 10)
         self.lift_pub = self.create_publisher(Float64MultiArray, "lift_controller/commands", 10)
         self.attach = self.create_client(SetBool, "pallet_attacher/attach")
 
@@ -122,10 +124,11 @@ def main():
     ap.add_argument("--stand", nargs=3, type=float, required=True, metavar=("X", "Y", "YAW_DEG"))
     ap.add_argument("--carry", nargs=3, type=float, required=True, metavar=("X", "Y", "YAW_DEG"))
     ap.add_argument("--name", default="stand_1")
+    ap.add_argument("--cmd_topic", default="cmd_vel_dock", help="cmd_vel_dock (command_mux) | cmd_vel")
     a = ap.parse_args()
 
     rclpy.init()
-    n = Check()
+    n = Check(a.cmd_topic)
     log = lambda s: print(s, flush=True)  # noqa: E731
     sx, sy, syaw = a.stand[0], a.stand[1], math.radians(a.stand[2])
     cx, cy, cyaw = a.carry[0], a.carry[1], math.radians(a.carry[2])

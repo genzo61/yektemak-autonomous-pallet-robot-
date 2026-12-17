@@ -216,4 +216,6 @@ def cart_agent_params(c, footprint_half=(1.27, 0.77), margin=0.02):
         "stand_leg_dx": round(2 * sx - st["leg_size"], 3),
         "stand_leg_dy": round(2 * sy - st["leg_size"], 3),
         "stand_leg_size": float(st["leg_size"]),
+        # mecanum: Nav2'den sonra birakma / sarj noktasina ince yaklasma
+        "fine_position": True,
     }
