@@ -26,9 +26,17 @@ PALLETS = {"P_IN": "pallet_1", "DEPO_A": "stand_A"}
 
 def make(load_types=None, capacities=None):
     sim, wall = Clock(100.0), Clock(1_800_000_000.0)
-    core = FleetCore(STATIONS, {"robot1": "CH_1", "cart1": "CH_CART"}, PALLETS, {}, FleetConfig(), sim,
-                     wall_clock=wall, capacities=capacities,
-                     load_types={"cart1": ["stand"]} if load_types is None else load_types)
+    core = FleetCore(
+        STATIONS,
+        {"robot1": "CH_1", "cart1": "CH_CART"},
+        PALLETS,
+        {},
+        FleetConfig(),
+        sim,
+        wall_clock=wall,
+        capacities=capacities,
+        load_types={"cart1": ["stand"]} if load_types is None else load_types,
+    )
     # cart1 her iki yuke de robot1'den yakin: atama yine de yuk tipine gore olmali
     core.on_robot_status({"robot": "robot1", "state": "idle", "x": 40.0, "y": 0.0, "battery": 100})
     core.on_robot_status({"robot": "cart1", "state": "idle", "x": 11.0, "y": -3.0, "battery": 100})
@@ -87,10 +95,20 @@ def test_invalid_load_type():
 
 
 def test_auto_production_keeps_load_type():
-    st = dict(STATIONS, ST_P={"x": 20, "y": 0, "yaw": 0, "type": "storage"},
-              ST_S={"x": 20, "y": 4, "yaw": 0, "type": "storage", "load": "stand"})
-    core = FleetCore(st, {"robot1": "CH_1", "cart1": "CH_CART"}, {"DEPO_A": "stand_A"}, {}, FleetConfig(),
-                     Clock(0.0), load_types={"cart1": ["stand"]})
+    st = dict(
+        STATIONS,
+        ST_P={"x": 20, "y": 0, "yaw": 0, "type": "storage"},
+        ST_S={"x": 20, "y": 4, "yaw": 0, "type": "storage", "load": "stand"},
+    )
+    core = FleetCore(
+        st,
+        {"robot1": "CH_1", "cart1": "CH_CART"},
+        {"DEPO_A": "stand_A"},
+        {},
+        FleetConfig(),
+        Clock(0.0),
+        load_types={"cart1": ["stand"]},
+    )
     core.on_robot_status({"robot": "cart1", "state": "idle", "battery": 100})
     core.on_robot_status({"robot": "robot1", "state": "idle", "battery": 100})
     core._auto_production()
