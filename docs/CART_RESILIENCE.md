@@ -86,8 +86,10 @@ Karma saha (`mixed_site_zones.yaml`):
 
 ## 4. Takılma izleyici (`movera_tasks/stuck_monitor`)
 
-LiDAR düzleminin (0.24 m) altında kalan bir engel taramada görünmez: robot iter, Nav2'nin
-ilerleme denetçisi "Failed to make progress" der, kurtarma davranışları aynı yolu tekrar dener.
+2D LiDAR yalnız kendi düzlemini (0.24 m) görür. Bu düzlemin altında ya da üstünde kalan bir
+engel (alçak palet, raf çıkıntısı, çatal ucu) taramada yoktur. Robot dayanır ve iter. MPPI küçük
+ileri komutlar vermeyi sürdürür; denetleyici hata vermediği için Nav2'nin kurtarma davranışları
+çoğu zaman hiç başlamaz.
 
 * **Tespit:** Nav2 sürüyorken (seçicinin kaynağı `auto`, tekerleğe giden komut son 1 s içinde
   sıfırdan farklı) robot 8 s boyunca 15 cm'den fazla ilerlemez ve 0.35 rad'dan fazla dönmezse
@@ -99,11 +101,20 @@ ilerleme denetçisi "Failed to make progress" der, kurtarma davranışları ayn�
   tekerleğe giden komut sıfırdır ve engel zaten görünüyordur.
 * **Sadece etkin sürüş süresi sayılır:** Nav2'nin kurtarma beklemeleri sayacı durdurur ama
   sıfırlamaz. 10 s'den uzun bir bekleme (ör. yaya için durma) ise sıfırlar.
-* **Tepki:** Planlanan yolun yönünde 0.6 m yarıçaplı geçici bir yasak daire konur
-  (`blocked_zones/add`). Daire gövdenin tamamından, köşeler dahil, en az 0.1 m uzakta durur
-  (Nav2 footprint'i + pay: 1.30 × 0.80 m yarı ölçü). Daire gövdeye değseydi Nav2'nin geri
-  gitme kurtarması robotu "çarpışmada" sayıp hiç başlamazdı. Nav2 daireyi görüp etrafından yeni
-  yol planlar. Daire 120 s sonra kendiliğinden kalkar; engel kaldırılınca yol yeniden açılır.
+* **Tepki 1, geçici yasak daire:** Robotun ittiği yöne bir daire konur (`blocked_zones/add`).
+  Yön, tekerleğe giden son komutun ortalamasından alınır; komut yoksa planlanan yolun yönü
+  kullanılır. Daire 0.6 m yarıçaplıdır; aynı yerde tekrar takılınca 0.3 m büyür (en çok 1.2 m),
+  çünkü engelin genişliği bilinmiyor. Daire gövdenin tamamından, köşeler dahil, en az 0.1 m
+  uzakta durur (Nav2 footprint'i + pay: 1.30 × 0.80 m yarı ölçü). Değseydi Nav2 robotu
+  "çarpışmada" sayardı. Daire 120 s sonra kendiliğinden kalkar.
+* **Tepki 2, kaçış:** Ardından robot itme yönünün tersine 0.4 m, 0.15 m/s ile çekilir. Kaçış
+  yalnız birleşik tarama o şeridi (gövde + 0.3 m pay) boş görürse yapılır; yoksa sadece daire
+  konur. Komut `command_mux`'un `dock` girişinden gider ve Nav2'nin önüne geçer. Acil durdurma
+  ve elle sürüş yine önceliklidir. Sonra Nav2 daireyi görüp etrafından yeni yol planlar.
+* **Simülasyon düzeltmesi:** `planar_drive` eklentisinin PI denetleyicisinde integral sınırı
+  kuvvet tavanının çok üstündeydi (anti-windup yoktu). Engele dayanan robotta integral şişiyor,
+  itme kuvveti onlarca saniye tavanda kalıyordu. Bu sürtünme dönmeyi ve geri gitmeyi de
+  kilitliyordu. İntegral artık kuvvet tavanıyla sınırlı.
 * **Gerçek robotta:** "İlerleme" teker odometrisinden değil, IMU / LiDAR odometrisinden
   ölçülmelidir. Kayan teker hareket ediyormuş gibi görünür.
 
@@ -153,7 +164,39 @@ verilir. Ölçümler Gazebo'daki gerçek konuma göredir.
 | `cmd_loss` | Sürerken `command_mux` süreci 8 s dondurulur (SIGSTOP) | tekerlek bekçisi durdurur, varış |
 | `stuck` | Avluda (x > 27) robotun 3.5 m önüne LiDAR düzleminin üstünde asılı bir kiriş (0.28–0.53 m) konur | takılma tespiti, varış |
 
-SONUCLAR_BURAYA
+### Sonuçlar
+
+Karma saha, hibrit konumlama, `gui:=false`. Hatalar gerçek konuma (Gazebo) göredir.
+
+| Senaryo | Deneme | Sonuç |
+|---|---|---|
+| `kidnap` (sürerken) | 3/3 | Kayıp 1.9–2.1 s'de görüldü, robot 2.1–2.3 s'de durdu (0.8–1.0 m yol). Yeniden konumlama hatası 2–9 cm, < 0.4°. Hedefe 3.8–8.4 cm. |
+| `kidnap_idle` | 2/2 | Kayıp 3.4–5.1 s'de görüldü, global arama 5.6–7.2 s'de buldu (1.6–2.9 cm). Hedefe 5.8–7.3 cm. |
+| `estop` | 3/3 | 0.48 m/s'den 0.18–0.21 s'de, 6 cm'de durdu. Beklerken en büyük hız 0.005 m/s. |
+| `manual` | 1/1 | 0.22 s'de durdu, elle 0.87 m sürüldü, sonra otonom devam etti. |
+| `cmd_loss` | 2/2 | Teker bekçisi 0.64–0.65 s'de, 0.28 m'de durdurdu. |
+| `stuck` (asılı kiriş) | 6/6 (son kod) | Takılma bulundu, robot geri kaçıp dolandı. Olay başına 1–7 tespit, hedefe 5–10 cm, görev 143–256 s. |
+
+Bölgeler (`tools/zone_check.py`, 5 deneme, 25 hedef): yasak bölgeye giriş 0 örnek. Hız p95:
+depo içi 0.52 m/s (sınır 0.48), kapı 0.35 (sınır 0.32), dışarı 0.80 (sınır 0.80).
+
+Bırakma ve park (`cart_tasks_check`):
+
+| | Önce (ince konumlama yok) | Şimdi |
+|---|---|---|
+| Bırakma, istasyona göre | 4.6–9.6 cm, 1.2–2.8° | 1.1–3.1 cm, 0.1–1.0° (8 bırakma) |
+| Park / şarj noktası | – | Tahmini 1.3–1.5 cm, gerçek 11–13.5 cm |
+
+Park ve şarjdaki fark kapalı alandaki AMCL sapmasıdır. İnce konumlama tahmini konumu düzeltir;
+konum ne kadar yanlışsa sonuç da o kadar yanlış olur (bkz. Bilinen sınırlar).
+
+Regresyon (bu daldaki son kodla): karma hibrit 10/10, kapalı alan AMCL 5/5, açık alan GNSS 5/5,
+güvenlik (kesişen yaya, yol kapalı) 2/2, görev modu 2/2, eski karma demo (eski robot, palete yanaşma) 2/2 görev.
+Filo modunda (`mode:=fleet`) araba 4 denemede siparişlerinin hepsini bitirdi ve şarja yanaştı
+("Şarj teması var", tahmini 1.3 cm). Eski robot (robot1) ise 3 denemenin 1'inde görevini
+bitirdi. Birinde paleti yanlış ölçüp (3.0 m) palet önünde kaldı, birinde Nav2'si açılışta kalktı
+(`bt_navigator` etkinleşme zaman aşımı). İkisi de eski robotun yolunda; bu dal o koda
+dokunmuyor (yalnız ortak `planar_drive` eklentisi değişti, eski demo onunla geçti).
 
 ## Bilinen sınırlar
 
@@ -161,8 +204,13 @@ SONUCLAR_BURAYA
   operatör konum verir. Bu bilerek seçildi: yanlış yere emin olmaktansa durmak.
 * **Takılma "ilerleme yok" ile ölçülür.** Gerçek robotta teker kayması bunu gizler; IMU / LiDAR
   odometrisi gerekir.
-* **İnce konumlamanın doğruluğu konumlamaya bağlıdır.** Haritadaki hata bırakmaya aynen geçer.
-  Daha iyisi için istasyonda bir işaret (reflektör, AprilTag) gerekir.
+* **İnce konumlamanın doğruluğu konumlamaya bağlıdır.** Konum hatası bırakmaya aynen geçer:
+  açık alanda (RTK) 1–3 cm, kapalı alanda park/şarj noktasında 11–13 cm. "Şarj teması" da
+  tahmini konuma göre karar veriyor. Gerçek şarj teması için istasyonda bir işaret (reflektör,
+  AprilTag) ve Nav2 yanaşma (docking) sunucusu gerekir.
+* **Takılma kurtarması kaba.** Görünmeyen engelin genişliği bilinmediği için robot birkaç kez
+  dayanıp geri çekilebilir (olay başına 1–7 tespit). Asıl çözüm engeli görmek: 3D LiDAR ya da
+  derinlik kamerası, ya da tampon (bumper) anahtarı.
 * **Hız sınırı yan hızla birlikte biraz aşılabilir.** Nav2'nin yüzde sınırı ileri ve yan
   eksenlere ayrı uygulanır; bileşke hız sınırın ~%7 üstüne çıkabiliyor.
 * **Donanım katmanı yok.** Bunlar: gerçek acil durdurma devresi, güvenlik sınıflı LiDAR alanları,
