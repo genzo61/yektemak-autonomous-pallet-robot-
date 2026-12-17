@@ -44,7 +44,7 @@ class ZoneServer(Node):
         p("speed_in_topic", "speed_limit")
         p("speed_out_topic", "speed_limit_effective")
         p("blocked_ttl", 120.0)        # s: engel kaldirilinca yol bu kadar sonra yeniden acilir
-        p("blocked_radius", 0.5)
+        p("blocked_radius", 0.6)
         p("keepout_margin", 0.85)      # m: govde yari genisligi (0.7) + donerken kose payi; bkz. zones.keepout_mask
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         d = {}

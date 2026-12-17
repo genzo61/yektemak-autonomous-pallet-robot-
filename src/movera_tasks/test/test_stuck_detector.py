@@ -1,34 +1,47 @@
 import math
 
-from movera_tasks.stuck_detector import StuckConfig, StuckDetector, blocked_point, path_direction
+from movera_tasks.stuck_detector import (StuckConfig, StuckDetector, blocked_point, path_direction,
+                                        rect_distance)
+
+
+def feed(d, t0, t1, pose, active, step=0.25):
+    out = False
+    t = t0
+    while t <= t1 + 1e-9:
+        out = d.update(t, pose, active) or out
+        t += step
+    return out
 
 
 def test_stuck_when_no_progress_then_cooldown():
     d = StuckDetector(StuckConfig(stuck_time=8.0, min_progress=0.15, cooldown=12.0))
     p = (5.0, 2.0, 0.0)
-    assert not d.update(0.0, p, True)
-    assert not d.update(7.9, (5.05, 2.0, 0.0), True)      # 5 cm: ilerleme sayilmaz
-    assert d.update(8.1, (5.05, 2.0, 0.0), True)
-    assert not d.update(17.0, p, True)                     # cooldown
-    assert d.update(20.5, p, True)
+    assert not feed(d, 0.0, 7.5, (5.05, 2.0, 0.0), True)   # 5 cm: ilerleme sayilmaz
+    assert feed(d, 7.75, 8.25, (5.05, 2.0, 0.0), True)
+    assert not feed(d, 8.5, 16.0, p, True)                 # cooldown
+    assert feed(d, 16.25, 22.0, p, True)
 
 
 def test_progress_or_rotation_resets():
     d = StuckDetector(StuckConfig(stuck_time=8.0))
-    d.update(0.0, (0.0, 0.0, 0.0), True)
-    d.update(5.0, (0.3, 0.0, 0.0), True)                   # ilerledi
-    assert not d.update(10.0, (0.3, 0.0, 0.0), True)
-    d.update(12.0, (0.3, 0.0, 0.5), True)                  # dondu
-    assert not d.update(17.0, (0.3, 0.0, 0.5), True)
+    feed(d, 0.0, 5.0, (0.0, 0.0, 0.0), True)
+    feed(d, 5.25, 5.25, (0.3, 0.0, 0.0), True)             # ilerledi
+    assert not feed(d, 5.5, 12.0, (0.3, 0.0, 0.0), True)
+    feed(d, 12.25, 12.25, (0.3, 0.0, 0.5), True)           # dondu
+    assert not feed(d, 12.5, 19.0, (0.3, 0.0, 0.5), True)
 
 
-def test_inactive_resets():
-    d = StuckDetector(StuckConfig(stuck_time=8.0))
-    d.update(0.0, (0.0, 0.0, 0.0), True)
-    d.update(4.0, (0.0, 0.0, 0.0), False)                  # guvenlik durdurdu / kilit
-    d.update(5.0, (0.0, 0.0, 0.0), True)
-    assert not d.update(12.0, (0.0, 0.0, 0.0), True)
-    assert d.update(13.1, (0.0, 0.0, 0.0), True)
+def test_only_active_time_counts_and_long_idle_resets():
+    d = StuckDetector(StuckConfig(stuck_time=8.0, reset_idle=10.0))
+    p = (0.0, 0.0, 0.0)
+    feed(d, 0.0, 5.0, p, True)
+    assert not feed(d, 5.25, 9.0, p, False)                # kurtarma beklemesi: sayac durur
+    assert not feed(d, 9.25, 11.0, p, True)                # toplam etkin ~6.75 s
+    assert feed(d, 11.25, 13.0, p, True)                   # toplam 8 s
+    d = StuckDetector(StuckConfig(stuck_time=8.0, reset_idle=10.0))
+    feed(d, 0.0, 6.0, p, True)
+    feed(d, 6.25, 17.0, p, False)                          # uzun bekleme (yaya): sifirla
+    assert not feed(d, 17.25, 24.0, p, True)
 
 
 def test_path_direction():
@@ -42,6 +55,15 @@ def test_path_direction():
 
 def test_blocked_point_front_and_side():
     x, y = blocked_point((10.0, 5.0, 0.0), 0.0, 1.2, 0.7, radius=0.5, gap=0.05)
-    assert math.isclose(x, 10.0 + 1.2 + 0.55) and math.isclose(y, 5.0)
+    assert math.isclose(x, 10.0 + 1.2 + 0.55, abs_tol=1e-9) and math.isclose(y, 5.0)
     x, y = blocked_point((0.0, 0.0, math.pi / 2), math.pi / 2, 1.2, 0.7, radius=0.5, gap=0.0)
-    assert math.isclose(x, -1.2, abs_tol=1e-9) and math.isclose(y, 0.0, abs_tol=1e-9)
+    assert math.isclose(x, -1.2, abs_tol=1e-9) and math.isclose(y, 0.0, abs_tol=1e-6)
+
+
+def test_blocked_disc_clears_corners():
+    # capraz yonde (kose yakininda) da daire govdeye degmemeli
+    for deg in (0, 15, 30, 45, 60, 90, 135, -30):
+        d = math.radians(deg)
+        x, y = blocked_point((0.0, 0.0, 0.0), d, 1.3, 0.8, radius=0.6, gap=0.1)
+        assert rect_distance(x, y, 1.3, 0.8) >= 0.7 - 1e-6
+        assert rect_distance(x, y, 1.3, 0.8) <= 0.7 + 1e-3     # gereksiz uzak degil

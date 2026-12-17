@@ -14,7 +14,7 @@ Senaryolar (araba home'dan --goal hedefine gider; hata --trigger_x gecilince ver
   manual       Surerken manuel mod: 3 s elle ileri (cmd_vel_teleop), sonra otonoma donus.
   cmd_loss     Surerken komut zinciri kopar: command_mux surecine SIGSTOP (--hold s), sonra SIGCONT.
                Beklenen: tekerlek bekcisi (planar_drive cmd_timeout) robotu durdurur.
-  stuck        Robotun 2 m onune LiDAR duzleminin altinda kalan alcak bir engel (0.15 m) konur.
+  stuck        Robotun 2 m onune LiDAR duzleminin (0.24 m) altinda kalan alcak bir engel (0.20 m) konur.
                Beklenen: stuck_monitor takilmayi bulur, gecici yasak daire konur, Nav2 etrafindan
                dolanip hedefe varir.
 Olculen (gercek konuma gore): tespit / durma suresi, durma mesafesi, bekleme sirasinda en buyuk
@@ -44,8 +44,8 @@ from std_msgs.msg import Bool, String
 
 
 LOW_BOX_SDF = """<sdf version='1.9'><model name='low_obstacle'><static>true</static><link name='l'>
-<pose>0 0 0.075 0 0 0</pose>
-<collision name='c'><geometry><box><size>0.4 1.8 0.15</size></box></geometry></collision>
+<pose>0 0 0.10 0 0 0</pose>
+<collision name='c'><geometry><box><size>0.4 1.8 0.20</size></box></geometry></collision>
 <visual name='v'><geometry><box><size>0.4 1.8 0.15</size></box></geometry>
 <material><diffuse>0.8 0.7 0.1 1</diffuse></material></visual></link></model></sdf>"""
 

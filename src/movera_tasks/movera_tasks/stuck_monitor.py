@@ -39,9 +39,9 @@ class StuckMonitor(Node):
         for k in vars(cfg):
             setattr(cfg, k, float(self.get_parameter(k).value))
         p = self.declare_parameter
-        p("half_length", 1.2)
-        p("half_width", 0.7)
-        p("blocked_radius", 0.5)
+        p("half_length", 1.30)   # Nav2 footprint 1.27 + padding 0.03
+        p("half_width", 0.80)
+        p("blocked_radius", 0.6)
         p("map_frame", "map")
         p("base_frame", "base_footprint")
         self.det = StuckDetector(cfg)
