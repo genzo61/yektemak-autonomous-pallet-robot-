@@ -15,6 +15,7 @@ kapatilir. Sonuclar out_dir'deki dosyalardan okunur:
   nav_result*.yaml   (navigasyon gorevi)  hedef basina basari, sure, varis hatasi
   tasks_result.yaml  (sehpa tasima)       gorev basina basari, sure
   safety.yaml        (tools/safety_check) hedefe varis, en kucuk bosluk, temas
+  fault.yaml         (tools/fault_check)  hata senaryosunun basari olcutu (passed), hedefe varis
   trajectory_*.csv   govde hizalamasi (capraz aci)
   launch.log         [ERROR] satirlari
 Ozet <out>/<name>/summary.yaml ve summary.md'ye yazilir. Hesaplar movera_tasks.trial_metrics'te.
@@ -51,7 +52,12 @@ def trial_result(d):
     navs = sorted(glob.glob(os.path.join(d, "nav_result*.yaml")))
     tasks = read_yaml(os.path.join(d, "tasks_result.yaml"))
     safety = read_yaml(os.path.join(d, "safety.yaml"))
-    if navs:
+    fault = read_yaml(os.path.join(d, "fault.yaml"))
+    if fault:
+        res["goals"] = [{"ok": bool(fault.get("passed")), "time": fault.get("total_s"),
+                         "error": (fault.get("arrival_error_cm") or 0.0) / 100.0}]
+        res["fault"] = {k: fault.get(k) for k in fault if k not in ("events", "goal", "reloc")}
+    elif navs:
         r = read_yaml(navs[0]) or {}
         res["goals"] = [{"ok": bool(g.get("succeeded")), "time": g.get("sim_time_s"),
                          "error": (g.get("arrival_error_cm") or 0.0) / 100.0} for g in r.get("goals", [])]
