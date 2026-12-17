@@ -27,5 +27,6 @@ setup(
         "nav_mission = movera_mapping.nav_mission:main",
         "georef = movera_mapping.georef:main",
         "georef_logger = movera_mapping.georef_logger:main",
+        "zone_server = movera_mapping.zone_server:main",
     ]},
 )

@@ -120,7 +120,7 @@ def tasks(arg, site, cfg_file, localization, out_dir, world_name):
               "localizer": "amcl" if localization == "amcl" else "robot_localization",
               "result_file": os.path.join(out_dir, "tasks_result.yaml")}
     manager = Node(package="movera_tasks", executable="mission_manager", name="mission_manager", output="screen",
-                   remappings=[("odom", "odometry/filtered")], parameters=[params])
+                   remappings=[("odom", "odometry/filtered"), ("cmd_vel", "cmd_vel_dock")], parameters=[params])
     return [TimerAction(period=9.0, actions=spawns), TimerAction(period=30.0, actions=[manager])]
 
 
@@ -180,7 +180,7 @@ def fleet(arg, site, stations, map_yaml, out_dir, world_name):
                 package="movera_tasks", executable="robot_agent", name="robot_agent", output="screen",
                 parameters=[{**sim, **cart_agent_params(cart), **common,
                              "localizer": "amcl" if loc == "amcl" else "robot_localization"}],
-                remappings=[("odom", "odometry/filtered"),
+                remappings=[("odom", "odometry/filtered"), ("cmd_vel", "cmd_vel_dock"),
                             *([] if loc == "amcl" else [("amcl_pose", "localization/pose")]),
                             *[(f"agent/{t}", f"/{name}/agent/{t}") for t in ("task", "cancel", "estop", "hold")]]))
             continue
@@ -246,7 +246,14 @@ def setup(context):
         raise RuntimeError(f"mode: navigation | mapping | tasks | fleet, gelen: {arg('mode')}")
     nav_args = {"map": map_yaml, "localization": localization, **pose,
                 "stations_file": stations,
+                "zones_file": os.path.join(site, "config", f"{NAME}_zones.yaml") if arg("zones") == "true" else "",
                 "monitor_csv": os.path.join(out_dir, f"localization_{localization}.csv")}
+    if arg("mode") == "fleet":
+        # arabanin acil durdurmasi filodan gelir (/<ad>/agent/estop)
+        with open(os.path.join(site, "config", f"{NAME}_fleet.yaml")) as f:
+            fleet_robots = yaml.safe_load(f)["robots"]
+        cart = next(n for n, r in fleet_robots.items() if r["kind"] == "movera_cart")
+        nav_args["estop_topic"] = f"/{cart}/agent/estop"
     actions = [
         *robot(arg, world, pose),
         TimerAction(period=12.0, actions=[Node(
@@ -292,6 +299,8 @@ def rmw_env(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("mode", default_value="navigation", description="navigation | mapping | tasks | fleet"),
+        DeclareLaunchArgument("zones", default_value="true",
+                              description="saha bolgeleri (config/mixed_site_zones.yaml): yasak + hiz bolgeleri"),
         DeclareLaunchArgument("localization", default_value="hybrid", description="hybrid | amcl | gnss"),
         DeclareLaunchArgument("survey", default_value="true", description="mapping: rotayi otomatik sur"),
         DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),

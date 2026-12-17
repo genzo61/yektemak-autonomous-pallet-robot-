@@ -25,6 +25,8 @@ setup(
         "console_scripts": [
             "map_explorer = movera_tasks.map_explorer:main",
             "mission_manager = movera_tasks.mission_manager:main",
+            "command_mux = movera_tasks.command_mux_node:main",
+            "stuck_monitor = movera_tasks.stuck_monitor:main",
             "robot_agent = movera_tasks.robot_agent:main",
             "scan_merger = movera_tasks.scan_merger:main",
             "controller_starter = movera_tasks.controller_starter:main",

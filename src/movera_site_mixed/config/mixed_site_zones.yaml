@@ -1,0 +1,14 @@
+# Saha bolgeleri: movera_mapping zone_server (bkz. movera_mapping/zones.py).
+# Koordinatlar 'map' = dunya = GNSS datumu cercevesinde (m). Bina 0..18 x -9..9, kapi x=18, y=-2.5..2.5.
+keepout:
+  # avluda personelin toplandigi alan: robot girmez, yol etrafindan planlanir
+  - name: yaya toplanma alani
+    rect: [22.0, 0.5, 26.0, 5.5]
+speed:
+  # robot merkezi bolgedeyse hiz yuzdesi; ust uste binen bolgelerde en dusugu gecerli
+  - name: depo ici
+    rect: [0.0, -9.0, 18.0, 9.0]
+    percent: 60
+  - name: kapi gecisi
+    rect: [16.0, -3.5, 21.0, 3.5]
+    percent: 40
