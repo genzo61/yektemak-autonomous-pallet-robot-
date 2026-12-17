@@ -14,7 +14,7 @@ Senaryolar (araba home'dan --goal hedefine gider; hata --trigger_x gecilince ver
   manual       Surerken manuel mod: 3 s elle ileri (cmd_vel_teleop), sonra otonoma donus.
   cmd_loss     Surerken komut zinciri kopar: command_mux surecine SIGSTOP (--hold s), sonra SIGCONT.
                Beklenen: tekerlek bekcisi (planar_drive cmd_timeout) robotu durdurur.
-  stuck        Robotun 2 m onune LiDAR duzleminin (0.24 m) altinda kalan alcak bir engel (0.20 m) konur.
+  stuck        Robotun 3.5 m onune LiDAR duzleminin (0.24 m) altinda kalan alcak bir engel (0.20 m) konur.
                Beklenen: stuck_monitor takilmayi bulur, gecici yasak daire konur, Nav2 etrafindan
                dolanip hedefe varir.
 Olculen (gercek konuma gore): tespit / durma suresi, durma mesafesi, bekleme sirasinda en buyuk
@@ -223,7 +223,7 @@ def main():
                     x, y, yaw = probe.truth
                     req = EntityFactory()
                     req.sdf = LOW_BOX_SDF
-                    req.pose.position.x, req.pose.position.y = x + 2.0 * math.cos(yaw), y + 2.0 * math.sin(yaw)
+                    req.pose.position.x, req.pose.position.y = x + 3.5 * math.cos(yaw), y + 3.5 * math.sin(yaw)
                     req.pose.orientation.z, req.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
                     ok, rep = gz.request(f"/world/{a.world}/create", req, EntityFactory, Boolean, 3000)
                     fired["spawned"] = bool(ok and rep.data)

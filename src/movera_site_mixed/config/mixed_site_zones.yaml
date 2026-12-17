@@ -3,7 +3,7 @@
 keepout:
   # avluda personelin toplandigi alan: robot girmez, yol etrafindan planlanir
   - name: yaya toplanma alani
-    rect: [22.0, 0.5, 26.0, 5.5]
+    rect: [23.5, 1.5, 27.0, 5.5]   # kapidan (x 18.3) ve AVLU_2 yanasmasindan payli uzak
 speed:
   # robot merkezi bolgedeyse hiz yuzdesi; ust uste binen bolgelerde en dusugu gecerli
   - name: depo ici

@@ -82,7 +82,7 @@ Karma saha (`mixed_site_zones.yaml`):
 |---|---|---|
 | Depo içi | hız | %60 |
 | Kapı geçişi | hız | %40 |
-| Yaya toplanma alanı (avlu, 22–26 × 0.5–5.5 m) | yasak | |
+| Yaya toplanma alanı (avlu, 23.5–27 × 1.5–5.5 m) | yasak | |
 
 ## 4. Takılma izleyici (`movera_tasks/stuck_monitor`)
 
@@ -151,7 +151,7 @@ verilir. Ölçümler Gazebo'daki gerçek konuma göredir.
 | `estop` | Sürerken 8 s acil durdurma, sonra kaldırma | durma, beklerken hız < 0.05 m/s, varış |
 | `manual` | Sürerken manuel mod, 3 s elle ileri 0.3 m/s, sonra otonom | elle 0.3–1.5 m, varış |
 | `cmd_loss` | Sürerken `command_mux` süreci 8 s dondurulur (SIGSTOP) | tekerlek bekçisi durdurur, varış |
-| `stuck` | Robotun 2 m önüne 0.15 m yüksekliğinde (LiDAR'ın altında) bir engel konur | takılma tespiti, varış |
+| `stuck` | Avluda (x > 29) robotun 3.5 m önüne 0.20 m yüksekliğinde (LiDAR'ın altında) bir engel konur | takılma tespiti, varış |
 
 SONUCLAR_BURAYA
 
