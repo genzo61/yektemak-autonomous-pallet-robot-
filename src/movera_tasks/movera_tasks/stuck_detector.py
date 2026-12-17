@@ -14,6 +14,8 @@ robot itip kalinca kontrolcunun istedigi hiz da ~0.02 m/s'ye duser.
 """
 
 import math
+
+import numpy as np
 from dataclasses import dataclass, field
 from typing import Optional, Sequence, Tuple
 
@@ -108,3 +110,47 @@ def blocked_point(pose: Pose, direction: float, half_length: float, half_width: 
     x, y, yaw = pose
     a = yaw + direction
     return x + hi * math.cos(a), y + hi * math.sin(a)
+
+
+def motion_direction(vx: float, vy: float, min_speed: float = 0.003) -> Optional[float]:
+    """Govde cercevesinde komut edilen hareketin yonu (robotun ittigi yon); cok kucukse None."""
+    if math.hypot(vx, vy) < min_speed:
+        return None
+    return math.atan2(vy, vx)
+
+
+@dataclass
+class RadiusEscalator:
+    """Ayni yerde tekrar takilinca daire buyur: engelin genisligi bilinmiyor (LiDAR gormuyor)."""
+    base: float = 0.6
+    step: float = 0.3
+    max_radius: float = 1.2
+    near: float = 0.5            # m: onceki olaya bu kadar yakin poz -> ayni yer
+    last: Optional[Tuple[float, float]] = None
+    count: int = 0
+
+    def next(self, pose: Pose) -> float:
+        if self.last is not None and math.hypot(pose[0] - self.last[0], pose[1] - self.last[1]) < self.near:
+            self.count += 1
+        else:
+            self.count = 0
+        self.last = (pose[0], pose[1])
+        return min(self.base + self.step * self.count, self.max_radius)
+
+
+def escape_clear(points, direction: float, distance: float, half_length: float, half_width: float,
+                 margin: float = 0.3, pad: float = 0.05, step: float = 0.05) -> bool:
+    """Govde (donmeden) `direction` yonunde distance + margin kaydirilinca LiDAR noktalarina
+    (govde cercevesi, Nx2) degmiyor mu? Su anki govdenin icindeki noktalar (kendi govdesi,
+    temas) sayilmaz: onlar zaten ayni yerde."""
+    pts = np.asarray(points, dtype=float).reshape(-1, 2)
+    if pts.size == 0:
+        return True
+    hl, hw = half_length + pad, half_width + pad
+    pts = pts[(np.abs(pts[:, 0]) > hl) | (np.abs(pts[:, 1]) > hw)]
+    c, s = math.cos(direction), math.sin(direction)
+    for d in np.arange(step, distance + margin + 1e-9, step):
+        ox, oy = d * c, d * s
+        if np.any((np.abs(pts[:, 0] - ox) <= hl) & (np.abs(pts[:, 1] - oy) <= hw)):
+            return False
+    return True

@@ -151,7 +151,7 @@ verilir. Ölçümler Gazebo'daki gerçek konuma göredir.
 | `estop` | Sürerken 8 s acil durdurma, sonra kaldırma | durma, beklerken hız < 0.05 m/s, varış |
 | `manual` | Sürerken manuel mod, 3 s elle ileri 0.3 m/s, sonra otonom | elle 0.3–1.5 m, varış |
 | `cmd_loss` | Sürerken `command_mux` süreci 8 s dondurulur (SIGSTOP) | tekerlek bekçisi durdurur, varış |
-| `stuck` | Avluda (x > 29) robotun 3.5 m önüne 0.20 m yüksekliğinde (LiDAR'ın altında) bir engel konur | takılma tespiti, varış |
+| `stuck` | Avluda (x > 27) robotun 3.5 m önüne LiDAR düzleminin üstünde asılı bir kiriş (0.28–0.53 m) konur | takılma tespiti, varış |
 
 SONUCLAR_BURAYA
 

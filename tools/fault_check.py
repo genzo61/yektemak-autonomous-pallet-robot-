@@ -14,7 +14,7 @@ Senaryolar (araba home'dan --goal hedefine gider; hata --trigger_x gecilince ver
   manual       Surerken manuel mod: 3 s elle ileri (cmd_vel_teleop), sonra otonoma donus.
   cmd_loss     Surerken komut zinciri kopar: command_mux surecine SIGSTOP (--hold s), sonra SIGCONT.
                Beklenen: tekerlek bekcisi (planar_drive cmd_timeout) robotu durdurur.
-  stuck        Robotun 3.5 m onune LiDAR duzleminin (0.24 m) altinda kalan alcak bir engel (0.20 m) konur.
+  stuck        Robotun 3.5 m onune LiDAR duzleminin (0.24 m) ustunde asili bir kiris (0.28-0.53 m) konur.
                Beklenen: stuck_monitor takilmayi bulur, gecici yasak daire konur, Nav2 etrafindan
                dolanip hedefe varir.
 Olculen (gercek konuma gore): tespit / durma suresi, durma mesafesi, bekleme sirasinda en buyuk
@@ -43,10 +43,12 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
 
 
-LOW_BOX_SDF = """<sdf version='1.9'><model name='low_obstacle'><static>true</static><link name='l'>
-<pose>0 0 0.10 0 0 0</pose>
-<collision name='c'><geometry><box><size>0.4 1.8 0.20</size></box></geometry></collision>
-<visual name='v'><geometry><box><size>0.4 1.8 0.15</size></box></geometry>
+# LiDAR duzleminin (0.24 m) USTUNDE asili kiris (0.28-0.53 m): 2D LiDAR gormez, govde yuzune
+# (0.14-0.40 m) carpar, tekerleklere (ust 0.25 m) degmez. Ornek: raf cikintisi, catal ucu.
+BEAM_SDF = """<sdf version='1.9'><model name='hidden_beam'><static>true</static><link name='l'>
+<pose>0 0 0.405 0 0 0</pose>
+<collision name='c'><geometry><box><size>0.4 1.8 0.25</size></box></geometry></collision>
+<visual name='v'><geometry><box><size>0.4 1.8 0.25</size></box></geometry>
 <material><diffuse>0.8 0.7 0.1 1</diffuse></material></visual></link></model></sdf>"""
 
 
@@ -222,7 +224,7 @@ def main():
                 elif a.scenario == "stuck":
                     x, y, yaw = probe.truth
                     req = EntityFactory()
-                    req.sdf = LOW_BOX_SDF
+                    req.sdf = BEAM_SDF
                     req.pose.position.x, req.pose.position.y = x + 3.5 * math.cos(yaw), y + 3.5 * math.sin(yaw)
                     req.pose.orientation.z, req.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
                     ok, rep = gz.request(f"/world/{a.world}/create", req, EntityFactory, Boolean, 3000)

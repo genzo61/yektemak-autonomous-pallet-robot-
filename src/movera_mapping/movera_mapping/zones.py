@@ -88,9 +88,11 @@ class ZoneMap:
 
     # ------------------------------------------------------------------ gecici engeller
     def add_blocked(self, t: float, x: float, y: float, radius: float, ttl: float, merge: float = 0.3):
-        """Yeni gecici engel; yakinda (merge) bir tane varsa onu buyutup suresini uzatir."""
+        """Yeni gecici engel; merkezi merge'den yakin bir tane varsa onu gunceller (yeni yaricap ve
+        sure). Kaymis merkezler ayri daire olur: engel farkli bir yonde de olabilir."""
         for b in self.blocked:
-            if np.hypot(b.x - x, b.y - y) < merge + b.radius:
+            if np.hypot(b.x - x, b.y - y) < merge:
+                b.x, b.y = x, y
                 b.radius = max(b.radius, radius)
                 b.expires = max(b.expires, t + ttl)
                 return False

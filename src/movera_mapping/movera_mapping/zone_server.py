@@ -2,7 +2,8 @@
 Cekirdek movera_mapping.zones (birim testli).
 
   map                      OccupancyGrid (latched) maske geometrisi icin
-  blocked_zones/add        PointStamped (map): gecici engel (stuck_monitor), blocked_ttl sonra kalkar
+  blocked_zones/add        PointStamped (map): gecici engel (stuck_monitor), point.z > 0 ise yaricap;
+                                 blocked_ttl sonra kalkar
   <speed_in_topic>         SpeedLimit: gorev katmaninin istegi (yuklu %50 vb.)
   ->
   keepout_filter_info      nav2_msgs/CostmapFilterInfo (latched)
@@ -15,7 +16,6 @@ Hiz bolgesi robot merkezinin (map -> base TF) bulundugu yere gore secilir.
 """
 
 import json
-import math
 
 import numpy as np
 import rclpy
@@ -104,7 +104,7 @@ class ZoneServer(Node):
         self.mask_pub.publish(m)
 
     def _on_blocked(self, msg):
-        r = float(self.get_parameter("blocked_radius").value)
+        r = msg.point.z if msg.point.z > 0.0 else float(self.get_parameter("blocked_radius").value)
         ttl = float(self.get_parameter("blocked_ttl").value)
         p = msg.point
         new = self.zones.add_blocked(self.now(), p.x, p.y, r, ttl)

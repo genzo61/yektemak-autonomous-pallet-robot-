@@ -149,13 +149,16 @@ public:
     const double vy = -s * v.X() + c * v.Y();
     const double dt = std::chrono::duration<double>(info.dt).count();
     const double ex = cmd.linear.x - vx, ey = cmd.linear.y - vy, ew = cmd.angular.z - w.Z();
+    // Anti-windup: integral terimi tek basina kuvvet sinirini asamaz (lim = sinir / ki).
+    // Yoksa engele dayaninca integral sisip kuvveti onlarca saniye tavanda tutuyor; o surtunme
+    // donmeyi ve geri gitmeyi de kilitliyordu.
     auto integ = [&](double & acc, double e, double lim) {
         acc = std::clamp(acc + e * dt, -lim, lim);
       };
-    integ(ix_, ex, 0.5); integ(iy_, ey, 0.5); integ(iw_, ew, 0.5);
     const double kp = mass_ / kTau, ki = kp / kTi;
     const double kpw = izz_ / kTau, kiw = kpw / kTi;
     const double amax = 3.0 * mass_, wmax = 6.0 * izz_;   // ivme siniri (engel itmede patlamasin)
+    integ(ix_, ex, amax / ki); integ(iy_, ey, amax / ki); integ(iw_, ew, wmax / kiw);
     const double fx = std::clamp(kp * ex + ki * ix_, -amax, amax);
     const double fy = std::clamp(kp * ey + ki * iy_, -amax, amax);
     const double tz = std::clamp(kpw * ew + kiw * iw_, -wmax, wmax);

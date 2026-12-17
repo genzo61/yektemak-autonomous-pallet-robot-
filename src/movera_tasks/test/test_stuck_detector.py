@@ -1,7 +1,7 @@
 import math
 
-from movera_tasks.stuck_detector import (StuckConfig, StuckDetector, blocked_point, path_direction,
-                                        rect_distance)
+from movera_tasks.stuck_detector import (RadiusEscalator, StuckConfig, StuckDetector, blocked_point,
+                                        escape_clear, motion_direction, path_direction, rect_distance)
 
 
 def feed(d, t0, t1, pose, active, step=0.25):
@@ -67,3 +67,31 @@ def test_blocked_disc_clears_corners():
         x, y = blocked_point((0.0, 0.0, 0.0), d, 1.3, 0.8, radius=0.6, gap=0.1)
         assert rect_distance(x, y, 1.3, 0.8) >= 0.7 - 1e-6
         assert rect_distance(x, y, 1.3, 0.8) <= 0.7 + 1e-3     # gereksiz uzak degil
+
+
+def test_motion_direction():
+    assert math.isclose(motion_direction(0.02, 0.0), 0.0)
+    assert math.isclose(motion_direction(0.0, -0.05), -math.pi / 2)
+    assert motion_direction(0.001, 0.001) is None
+
+
+def test_radius_grows_at_same_place():
+    e = RadiusEscalator(base=0.6, step=0.3, max_radius=1.5, near=0.5)   # varsayilan tavan 1.2
+    assert e.next((10.0, 0.0, 0.0)) == 0.6
+    assert math.isclose(e.next((10.1, 0.0, 0.0)), 0.9)
+    assert math.isclose(e.next((10.2, 0.1, 0.0)), 1.2)
+    assert math.isclose(e.next((10.2, 0.1, 0.0)), 1.5)
+    assert math.isclose(e.next((10.2, 0.1, 0.0)), 1.5)     # tavan
+    assert e.next((14.0, 0.0, 0.0)) == 0.6                   # baska yer: bastan
+
+
+def test_escape_clear():
+    # arkada 2 m bos, 1.6 m'de duvar
+    wall = [(-1.6, y / 10.0) for y in range(-10, 11)]
+    assert not escape_clear(wall, math.pi, 0.4, 1.3, 0.8, margin=0.3)     # 1.3+0.7+0.05 > 1.6
+    assert escape_clear(wall, math.pi, 0.2, 1.3, 0.8, margin=0.0)
+    assert escape_clear(wall, 0.0, 0.4, 1.3, 0.8)                          # ileri: duvar arkada
+    assert escape_clear([], math.pi, 0.4, 1.3, 0.8)
+    assert escape_clear([(0.5, 0.0)], math.pi, 0.4, 1.3, 0.8)             # govde icindeki nokta sayilmaz
+    # yana kacis: sol tarafta 1.2 m'de direk
+    assert not escape_clear([(0.0, 1.2)], math.pi / 2, 0.4, 1.3, 0.8)
