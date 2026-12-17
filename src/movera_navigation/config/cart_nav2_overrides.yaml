@@ -201,3 +201,81 @@ velocity_smoother:
     max_accel: [0.6, 0.5, 0.8]
     max_decel: [-0.8, -0.6, -1.0]
     deadband_velocity: [0.0, 0.0, 0.0]
+
+# Guvenlik katmani (safety:=true, varsayilan): planlayicidan bagimsiz son kontrol.
+# Hiz zinciri: controller -> velocity_smoother -> cmd_vel_smoothed -> collision_monitor -> cmd_vel.
+# Kaynak birlesik /scan (iki capraz LiDAR, 360 derece); yukluyken tasinan sehpanin ayaklari
+# scan_merger'da zaten cikarilir. Gorev yoneticisinin yanasma komutlari dogrudan cmd_vel'e gider
+# (monitor yalniz gelen komut oldugunda yayinlar); sehpa altina girmeden once altinin bos oldugu
+# ayrica kontrol edilir. Alanlar base_footprint'te, govde onden-arkadan simetrik oldugu icin simetrik.
+collision_monitor:
+  ros__parameters:
+    use_sim_time: true
+    base_frame_id: "base_footprint"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"
+    cmd_vel_out_topic: "cmd_vel"
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.5
+    source_timeout: 1.0             # tarama 1 s gelmezse dur (LiDAR dusmesi)
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons: ["FootprintApproach", "PolygonStop", "PolygonSlow"]
+    FootprintApproach:              # guncel ayak izi (bos / yuklu) hiz yonunde simule edilir:
+      type: "polygon"               # carpismaya 1.5 s'den az kaldiysa hiz o sureye gore kisilir
+      action_type: "approach"
+      footprint_topic: "local_costmap/published_footprint"
+      time_before_collision: 1.5
+      simulation_time_step: 0.1
+      min_points: 4
+      visualize: false
+      enabled: true
+    PolygonStop:                    # son care: bos govde (2.4 x 1.4) + 10 cm icinde engel varsa dur.
+      type: "polygon"               # Hareket yonundeki engeli FootprintApproach carpismaya kalan sureye
+      points: "[[1.30, 0.80], [1.30, -0.80], [-1.30, -0.80], [-1.30, 0.80]]"   # gore durdurur.
+      action_type: "stop"           # Daha genis kutu raf koridorunda hafif donuk arabanin kosesini
+      min_points: 4                 # rafa degdirip araci kilitliyordu ('dur' tum hareketi keser,
+      visualize: true               # araba geri de donemez). Yukluyken sehpa ayaklari kutusu
+      polygon_pub_topic: "polygon_stop"   # (+-1.47 x +-1.07) taramadan zaten cikarilir.
+      enabled: true
+    PolygonSlow:                    # hiza bagli: yalniz gidis yonune 1.2 m uzanir, yanda 0.4 m pay.
+      type: "velocity_polygon"      # Durur, doner ya da yavas (< 0.25 m/s) giderken yok: dar
+      action_type: "slowdown"       # koridorda ve donuste rafa yakinlik araci yavaslatmaz.
+      slowdown_ratio: 0.5
+      min_points: 4
+      visualize: true
+      polygon_pub_topic: "polygon_slowdown"
+      enabled: true
+      holonomic: true               # hiz = |(vx, vy)|, yon = atan2(vy, vx)
+      velocity_polygons: ["forward", "backward", "other"]
+      forward:                      # ileri (+-40 derece)
+        points: "[[2.40, 1.10], [2.40, -1.10], [-1.30, -1.10], [-1.30, 1.10]]"
+        linear_min: 0.25
+        linear_max: 2.0
+        theta_min: -2.0
+        theta_max: 2.0
+        direction_start_angle: -0.70
+        direction_end_angle: 0.70
+      backward:                     # geri (180 +- 40 derece)
+        points: "[[1.30, 1.10], [1.30, -1.10], [-2.40, -1.10], [-2.40, 1.10]]"
+        linear_min: 0.25
+        linear_max: 2.0
+        theta_min: -2.0
+        theta_max: 2.0
+        direction_start_angle: 2.44
+        direction_end_angle: -2.44
+      other:                        # yavas, yerinde donus, yanal: govde icinde bos alan (yavaslama
+        points: "[[0.10, 0.10], [0.10, -0.10], [-0.10, -0.10], [-0.10, 0.10]]"   # yok; kapsanmayan
+        linear_min: 0.0             # hiz icin uyari basilmasin)
+        linear_max: 2.0
+        theta_min: -2.0
+        theta_max: 2.0
+        direction_start_angle: -3.1416
+        direction_end_angle: 3.1416
+    observation_sources: ["scan"]
+    scan:
+      type: "scan"
+      topic: "scan"
+      min_height: 0.0
+      max_height: 2.0
+      enabled: true

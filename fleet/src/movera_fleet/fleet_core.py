@@ -43,7 +43,13 @@ REJECT_STATUS = {
     "PICK_EMPTY": 409, "DROP_OCCUPIED": 409, "STATION_RESERVED": 409, "PALLET_MISMATCH": 409,
     "OVERWEIGHT": 409, "DUPLICATE_EXTERNAL_REF": 409, "MODE_CONFLICT": 409,
     "ORDER_FINISHED": 409, "ROBOT_STILL_LOADED": 409, "ALARM_RESOLVED": 409, "NOT_FOUND": 404,
+    "LOAD_MISMATCH": 422, "LOAD_TYPE_UNSUPPORTED": 422,
 }
+
+# Yuk tipleri: palet (eski robot, catal/kaldirma) ve sehpa (MOVERA Cart, 4 ayakli yuk sehpasi).
+# Istasyon bir yuk tipine aittir; robot tasiyabildigi tiplerin listesini tasir.
+LOAD_TYPES = ("pallet", "stand")
+DEFAULT_LOAD = "pallet"
 
 # Gorev hata kodlari (serbest metin yerine)
 FAILURE_CODES = ("PICK_FAILED", "DROP_FAILED", "NAV_FAILED", "CANCELLED_BY_OPERATOR",
@@ -91,6 +97,7 @@ class Station:
     pallet: str | None = None      # istasyondaki palet
     reserved_by: str | None = None  # bu istasyonu kullanacak gorev id
     since: float = 0.0                 # palet bu istasyona ne zaman geldi
+    load: str = DEFAULT_LOAD           # istasyondaki yuk tipi (LOAD_TYPES)
 
     @property
     def zone(self):
@@ -176,6 +183,7 @@ class Robot:
     gnss: dict | None = None   # RTK durumu (liman senaryosu)
     autopilot: dict | None = None   # Pixhawk modu / arm / EKF (autopilot:=ardupilot)
     payload_kg: float | None = None  # robot profilinden; None = sinirsiz
+    load_types: list = field(default_factory=lambda: [DEFAULT_LOAD])  # tasiyabildigi yuk tipleri
 
 
 @dataclass
@@ -197,7 +205,8 @@ class FleetCore:
                  initial_pallets: dict[str, str], wait_points: dict[str, list],
                  config: FleetConfig = FleetConfig(), clock=time.time, wall_clock=time.time,
                  capacities: dict[str, float] | None = None, mode: str = "manual",
-                 store=None, resume_dispatch_on_restore: bool = False, resume_timeout: float = 60.0):
+                 store=None, resume_dispatch_on_restore: bool = False, resume_timeout: float = 60.0,
+                 load_types: dict[str, list[str]] | None = None):
         # Kalicilik (opsiyonel): store yoksa bugunku gibi bellekte calisir
         self.store = store
         self._depth = 0
@@ -211,7 +220,11 @@ class FleetCore:
         self.clock = clock              # sim zamani (ROS saati): zaman asimlari, bekleme sureleri
         self.wall_clock = wall_clock    # duvar saati: ERP teslim saatleri (deadline)
         self.cfg = config
-        self.stations = {n: Station(n, s["x"], s["y"], s["yaw"], s["type"]) for n, s in stations.items()}
+        self.stations = {n: Station(n, s["x"], s["y"], s["yaw"], s["type"], load=s.get("load", DEFAULT_LOAD))
+                         for n, s in stations.items()}
+        for st in self.stations.values():
+            if st.load not in LOAD_TYPES:
+                raise ValueError(f"{st.name}: gecersiz yuk tipi {st.load}")
         self.pallets: dict[str, Pallet] = {}
         # Yaml'daki ilk paletler sadece ilk acilista (kalici kayit bossa) gecerli
         if store is None or store.is_empty():
@@ -219,8 +232,13 @@ class FleetCore:
                 if st in self.stations:
                     self.pallets[pallet] = Pallet(pallet)
                     self._put_pallet(pallet, st)
-        self.robots = {n: Robot(n, home, payload_kg=(capacities or {}).get(n))
+        self.robots = {n: Robot(n, home, payload_kg=(capacities or {}).get(n),
+                                load_types=list((load_types or {}).get(n) or [DEFAULT_LOAD]))
                        for n, home in robots.items()}
+        for r in self.robots.values():
+            bad = [x for x in r.load_types if x not in LOAD_TYPES]
+            if bad:
+                raise ValueError(f"{r.name}: gecersiz yuk tipi {bad}")
         self.wait_points = wait_points
         self.tasks: dict[str, Task] = {}
         self.order: list[str] = []
@@ -355,6 +373,10 @@ class FleetCore:
     def _can_carry(self, r: Robot, weight):
         return weight is None or r.payload_kg is None or weight <= r.payload_kg
 
+    @staticmethod
+    def _handles(r: Robot, load):
+        return load in r.load_types
+
     # ------------------------------------------------------------------ gorevler
     def create_transport(self, pick, drop, robot=None, source="operator"):
         """Eski arayuz: (gorev, hata metni)."""
@@ -428,6 +450,14 @@ class FleetCore:
                              {"task_id": sp.reserved_by or sd.reserved_by})
         if robot and robot not in self.robots:
             return Rejection("UNKNOWN_ROBOT", f"bilinmeyen robot: {robot}", "robot")
+        if sp.load != sd.load:
+            return Rejection("LOAD_MISMATCH", f"{pick} {sp.load} istasyonu, {drop} {sd.load} istasyonu",
+                             "drop", {"pick_load": sp.load, "drop_load": sd.load})
+        fleet = [self.robots[robot]] if robot else list(self.robots.values())
+        if not any(self._handles(r, sp.load) for r in fleet):
+            return Rejection("LOAD_TYPE_UNSUPPORTED",
+                             f"{robot} {sp.load} tasiyamaz" if robot else f"filoda {sp.load} tasiyan robot yok",
+                             "robot" if robot else "pick", {"load_type": sp.load})
         pallet = pallet or {}
         if pallet.get("id") and pallet["id"] != sp.pallet:
             return Rejection("PALLET_MISMATCH", f"{pick} istasyonundaki palet {sp.pallet}, "
@@ -436,7 +466,7 @@ class FleetCore:
         if weight is None:
             weight = self.pallet_weight(sp.pallet)
         if weight is not None:
-            fleet = [self.robots[robot]] if robot else list(self.robots.values())
+            fleet = [r for r in fleet if self._handles(r, sp.load)]
             if not any(self._can_carry(r, weight) for r in fleet):
                 caps = [r.payload_kg for r in fleet if r.payload_kg is not None]
                 return Rejection("OVERWEIGHT", f"palet {weight:.0f} kg, robot kapasitesi yetersiz",
@@ -651,12 +681,12 @@ class FleetCore:
                     out.append(self._assign(t, r))
                 continue
             weight = self.pallet_weight(t.pallet_id)
+            sp = self.stations[t.pick]
             cands = [r for r in self.robots.values() if self.robot_available(r)
                      and (not t.requested_robot or r.name == t.requested_robot)
-                     and self._can_carry(r, weight)]
+                     and self._handles(r, sp.load) and self._can_carry(r, weight)]
             if not cands:
                 continue
-            sp = self.stations[t.pick]
             r = min(cands, key=lambda r: math.hypot(r.x - sp.x, r.y - sp.y))
             out.append(self._assign(t, r))
         return out
@@ -666,6 +696,7 @@ class FleetCore:
         r.task_id = t.id
         msg = {"id": t.id, "kind": t.kind}
         if t.kind == "transport":
+            msg["load_type"] = self.stations[t.pick].load
             for key in ("pick", "drop"):
                 s = self.stations[getattr(t, key)]
                 msg[key] = s.name
@@ -870,7 +901,7 @@ class FleetCore:
         now = self.clock()  # noqa: F841
         # Sevkiyat: tir paleti alip goturur, yeni mal ile mal kabule geri getirir
         for s in self._full("outbound", self.cfg.auto_ship_time):
-            free_in = self._free("inbound")
+            free_in = [d for d in self._free("inbound") if d.load == s.load]
             if free_in:
                 dst = free_in[0]
                 self.sim_actions.append({"op": "move_pallet", "pallet": s.pallet,
@@ -890,10 +921,12 @@ class FleetCore:
                  ("storage", "production", 0.0),
                  ("inbound", "storage", 0.0)]
         for src, dst, age in flows:
-            full, free = self._full(src, age), self._free(dst)
-            if full and free:
-                self.create_transport(full[0].name, free[0].name, source="auto")
-                return
+            free = self._free(dst)
+            for f in self._full(src, age):      # ayni yuk tipindeki bos hedefe
+                d = next((d for d in free if d.load == f.load), None)
+                if d:
+                    self.create_transport(f.name, d.name, source="auto")
+                    return
 
     # ------------------------------------------------------------------ kalicilik
     MEMORY_TASKS_MAX = 1000     # store varken bellekte tutulan en fazla gorev (bitenler budanir)

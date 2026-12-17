@@ -2,7 +2,7 @@
 """MOVERA Cart RViz izleme gorunumunu uretir: src/movera_navigation/rviz/movera_cart.rviz.
 
 Gorunum uc sahada ortak (kapali / acik / karma, mapping / navigation / tasks): harita, birlesik ve
-ham LiDAR, costmap'ler, plan, ayak izi, AMCL parcaciklari, hakemin fuzyon pozu, RTK, gorev durum
+ham LiDAR, costmap'ler, plan, ayak izi, guvenlik alanlari, AMCL parcaciklari, hakemin fuzyon pozu, RTK, gorev durum
 yazisi (movera_tasks status_marker) ve sehpa algilama isaretleri. Gelmeyen konu bos kalir.
 Calistirma: python3 tools/generate_cart_rviz.py
 """
@@ -55,6 +55,8 @@ displays = [
                    gmap("Yerel costmap", "/local_costmap/costmap", "costmap", 0.5, True, "/local_costmap/costmap_updates"),
                    path("Global plan", "/plan", "25; 255; 0"),
                    poly("Ayak izi (yerel)", "/local_costmap/published_footprint", "255; 255; 0")]),
+    group("Guvenlik (collision_monitor)", [poly("Dur alani", "/polygon_stop", "255; 0; 0"),
+                                           poly("Yavasla alani", "/polygon_slowdown", "255; 170; 0")]),
     group("Konumlama", [
         {"Class": "nav2_rviz_plugins/ParticleCloud", "Name": "AMCL parcaciklari", "Enabled": True, "Value": True,
          "Topic": topic("/particle_cloud", "Best Effort"), "Color": "0; 180; 0", "Alpha": 1, "Shape": "Arrow (Flat)", "Min Arrow Length": 0.1, "Max Arrow Length": 0.3},

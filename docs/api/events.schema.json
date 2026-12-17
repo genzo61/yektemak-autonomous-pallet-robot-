@@ -303,6 +303,17 @@
             "number",
             "null"
           ]
+        },
+        "load_types": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "pallet",
+              "stand"
+            ]
+          },
+          "description": "Tasiyabildigi yuk tipleri (pallet: palet robotu, stand: MOVERA Cart)"
         }
       }
     },
@@ -487,6 +498,14 @@
             "number",
             "null"
           ]
+        },
+        "load": {
+          "type": "string",
+          "enum": [
+            "pallet",
+            "stand"
+          ],
+          "description": "Istasyondaki yuk tipi"
         }
       }
     },

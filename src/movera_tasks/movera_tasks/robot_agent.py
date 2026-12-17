@@ -38,11 +38,15 @@ class RobotAgent(MissionManager):
         p("battery_idle_per_s", 0.004)    # %/s
         p("battery_charge_per_s", 0.6)    # %/s (sarjdayken)
         p("zone_release_distance", 4.0)   # m
+        # true (liman, sadece RTK): RTK yokken dur, RTK kalitesine gore yavasla.
+        # false (hibrit konumlama): kapali alanda RTK'nin olmamasi normaldir, konumu hakem verir.
+        p("rtk_required", True)
         # localizer parametresi (amcl | map_server) MissionManager'da bildirilir
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.name = g("robot_name")
         self.bat_m, self.bat_idle, self.bat_charge = g("battery_per_meter"), g("battery_idle_per_s"), g("battery_charge_per_s")
         self.release_dist = g("zone_release_distance")
+        self.rtk_required = bool(g("rtk_required"))
 
         self.battery = 100.0
         self.estop = False
@@ -152,7 +156,7 @@ class RobotAgent(MissionManager):
             return
         prev = self.gnss["mode"] if self.gnss else None
         self.gnss = q
-        f = self.GNSS_SPEED.get(q.get("mode"), 0.0)
+        f = self.GNSS_SPEED.get(q.get("mode"), 0.0) if self.rtk_required else 1.0
         if f != self.gnss_factor:
             self.gnss_factor = f
             self.publish_speed(self.base_speed)
@@ -244,7 +248,7 @@ class RobotAgent(MissionManager):
         return self.sim_now() - t0
 
     def gnss_lost(self):
-        return self.gnss is not None and self.gnss.get("mode") == "NONE"
+        return self.rtk_required and self.gnss is not None and self.gnss.get("mode") == "NONE"
 
     def nav_paused(self):
         return self.estop or self.hold or self.gnss_lost()

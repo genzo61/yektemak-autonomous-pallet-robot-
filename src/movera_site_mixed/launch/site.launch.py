@@ -28,10 +28,21 @@ Yuk tasima (mode:=tasks): config/mixed_site_tasks.yaml'daki sehpalar sahaya konu
 yoneticisi (movera_tasks mission_manager, load_type=stand) her gorevde sehpanin onune gider,
 LiDAR ile olcer, altina girer, kaldirir, tasir, birakir ve cikar. Sonuc: out_dir/tasks_result.yaml
   ros2 launch movera_site_mixed site.launch.py mode:=tasks
+
+Karma filo (mode:=fleet): ayni sahada eski palet robotu (robot1, namespace /robot1, cerceveler
+robot1/...) ve MOVERA Cart (cart1, namespace'siz). Ikisi de hibrit konumlama ve robot_agent ile
+filo backend'ine (fleet/, REST API v2 127.0.0.1:8091) baglanir; filo siparisi alma istasyonunun
+yuk tipine (pallet | stand) gore uygun robota atar. Duzen: config/mixed_site_fleet.yaml.
+  ros2 launch movera_site_mixed site.launch.py mode:=fleet                # + ornek siparisler
+  ros2 launch movera_site_mixed site.launch.py mode:=fleet orders:=false  # siparisleri API'den sen ver
+Siparis istemcisi (order_client) API anahtarini out_dir/api_key'den okur; sonuc
+out_dir/fleet_result.yaml, son satir FLEET_DEMO_DONE.
 """
 
+import hashlib
 import math
 import os
+import secrets
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -100,12 +111,7 @@ def tasks(arg, site, cfg_file, localization, out_dir, world_name):
     with open(os.path.join(get_package_share_directory("movera_description"), "config", "cart",
                            "movera_cart.yaml")) as f:
         cart = yaml.safe_load(f)
-    stand_sdf = os.path.join(get_package_share_directory("movera_gazebo"), "models", "movera_cart_stand",
-                             "model.sdf")
-    spawns = [ExecuteProcess(cmd=["ros2", "run", "ros_gz_sim", "create", "-world", world_name, "-file", stand_sdf,
-                                  "-name", name, "-x", str(x), "-y", str(y), "-z", "0.005",
-                                  "-Y", str(math.radians(yaw))], output="log")
-              for name, (x, y, yaw) in t.get("stands", {}).items()]
+    spawns = stand_spawns(t, world_name)
     params = {"use_sim_time": True, **cart_agent_params(cart),
               "home": [float(v) for v in t["home"]],
               "station_names": list(t["stations"]),
@@ -116,6 +122,106 @@ def tasks(arg, site, cfg_file, localization, out_dir, world_name):
     manager = Node(package="movera_tasks", executable="mission_manager", name="mission_manager", output="screen",
                    remappings=[("odom", "odometry/filtered")], parameters=[params])
     return [TimerAction(period=9.0, actions=spawns), TimerAction(period=30.0, actions=[manager])]
+
+
+def stand_spawns(t, world_name):
+    stand_sdf = os.path.join(get_package_share_directory("movera_gazebo"), "models", "movera_cart_stand",
+                             "model.sdf")
+    return [ExecuteProcess(cmd=["ros2", "run", "ros_gz_sim", "create", "-world", world_name, "-file", stand_sdf,
+                                "-name", name, "-x", str(x), "-y", str(y), "-z", "0.005",
+                                "-Y", str(math.radians(yaw))], output="log")
+            for name, (x, y, yaw) in t.get("stands", {}).items()]
+
+
+def demo_api_key(out_dir):
+    """Tek kullanimlik demo anahtari: ozeti api_keys.yaml'a (filo), kendisi api_key'e (istemci)."""
+    key = secrets.token_urlsafe(24)
+    keys_file, key_file = os.path.join(out_dir, "api_keys.yaml"), os.path.join(out_dir, "api_key")
+    for path, text in ((keys_file, yaml.safe_dump({"keys": [{"name": "demo-erp", "role": "operator",
+                                                              "sha256": hashlib.sha256(key.encode()).hexdigest()}]})),
+                       (key_file, key + "\n")):
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            f.write(text)
+    return keys_file, key_file
+
+
+def fleet(arg, site, stations, map_yaml, out_dir, world_name):
+    """Karma filo: robot1 (palet, eski robot) + cart1 (sehpa, MOVERA Cart) + filo backend'i + kopru."""
+    from movera_fleet_bridge.launch_helpers import fleet_actions
+    from movera_tasks.robot_profile import agent_params, cart_agent_params, load_profile, payload_kg
+    fleet_file = os.path.join(site, "config", f"{NAME}_fleet.yaml")
+    with open(fleet_file) as f:
+        cfg = yaml.safe_load(f)
+    with open(os.path.join(site, "config", f"{NAME}_tasks.yaml")) as f:
+        tasks_cfg = yaml.safe_load(f)
+    with open(os.path.join(get_package_share_directory("movera_description"), "config", "cart",
+                           "movera_cart.yaml")) as f:
+        cart = yaml.safe_load(f)
+    st = cfg["stations"]
+    robots = cfg["robots"]
+    pallet_sdf = os.path.join(get_package_share_directory("movera_gazebo"), "models", "movera_pallet", "model.sdf")
+    spawns = stand_spawns(tasks_cfg, world_name) + [
+        ExecuteProcess(cmd=["ros2", "run", "ros_gz_sim", "create", "-world", world_name, "-file", pallet_sdf,
+                            "-name", pid, "-x", str(st[s]["x"]), "-y", str(st[s]["y"]), "-z", "0.0",
+                            "-Y", str(st[s]["yaw"])], output="log")
+        for s, pid in cfg["initial_pallets"].items() if st[s].get("load", "pallet") == "pallet"]
+    actions = [TimerAction(period=9.0, actions=spawns)]
+    sim = {"use_sim_time": True}
+    loc = arg("localization")
+    capacities, agents = {}, []
+    for name, r in robots.items():
+        h = st[r["home"]]
+        home = [float(h["x"]), float(h["y"]), float(h["yaw"])]
+        common = {"robot_name": name, "home": home, "rtk_required": loc == "gnss"}
+        if r["kind"] == "movera_cart":
+            capacities[name] = float(cart.get("payload_kg") or 0.0)
+            # Araba namespace'siz calisir; sadece filo konulari /<ad>/agent/... altina baglanir
+            agents.append(Node(
+                package="movera_tasks", executable="robot_agent", name="robot_agent", output="screen",
+                parameters=[{**sim, **cart_agent_params(cart), **common,
+                             "localizer": "amcl" if loc == "amcl" else "robot_localization"}],
+                remappings=[("odom", "odometry/filtered"),
+                            *([] if loc == "amcl" else [("amcl_pose", "localization/pose")]),
+                            *[(f"agent/{t}", f"/{name}/agent/{t}") for t in ("task", "cancel", "estop", "hold")]]))
+            continue
+        prof = load_profile(r.get("profile", "small"))
+        capacities[name] = payload_kg(prof) or 0.0
+        pose = {"x": str(home[0]), "y": str(home[1]), "yaw": str(home[2])}
+        actions += [
+            TimerAction(period=6.0, actions=[include(
+                "movera_gazebo", "spawn_robot.launch.py",
+                {"ns": name, "color": r.get("color", "Blue"), "lidar_layout": "front_rear",
+                 "profile": prof["name"], "odom_source": "drift", **pose})]),
+            TimerAction(period=20.0, actions=[include(
+                "movera_navigation", "robot_navigation.launch.py",
+                {"ns": name, **pose, "localization": loc, "lidar_layout": "front_rear", "profile": prof["name"],
+                 "odom_source": "drift", "map": map_yaml, "stations_file": stations,
+                 "monitor_csv": os.path.join(out_dir, f"localization_{name}.csv") if loc == "hybrid" else ""})]),
+        ]
+        agents.append(Node(
+            package="movera_tasks", executable="robot_agent", name="robot_agent", namespace=name, output="screen",
+            parameters=[{**sim, **agent_params(prof, "front_rear")},
+                        os.path.join(get_package_share_directory("movera_fleet_bridge"), "config", "agent.yaml"),
+                        {**common, "localizer": "map_server" if loc == "gnss" else "amcl"}],
+            remappings=[("amcl_pose", "localization/pose")] if loc == "hybrid" else []))
+    keys_file, key_file = demo_api_key(out_dir)
+    settings = {
+        "stations_file": fleet_file, "homes": [robots[n]["home"] for n in robots],
+        "load_types": {n: list(r["load_types"]) for n, r in robots.items()},
+        "robot_payload_kg": {n: c for n, c in capacities.items() if c > 0},
+        "wait_points": cfg.get("wait_points", {}), "mode": "manual", "fresh_db": True,
+        "db_path": os.path.join(out_dir, "fleet.db"), "api_keys_file": keys_file,
+        "api_port": int(arg("api_port")), "insights": False,
+        "events_file": os.path.join(out_dir, "webhooks.yaml"),
+    }
+    actions += fleet_actions(settings, list(robots), "mixed_building")
+    actions.append(TimerAction(period=40.0, actions=agents))
+    if arg("orders").lower() == "true":
+        actions.append(TimerAction(period=45.0, actions=[Node(
+            package="movera_fleet_bridge", executable="order_client", name="order_client", output="screen",
+            arguments=["--url", f"http://127.0.0.1:{arg('api_port')}", "--key-file", key_file,
+                       "--orders", fleet_file, "--out", os.path.join(out_dir, "fleet_result.yaml")])]))
+    return actions
 
 
 def setup(context):
@@ -136,8 +242,8 @@ def setup(context):
 
     if arg("mode") == "mapping":
         return [*robot(arg, world, pose), *mapping(arg, route_file, stations, out_dir)]
-    if arg("mode") not in ("navigation", "tasks"):
-        raise RuntimeError(f"mode: navigation | mapping | tasks, gelen: {arg('mode')}")
+    if arg("mode") not in ("navigation", "tasks", "fleet"):
+        raise RuntimeError(f"mode: navigation | mapping | tasks | fleet, gelen: {arg('mode')}")
     nav_args = {"map": map_yaml, "localization": localization, **pose,
                 "stations_file": stations,
                 "monitor_csv": os.path.join(out_dir, f"localization_{localization}.csv")}
@@ -149,7 +255,9 @@ def setup(context):
             parameters=[{**sim, "csv": os.path.join(out_dir, f"trajectory_{localization}.csv")}])]),
         TimerAction(period=12.0, actions=[include("movera_navigation", "cart_navigation.launch.py", nav_args)]),
     ]
-    if arg("mode") == "tasks":
+    if arg("mode") == "fleet":
+        actions += fleet(arg, site, stations, map_yaml, out_dir, "movera_mixed_site")
+    elif arg("mode") == "tasks":
         actions += tasks(arg, site, os.path.join(site, "config", f"{NAME}_tasks.yaml"), localization, out_dir,
                          "movera_mixed_site")
     elif arg("mission").lower() == "true":
@@ -183,7 +291,7 @@ def rmw_env(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("mode", default_value="navigation", description="navigation | mapping | tasks"),
+        DeclareLaunchArgument("mode", default_value="navigation", description="navigation | mapping | tasks | fleet"),
         DeclareLaunchArgument("localization", default_value="hybrid", description="hybrid | amcl | gnss"),
         DeclareLaunchArgument("survey", default_value="true", description="mapping: rotayi otomatik sur"),
         DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),
@@ -193,6 +301,8 @@ def generate_launch_description():
         DeclareLaunchArgument("map", default_value="", description="bos = sahanin uretilmis haritasi"),
         DeclareLaunchArgument("mission", default_value="true", description="gorev noktalarini gez"),
         DeclareLaunchArgument("out_dir", default_value="~/.ros/movera_mixed_site"),
+        DeclareLaunchArgument("orders", default_value="true", description="fleet: ornek siparisleri API'den ver"),
+        DeclareLaunchArgument("api_port", default_value="8091", description="fleet: filo REST API portu"),
         DeclareLaunchArgument("rmw", default_value="cyclonedds", description="cyclonedds | fastrtps"),
         SetEnvironmentVariable("OPENBLAS_NUM_THREADS", "1"),
         SetEnvironmentVariable("OMP_NUM_THREADS", "1"),

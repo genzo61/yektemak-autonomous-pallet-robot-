@@ -2128,6 +2128,8 @@ components:
           - STATION_RESERVED
           - PALLET_MISMATCH
           - OVERWEIGHT
+          - LOAD_MISMATCH
+          - LOAD_TYPE_UNSUPPORTED
           - DUPLICATE_EXTERNAL_REF
           - IDEMPOTENCY_KEY_REUSED
           - ORDER_FINISHED
@@ -3596,6 +3598,15 @@ components:
           - type: number
           - type: 'null'
           title: Payload Kg
+        load_types:
+          items:
+            type: string
+            enum:
+            - pallet
+            - stand
+          type: array
+          title: Load Types
+          description: 'Tasiyabildigi yuk tipleri: pallet (palet robotu), stand (MOVERA Cart yuk sehpasi)'
       type: object
       required:
       - name
@@ -3615,6 +3626,7 @@ components:
       - gnss
       - autopilot
       - payload_kg
+      - load_types
       title: Robot
     RobotAnomaly:
       properties:
@@ -3804,6 +3816,13 @@ components:
           - type: string
           - type: 'null'
           title: Zone
+        load:
+          type: string
+          enum:
+          - pallet
+          - stand
+          title: Load
+          description: Istasyondaki yuk tipi; siparisi yalniz bu tipi tasiyan robotlar alir
         x:
           type: number
           title: X
@@ -3829,6 +3848,7 @@ components:
       - erp_location
       - type
       - zone
+      - load
       - x
       - y
       - yaw

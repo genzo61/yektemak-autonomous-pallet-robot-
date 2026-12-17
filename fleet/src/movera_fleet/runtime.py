@@ -80,6 +80,9 @@ class FleetRuntime:
         clock = self.bridge_clock if s.clock == "bridge" else time.time
         robots = dict(zip(s.robots, s.homes, strict=False))
         payload = float(s.payload_kg)
+        # Robot basina kapasite (karma filo) yoksa ortak profil kapasitesi
+        capacities = {r: float(s.robot_payload_kg.get(r, payload)) for r in robots}
+        capacities = {r: c for r, c in capacities.items() if c > 0}
 
         self.events_cfg = load_events_config(os.path.expanduser(s.events_file or DEFAULT_EVENTS))
         db = self._open_db(s.db_path, s.fresh_db, [x.name for x in self.events_cfg.subscribers])
@@ -91,11 +94,12 @@ class FleetRuntime:
             cfg,
             clock,
             wall_clock=time.time,
-            capacities={r: payload for r in robots} if payload > 0 else None,
+            capacities=capacities or None,
             mode=s.mode,
             store=db,
             resume_dispatch_on_restore=s.resume_dispatch_on_restore,
             resume_timeout=s.resume_timeout,
+            load_types=s.load_types or None,
         )
         if s.auto_start:
             self.core.set_auto(True)

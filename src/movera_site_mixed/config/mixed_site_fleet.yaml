@@ -1,0 +1,56 @@
+# Karma filo (site.launch.py mode:=fleet): palet robotu (eski robot, robot1) + MOVERA Cart (cart1)
+# ayni sahada. Filo backend'i (fleet/) bu dosyayi istasyon duzeni olarak okur (stations_file);
+# robots ve orders bolumleri launch'a ve siparis istemcisine aittir.
+#
+# Cerceve: map = dunya = GNSS datumu. Istasyon pozu = yuk merkezi; yon = robotun yukun altina
+# girdigi yon. 'load': istasyondaki yuk tipi (pallet | stand, yoksa pallet). Filo bir siparisi
+# yalniz alma istasyonundaki yuk tipini tasiyabilen robota atar.
+#
+# Bolge kilidi: inbound / outbound tipli istasyonlarda (palet robotu) filo kilidi ve bekleme
+# noktasi vardir. Sehpa istasyonlari (buffer / yard) kilitsizdir; iki robotun yakinlasmasini
+# filonun trafik kurali (dusuk oncelikli robot bekler) ve arabadaki collision_monitor onler.
+scenario: mixed_site
+map: mixed_site
+
+stations:
+  CH_1:     {x: 1.5,  y: -4.5, yaw: 0.0, type: charge}                      # robot1 park / sarj
+  CH_CART:  {x: 3.5,  y: 0.0,  yaw: 0.0, type: charge, load: stand}         # cart1 park / sarj
+  # palet robotu: depo guneydogu kosesi -> avlu dogusu (kapidan gecer, hibrit konumlama)
+  P_IN:     {x: 16.8, y: -6.8, yaw: 0.0, type: inbound}
+  P_OUT:    {x: 38.5, y: -3.0, yaw: 0.0, type: outbound}
+  # MOVERA Cart: mixed_site_tasks.yaml ile ayni sehpa istasyonlari
+  DEPO_A:   {x: 9.0,  y: -6.2, yaw: 0.0, type: buffer, load: stand}
+  DEPO_B:   {x: 10.5, y: 5.35, yaw: 0.0, type: buffer, load: stand}
+  AVLU_1:   {x: 30.0, y: -6.0, yaw: 0.0, type: yard, load: stand}
+  AVLU_2:   {x: 30.0, y: 4.0,  yaw: 3.14159, type: yard, load: stand}
+
+initial_pallets:
+  P_IN: pallet_1
+  DEPO_A: stand_A
+  DEPO_B: stand_B
+
+wait_points:
+  inbound: [13.5, -3.0, 0.0]
+  outbound: [34.0, -1.0, 0.0]
+
+robots:
+  robot1:
+    kind: pallet_robot          # eski robot: diferansiyel, on/arka LiDAR, palet lifti
+    profile: small
+    home: CH_1
+    load_types: [pallet]
+    color: Blue
+  cart1:
+    kind: movera_cart           # mecanum, 2 capraz LiDAR, sehpa tablasi (namespace'siz)
+    home: CH_CART
+    load_types: [stand]
+
+# Siparis istemcisi (order_client): once bu siparislerin reddedildigi dogrulanir, sonra orders
+# gonderilir ve hepsi bitene kadar izlenir.
+expect_rejected:
+  - {external_ref: DEMO-RED-1, pick: P_IN, drop: AVLU_1, code: LOAD_MISMATCH}
+  - {external_ref: DEMO-RED-2, pick: DEPO_A, drop: AVLU_1, robot: robot1, code: LOAD_TYPE_UNSUPPORTED}
+orders:
+  - {external_ref: DEMO-PAL-1, pick: P_IN, drop: P_OUT}
+  - {external_ref: DEMO-STD-1, pick: DEPO_A, drop: AVLU_1}
+  - {external_ref: DEMO-STD-2, pick: DEPO_B, drop: AVLU_2}

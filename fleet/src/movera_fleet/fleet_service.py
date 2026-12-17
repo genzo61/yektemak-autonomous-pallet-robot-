@@ -405,7 +405,7 @@ class FleetService:
     def stations(self):
         with self.lock:
             items = [{"name": s.name, "erp_location": self.locations.erp_of(s.name), "type": s.type,
-                      "zone": s.zone, "x": s.x, "y": s.y, "yaw": s.yaw, "pallet": s.pallet,
+                      "zone": s.zone, "load": s.load, "x": s.x, "y": s.y, "yaw": s.yaw, "pallet": s.pallet,
                       "reserved_by": s.reserved_by} for s in self.core.stations.values()]
         return 200, {"items": items}, {}
 

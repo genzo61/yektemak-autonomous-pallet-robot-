@@ -24,5 +24,6 @@ setup(
     tests_require=["pytest"],
     entry_points={"console_scripts": [
         "fleet_bridge = movera_fleet_bridge.fleet_bridge:main",
+        "order_client = movera_fleet_bridge.order_client:main",
     ]},
 )

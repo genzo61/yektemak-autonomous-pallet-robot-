@@ -7,7 +7,8 @@
 Robot ve sensor zinciri (yerel EKF: odom -> base_footprint, birlesik /scan) ayri baslatilir:
 movera_gazebo/spawn_cart.launch.py. Parametreler: nav2_bringup varsayilanlari +
 config/cart_nav2_overrides.yaml. Hiz zinciri: controller/behavior -> cmd_vel_nav ->
-velocity_smoother -> cmd_vel.
+velocity_smoother -> cmd_vel_smoothed -> collision_monitor -> cmd_vel (safety:=true, varsayilan).
+safety:=false ile monitor calismaz, smoother dogrudan cmd_vel'e yazar (onceki davranis).
 
 Konumlama (map -> odom):
   localization:=amcl    (varsayilan) LiDAR + harita, AMCL TF'i yayinlar. Kapali alan.
@@ -115,6 +116,9 @@ def setup(context):
     params = [base, over, {"use_sim_time": True}]
     to_nav = [("cmd_vel", "cmd_vel_nav")]
     nav_nodes = ["controller_server", "planner_server", "behavior_server", "bt_navigator", "velocity_smoother"]
+    safety = arg("safety").lower() == "true"
+    if safety:
+        nav_nodes.append("collision_monitor")
 
     def node(pkg, exe, name, remap=(), extra=None):
         return Node(package=pkg, executable=exe, name=name, output="screen",
@@ -142,7 +146,8 @@ def setup(context):
         node("nav2_behaviors", "behavior_server", "behavior_server", to_nav),
         node("nav2_bt_navigator", "bt_navigator", "bt_navigator"),
         node("nav2_velocity_smoother", "velocity_smoother", "velocity_smoother",
-             [("cmd_vel", "cmd_vel_nav"), ("cmd_vel_smoothed", "cmd_vel")]),
+             [("cmd_vel", "cmd_vel_nav")] + ([] if safety else [("cmd_vel_smoothed", "cmd_vel")])),
+        *([node("nav2_collision_monitor", "collision_monitor", "collision_monitor")] if safety else []),
         Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_localization",
              output="screen", parameters=[{"use_sim_time": True, "autostart": True, "node_names": loc_nodes}]),
         Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_navigation",
@@ -160,6 +165,8 @@ def generate_launch_description():
         DeclareLaunchArgument("yaw", default_value="0.0"),
         DeclareLaunchArgument("stations_file", default_value="",
                               description="hybrid/gnss: datum, gnss_zones, localization_zones"),
+        DeclareLaunchArgument("safety", default_value="true",
+                              description="collision_monitor: smoother ile cmd_vel arasinda son guvenlik kontrolu"),
         DeclareLaunchArgument("monitor_csv", default_value="",
                               description="konum hatasi CSV, gercek konuma gore (bos = izleyici calismaz)"),
         OpaqueFunction(function=setup),

@@ -9,6 +9,7 @@ Ayrıntılı belgeler:
 * Karma ve açık saha: [MIXED_SITE.md](MIXED_SITE.md)
 * Hibrit konumlama: [HYBRID_LOCALIZATION.md](HYBRID_LOCALIZATION.md)
 * Sehpa taşıma görevleri: [CART_TASKS.md](CART_TASKS.md)
+* Karma filo (eski robot + araba, filo API'si): [MIXED_FLEET.md](MIXED_FLEET.md)
 
 ## Çalıştırma
 
@@ -60,6 +61,101 @@ Görevli koşular sonucu `out_dir`'e yazar: `nav_result*.yaml` (navigasyon), `ta
   birim testli (`status_text.py`). Gelmeyen konunun satırı yazılmaz.
 * **Araçlar:** Nav2 paneli, `2D Pose Estimate`, `Nav2 Goal`.
 * **Değiştirme:** görünüm `tools/generate_cart_rviz.py` ile üretilir; değişiklik o dosyada yapılır.
+
+## Güvenlik katmanı (`collision_monitor`)
+
+Planlayıcıdan bağımsız son kontrol. Hız zinciri:
+`controller → velocity_smoother → cmd_vel_smoothed → collision_monitor → cmd_vel`.
+Varsayılan açık; `safety:=false` ile kapatılabilir (karşılaştırma için).
+
+| Alan | Şekil | Eylem |
+|---|---|---|
+| Yaklaşma | Arabanın güncel ayak izi (boş ya da yüklü), hız yönünde 1.5 s ileri simüle edilir | Çarpışmaya 1.5 s'den az kaldıysa hız o süreye göre kısılır |
+| Dur | Boş gövde + 10 cm (2.6 × 1.6 m), son çare | Dur |
+| Yavaşla | Hıza bağlı (`velocity_polygon`): yalnız 0.25 m/s üstünde, gidiş yönüne 1.2 m, yanda 0.4 m pay | %50 hız |
+
+* **Kaynak:** birleşik `/scan`. Yüklüyken taşınan sehpanın ayakları bu taramadan zaten
+  çıkarılır (±1.47 × ±1.07 m). Tarama 1 s gelmezse araba durur.
+* **Hareket yönündeki engel:** asıl koruma yaklaşma alanıdır; çarpışma süresine göre yavaşlatıp
+  durdurur. Yalnız çarpışmaya giden hareketi keser, uzaklaşmaya izin verir.
+* **Dur alanı neden dar:** "dur" bütün hareketi keser. İlk denemelerdeki geniş alan
+  (yüklü gövde + 8 cm, 3.0 × 2.2 m) 2.8 m'lik raf koridorunda hafif dönük arabanın köşesini rafa
+  değdirdi. Araba ne ilerleyebildi ne geri dönebildi, kapalı alan denemesi 3/5'te kaldı.
+* **Yavaşla alanı neden hıza bağlı:** sabit 4.6 × 2.5 m'lik alan raf koridorunda sürekli
+  tetikleniyordu. Durur, döner ya da yavaş giderken yavaşla alanı yoktur.
+* **Sehpanın altına girme:** görev yöneticisinin yanaşma komutları doğrudan `cmd_vel`'e gider.
+  Monitör yalnız Nav2'den komut geldiğinde yayın yapar, yani çakışmazlar. Ayaklar dur alanının
+  içinde kalacağı için yanaşma monitörden geçmez; bunun yerine yanaşmadan önce sehpanın altının
+  boş olduğu LiDAR ile kontrol edilir.
+* **RViz:** dur ve yavaşla alanları "Guvenlik" grubunda görünür.
+
+Deneme aracı `tools/safety_check.py`:
+
+```bash
+ros2 launch movera_site_mixed site.launch.py gui:=false mission:=false out_dir:=/tmp/s   # safety:=false
+python3 tools/safety_check.py --scenario cross --out /tmp/s/safety.yaml                  # ya da block
+```
+
+* Araba depodan avludaki (38, 0) hedefine gider; avluda 0.8 m/s ile doğuya sürer.
+* **`cross`:** yaya (r 0.25 m) yolun 4 m güneyinden 1.2 m/s ile yürür. Araba geçiş çizgisine
+  4 m kala yaya yürümeye başlar ve yol çizgisine arabanın ön tamponuyla aynı anda varır.
+* **`block`:** arabanın 4.5 m önüne aniden palet yığını (1.2 × 1.0 m) konur ve orada kalır.
+* **Ölçülen:** gövde (gerçek poz) ile engel arasındaki en küçük boşluk.
+* **Ölçüm çekirdeği:** `movera_tasks/trial_metrics.py` (birim testli).
+
+| Senaryo | Güvenlik | Hedef | En küçük boşluk | Engel yakınken en düşük hız | Monitör |
+|---|---|---|---|---|---|
+| Kesişen yaya | kapalı | vardı | **0.20 m** | 0.05 m/s | |
+| Kesişen yaya | açık | vardı | **0.53 m** | 0.00 m/s (durdu) | yavaşla ×4 |
+| Ani palet | açık | vardı (etrafından yeni yol) | 0.62 m (1) | 0.00 m/s | yaklaşma ×2, yavaşla ×6 |
+
+(1) Palet çevreleyen daireyle ölçüldü (temkinli); gerçek boşluk daha büyük.
+
+* **Güvenlik kapalıyken:** MPPI yayadan kaçmaya çalıştı ama 20 cm'ye kadar yaklaştı.
+* **Güvenlik açıkken:** araba yayanın önünde durdu, yaya geçince devam etti.
+* **Beklenen ERROR satırları:** dururken Nav2'nin "Failed to make progress" / "patience
+  exceeded" basması normal; davranış ağacı kurtarıp göreve devam ediyor.
+
+## Tekrarlı deneme (güvenlik katmanı açık)
+
+Tek koşu şansa bağlı olabilir. `tools/run_trials.py` aynı senaryoyu N kez sıfırdan kurulan
+simülasyonla koşar. Sonuçları `summary.yaml` ve `summary.md`'ye yazar: başarı oranı, hedef süresi
+ve varış hatası dağılımı (p50 / p95 / en kötü), çapraz açı ve ERROR satırları.
+
+```bash
+python3 tools/run_trials.py --name mixed_hybrid --n 5 --out $HOME/trials -- movera_site_mixed site.launch.py
+python3 tools/run_trials.py --name tasks --n 3 --out $HOME/trials --done "TUM GOREVLER BITTI" \
+  -- movera_site_mixed site.launch.py mode:=tasks
+python3 tools/run_trials.py --name cross --n 3 --out $HOME/trials \
+  --client "python3 tools/safety_check.py --scenario cross --out {dir}/safety.yaml" \
+  -- movera_site_mixed site.launch.py mission:=false
+```
+
+* Her deneme kendi süreç grubunda başlar ve sonunda kapatılır.
+* Açık bir Gazebo varsa araç başlamaz.
+* Kapanışta basılan satırlar ERROR sayısına girmez.
+
+Sonuçlar (2026-12-15, `gui:=false`, güvenlik açık):
+
+| Senaryo | Deneme | Hedef | Hedef süresi p50 / p95 | Varış hatası p50 / p95 / en kötü | Çapraz açı medyanı |
+|---|---|---|---|---|---|
+| Karma, hibrit | 3/3 | 15/15 | 31 / 49 s | 9.5 / 20.5 / 22.2 cm | 11° |
+| Kapalı, AMCL (SLAM haritası) | 3/3 | 15/15 | 63 / 89 s | 7.1 / 14.0 / 16.3 cm | 6° |
+| Açık, GNSS | 3/3 | 15/15 | 35 / 80 s | 8.7 / 14 / 18.0 cm | 9° |
+| Sehpa taşıma (karma, 2 görev) | 2/2 | 4/4 | 172 / 192 s | | 14° |
+| Kesişen yaya | 3/3 | 3/3 | | boşluk 0.36–0.45 m, temas 0 | |
+| Ani palet | 2/2 | 2/2 | | boşluk 0.39–0.65 m, temas 0 | |
+
+* **Kapalı alandaki maliyet:** güvenlik kapalıyken aynı haritada hedef başına ~45 s
+  sürüyordu, açıkken p50 63 s. Fark, 2.8 m'lik koridorda yavaşla alanının tetiklenmesinden
+  geliyor.
+* **Kapalı alandaki ERROR'lar:** 15 hedefte 4 "Failed to make progress" basıldı; hepsini davranış
+  ağacı kurtardı.
+* **Engel denemeleri:** yaklaşma ve yavaşla alanları devreye girdi (ör. yaklaşma ×2,
+  yavaşla ×4). Engel yanındaki en düşük hız 0.05–0.13 m/s oldu.
+* **Açık sahada:** bilinen `navsat_transform` başlangıç satırı dışında ERROR yok.
+* **Bu ayarlara nasıl varıldı:** ilk geniş dur alanıyla kapalı alan 3/5'te kaldı (bkz.
+  yukarıda, "Dur alanı neden dar"). Düzeltmeden sonra bütün seriler yeniden koşuldu.
 
 ## Uçtan uca kontrol (2026-12-15)
 
