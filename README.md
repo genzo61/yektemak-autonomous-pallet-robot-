@@ -26,6 +26,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh   # filo backend'i (fleet/) uv i
 
 Panel başka bir klasördeyse launch dosyaları onu `MOVERA_PANEL_DIR=<panel>/dist` ile bulur.
 
+Windows'ta WSL2 ile kurulum (bellek ayarı, ekran kartı, kaldırma): [docs/WSL_SETUP.md](docs/WSL_SETUP.md).
+
 Classic'ten Harmonic'e değişenler:
 
 | Classic (Humble) | Harmonic (Jazzy) |

@@ -4,7 +4,11 @@ source /opt/ros/jazzy/setup.bash
 _MOVERA_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [[ -f "$_MOVERA_ROOT/install/setup.bash" ]] && source "$_MOVERA_ROOT/install/setup.bash"
 
-if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  # WSL2: OpenGL, Mesa'nin D3D12 suruculeri uzerinden Windows GPU'suna gider (NVIDIA GLX yok,
+  # PRIME degiskenleri burada OpenGL'i bozar). Islemcide ayrica grafik birimi varsa NVIDIA'yi sec.
+  export MESA_D3D12_DEFAULT_ADAPTER_NAME="${MESA_D3D12_DEFAULT_ADAPTER_NAME:-NVIDIA}"
+elif command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   export __NV_PRIME_RENDER_OFFLOAD=1
   export __GLX_VENDOR_LIBRARY_NAME=nvidia
   export __VK_LAYER_NV_optimus=NVIDIA_only
