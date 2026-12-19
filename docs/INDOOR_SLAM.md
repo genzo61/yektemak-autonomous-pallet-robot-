@@ -323,6 +323,26 @@ ros2 launch movera_site_indoor site.launch.py mode:=fleet gui:=false rviz:=true 
   `map_saver_cli` de kayıt zaman aşımına uğradı.
 * **Sonuç:** uçtan uca taşıma ölçümü daha güçlü bir ortamda tekrarlanacak.
 
+### İkinci deneme (2026-12-19, WSL2, 8 çekirdek, 13 GB RAM)
+
+* **Asıl neden yük değil, saatti.** WSL sistem saati her 5.5 s'de +7.9 s ileri, −8.4 s geri
+  atlıyordu (Windows saati 8 s ileri; Hyper-V saati Windows'a, `systemd-timesyncd` NTP'ye
+  çekiyordu). Her sıçramada CycloneDDS bütün konuları 5.5–44 s susturdu. Teker odometrisi bu
+  sırada dönüşleri kaçırdı, EKF eski dönüş hızıyla savruldu, `planar_drive` komut zaman aşımına
+  düştü. Windows saati eşitlenip `systemd-timesyncd` kapatılınca (bkz. `docs/WSL_SETUP.md`)
+  aynı rota: duvar hatası 3.5 / 0.0 / 10.0 cm, SLAM RMS 8.4 cm (hizalı 6.1 cm), EKF yön RMS
+  3.25°, komut zaman aşımı 0.
+* **`/clock` seyreltme (`clock_hz`, saha launch'larında varsayılan 100):** gz her fizik
+  adımında (2 ms) saat yayınlıyordu; use_sim_time kullanan her rclpy düğümü saniyede 500 mesaj
+  işliyordu. Saat artık `/clock_raw`'a köprülenir, `movera_gazebo_plugins/clock_throttle` 100 Hz
+  `/clock` yayınlar. Python düğümleri %40–58'den %10–20 CPU'ya, haritalamada load average
+  6.7'den 2.1'e indi. `clock_hz:=0` eski davranış; `factory.launch.py` varsayılanı 0 (eski demolar
+  değişmez).
+* **Filo:** ret kodları 2/2. `DEPO_A → SEVK_1` 207.6 s'de tamamlandı. `DEPO_B → SEVK_2`
+  başarısız: boş araba SEVK_1'den kuzeye çıkarken raf bloğu (x 29.35) ile doğu bölgesindeki
+  cisim (x 32.45–34.45, y 10.7–11.45) arasındaki ~3.1 m geçitte sıkıştı; 1.6 × 2.6 m araba
+  orada dönemiyor, kurtarma davranışları da başarısız. SEVK_1'in yeri değişmeli.
+
 ## Dosyalar
 
 | Dosya | Ne |

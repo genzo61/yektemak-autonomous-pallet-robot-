@@ -137,7 +137,7 @@ def setup(context):
     sim = {"use_sim_time": True}
 
     actions = [
-        include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world}),
+        include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world, "clock_hz": arg("clock_hz")}),
         TimerAction(period=5.0, actions=[include(
             "movera_gazebo", "spawn_cart.launch.py", {"x": str(hx), "y": str(hy), "yaw": str(hyaw)})]),
         TimerAction(period=12.0, actions=[Node(
@@ -206,6 +206,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("mode", default_value="mapping", description="mapping | navigation | fleet"),
         DeclareLaunchArgument("gui", default_value="false"),
+        DeclareLaunchArgument("clock_hz", default_value="100",
+                              description="ROS /clock hizi (Hz); 0: gz her fizik adiminda (500 Hz)"),
         DeclareLaunchArgument("rviz", default_value="false", description="izleme gorunumu (movera_cart.rviz)"),
         DeclareLaunchArgument("survey", default_value="true", description="mapping: rotayi otomatik sur"),
         DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),
