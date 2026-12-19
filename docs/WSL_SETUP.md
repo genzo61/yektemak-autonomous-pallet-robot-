@@ -160,6 +160,8 @@ source tools/env_jazzy.sh      # derlemeden sonra bir kez daha (install/ eklenir
 
 * OpenGL'i Windows GPU'suna (Mesa D3D12) yönlendirir.
 * İşlemcide ayrıca grafik birimi varsa NVIDIA'yı seçer: `MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA`.
+* Mesa'nın D3D12 sürücüsünü zorlar: `GALLIUM_DRIVER=d3d12`. Bu olmadan RTX 5070 Laptop'lu ilk
+  kurulumda çizim yazılıma (`llvmpipe`) düşüyordu.
 * Normal Linux'taki NVIDIA PRIME ayarlarını WSL'de açmaz.
 
 Her yeni terminalde `source tools/env_jazzy.sh` gerekir. Kalıcı yapmak için:
@@ -205,7 +207,7 @@ Hata enjeksiyonu ve tekrarlı deneme araçları: [CART_RESILIENCE.md](CART_RESIL
 
 | Belirti | Çözüm |
 |---|---|
-| `glxinfo` "llvmpipe" diyor (yazılım çizimi) | Windows'ta NVIDIA sürücüsünü ve WSL'i (`wsl --update`) güncelle, sonra `wsl --shutdown`. Ekransız simülasyon yine çalışır, sadece kamera ve GUI yavaş olur. |
+| `glxinfo` "llvmpipe" diyor (yazılım çizimi) | `echo $GALLIUM_DRIVER` çıktısı `d3d12` olmalı (`tools/env_jazzy.sh` ayarlar). Hâlâ öyleyse Windows'ta NVIDIA sürücüsünü ve WSL'i (`wsl --update`) güncelle, sonra `wsl --shutdown`. Ekransız simülasyon yine çalışır, sadece kamera ve GUI yavaş olur. |
 | Gazebo penceresi siyah ya da çöküyor | Önce `gui:=false` ile çalıştır. Pencere şartsa geçici olarak `LIBGL_ALWAYS_SOFTWARE=1 ros2 launch ...`. |
 | `ros-dev-tools` kurulurken bağımlılık çakışması | `/etc/apt/sources.list.d/ubuntu.sources` içindeki `Suites:` satırı `noble noble-updates noble-backports` olmalı; sonra `sudo apt update && sudo apt full-upgrade`. (ROS 2 Jazzy kurulum belgesindeki uyarı.) |
 | "Control loop missed its desired rate" uyarıları çok | Bellek ya da çekirdek az: `.wslconfig` içinde `memory` / `processors` değerlerini artır. Aynı anda başka bir simülasyon açık mı bak: `pgrep -af "gz sim"`. |

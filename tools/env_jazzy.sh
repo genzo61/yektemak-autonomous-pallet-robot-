@@ -8,6 +8,8 @@ if grep -qi microsoft /proc/version 2>/dev/null; then
   # WSL2: OpenGL, Mesa'nin D3D12 suruculeri uzerinden Windows GPU'suna gider (NVIDIA GLX yok,
   # PRIME degiskenleri burada OpenGL'i bozar). Islemcide ayrica grafik birimi varsa NVIDIA'yi sec.
   export MESA_D3D12_DEFAULT_ADAPTER_NAME="${MESA_D3D12_DEFAULT_ADAPTER_NAME:-NVIDIA}"
+  # Mesa bazi kurulumlarda D3D12'yi kendiliginden secmeyip yazilim cizimine (llvmpipe) dusuyor.
+  export GALLIUM_DRIVER="${GALLIUM_DRIVER:-d3d12}"
 elif command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
   export __NV_PRIME_RENDER_OFFLOAD=1
   export __GLX_VENDOR_LIBRARY_NAME=nvidia
