@@ -24,5 +24,6 @@ setup(
         "localization_arbiter = movera_localization.localization_arbiter:main",
         "wheel_odom_sim = movera_localization.wheel_odom_sim:main",
         "localization_monitor = movera_localization.localization_monitor:main",
+        "localization_guard = movera_localization.localization_guard:main",
     ]},
 )

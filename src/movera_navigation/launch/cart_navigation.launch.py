@@ -10,6 +10,23 @@ config/cart_nav2_overrides.yaml. Hiz zinciri: controller/behavior -> cmd_vel_nav
 velocity_smoother -> cmd_vel_smoothed -> collision_monitor -> cmd_vel (safety:=true, varsayilan).
 safety:=false ile monitor calismaz, smoother dogrudan cmd_vel'e yazar (onceki davranis).
 
+Hareket komutu secici (cmd_mux:=true, varsayilan): Nav2'nin son cikisi cmd_vel yerine
+cmd_vel_auto'ya gider; command_mux (movera_tasks) acil durdurma, manuel mod (cmd_vel_teleop),
+gorev katmaninin goreli manevralari (cmd_vel_dock) ve konum kilidine gore tek cmd_vel uretir.
+Gorev katmani dugumleri cmd_vel -> cmd_vel_dock remap'iyle baslatilmalidir. cmd_mux:=false
+onceki zincir.
+
+Konum bekcisi (guard:=true, varsayilan; amcl ve hybrid): localization_guard taramayi haritayla
+karsilastirir; konum kaybolursa command_mux Nav2 komutlarini keser, bekci robot durunca yeniden
+konumlar (AMCL initialpose, hibritte ekf_global/set_pose). Acilista konum dogrulanana kadar
+otonom hareket yok. pose_file: son saglam poz (gercek robotta kapanip acilma icin).
+
+Saha bolgeleri (zones:=true, varsayilan, cmd_mux ile): zone_server (movera_mapping) zones_file'daki
+yasak bolgeleri Nav2 KeepoutFilter maskesine (iki maliyet haritasi) yazar, robotun bulundugu hiz
+bolgesine gore hiz sinirini gorev istegiyle birlestirir. stuck_monitor: Nav2 suruyor ama robot
+ilerlemiyorsa (LiDAR'in goremedigi engel) yolun yonune gecici bir yasak daire koydurur.
+Hiz zinciri: gorev (speed_limit) -> zone_server -> [hibritte hakem] -> controller_server.
+
 Konumlama (map -> odom):
   localization:=amcl    (varsayilan) LiDAR + harita, AMCL TF'i yayinlar. Kapali alan.
   localization:=hybrid  AMCL (TF yayinlamaz) + RTK; movera_localization hakemi ikisini bolgeye,
@@ -22,6 +39,7 @@ Harita cercevesindeki EKF ciktisi /odometry/global (yerel EKF /odometry/filtered
 """
 
 import os
+import tempfile
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -66,7 +84,7 @@ def ekf_global_params(x, y, yaw, localization):
     return p
 
 
-def localization_nodes(localization, x, y, yaw, stations_file):
+def localization_nodes(localization, x, y, yaw, stations_file, speed_in="speed_limit"):
     """RTK simulatoru + navsat_transform + ekf_global (+ hakem)."""
     sim = {"use_sim_time": True}
     datum = yaml.safe_load(open(stations_file))["datum"]
@@ -86,13 +104,14 @@ def localization_nodes(localization, x, y, yaw, stations_file):
              remappings=[("imu", "imu/data"), ("gps/fix", "gnss/fix"), ("odometry/filtered", GLOBAL)]),
         Node(package="robot_localization", executable="ekf_node", name="ekf_global", output="screen",
              parameters=[sim, ekf_global_params(x, y, yaw, localization)],
-             remappings=[("odometry/filtered", GLOBAL)]),
+             # set_pose yerel EKF ile ayni adi paylasmasin (bekci sadece haritadakini sifirlar)
+             remappings=[("odometry/filtered", GLOBAL), ("set_pose", "ekf_global/set_pose")]),
     ]
     if localization == "hybrid":
         nodes.append(Node(package="movera_localization", executable="localization_arbiter",
                           name="localization_arbiter", output="screen",
                           parameters=[sim, {"stations_file": stations_file}],
-                          remappings=[("odometry/filtered", GLOBAL)]))
+                          remappings=[("odometry/filtered", GLOBAL), ("speed_limit", speed_in)]))
     return nodes
 
 
@@ -102,6 +121,46 @@ def monitor_node(monitor_csv):
                 name="localization_monitor", output="screen",
                 parameters=[{"use_sim_time": True, "base_frame": "base_footprint", "csv": monitor_csv}],
                 remappings=[("odom", "wheel/odom")])
+
+
+def guard_node(localization, pose_file):
+    """Konum bekcisi: tarama-harita eslesmesi, kayipta durdurma ve yeniden konumlama."""
+    return Node(package="movera_localization", executable="localization_guard", name="localization_guard",
+                output="screen",
+                parameters=[{"use_sim_time": True, "base_frame": "base_footprint", "pose_file": pose_file,
+                             "set_pose_topic": "ekf_global/set_pose" if localization == "hybrid" else ""}],
+                remappings=[("odom", "odometry/filtered")])
+
+
+def mux_node(require_localization, estop_topic):
+    """Tek cmd_vel: acil durdurma > manuel (teleop) > gorev manevrasi (dock) > Nav2 (auto)."""
+    return Node(package="movera_tasks", executable="command_mux", name="command_mux", output="screen",
+                parameters=[{"use_sim_time": True, "require_localization": require_localization,
+                             "estop_topic": estop_topic}])
+
+
+def keepout_params_file():
+    """Iki maliyet haritasina KeepoutFilter ekleyen gecici parametre dosyasi."""
+    def filt():     # her harita icin ayri sozluk: yaml takma ad (alias) uretmesin, rcl okuyamiyor
+        return {"filters": ["keepout_filter"],
+                "keepout_filter": {"plugin": "nav2_costmap_2d::KeepoutFilter", "enabled": True,
+                                   "filter_info_topic": "/keepout_filter_info"}}
+    data = {c: {c: {"ros__parameters": filt()}} for c in ("local_costmap", "global_costmap")}
+    f = tempfile.NamedTemporaryFile("w", prefix="movera_keepout_", suffix=".yaml", delete=False)
+    yaml.safe_dump(data, f)
+    f.close()
+    return f.name
+
+
+def zone_nodes(zones_file, speed_out):
+    sim = {"use_sim_time": True}
+    return [
+        Node(package="movera_mapping", executable="zone_server", name="zone_server", output="screen",
+             parameters=[sim, {"zones_file": zones_file, "speed_in_topic": "speed_limit",
+                               "speed_out_topic": speed_out}]),
+        Node(package="movera_tasks", executable="stuck_monitor", name="stuck_monitor", output="screen",
+             parameters=[sim]),
+    ]
 
 
 def setup(context):
@@ -117,6 +176,12 @@ def setup(context):
     to_nav = [("cmd_vel", "cmd_vel_nav")]
     nav_nodes = ["controller_server", "planner_server", "behavior_server", "bt_navigator", "velocity_smoother"]
     safety = arg("safety").lower() == "true"
+    use_mux = arg("cmd_mux").lower() == "true"
+    use_guard = use_mux and arg("guard").lower() == "true" and localization in ("amcl", "hybrid")
+    out = "cmd_vel_auto" if use_mux else "cmd_vel"     # Nav2 zincirinin son cikisi
+    use_zones = use_mux and arg("zones").lower() == "true"
+    if use_zones:
+        params.append(keepout_params_file())
     if safety:
         nav_nodes.append("collision_monitor")
 
@@ -129,6 +194,8 @@ def setup(context):
     if localization == "hybrid":
         amcl["tf_broadcast"] = False                       # map -> odom'u ekf_global yayinlar
         controller["speed_limit_topic"] = "speed_limit_effective"   # hakem: konum guveni -> hiz
+    elif use_zones:
+        controller["speed_limit_topic"] = "speed_limit_effective"   # zone_server: gorev + bolge
     actions = [node("nav2_map_server", "map_server", "map_server", extra={"yaml_filename": map_yaml})]
     loc_nodes = ["map_server"]
     if localization in ("amcl", "hybrid"):
@@ -137,7 +204,8 @@ def setup(context):
     if localization in ("hybrid", "gnss"):
         if not arg("stations_file"):
             raise RuntimeError(f"localization:={localization} icin stations_file gerekli")
-        actions += localization_nodes(localization, x, y, yaw, arg("stations_file"))
+        actions += localization_nodes(localization, x, y, yaw, arg("stations_file"),
+                                      speed_in="speed_limit_zoned" if use_zones else "speed_limit")
     if arg("monitor_csv"):
         actions.append(monitor_node(os.path.expanduser(arg("monitor_csv"))))
     actions += [
@@ -146,13 +214,21 @@ def setup(context):
         node("nav2_behaviors", "behavior_server", "behavior_server", to_nav),
         node("nav2_bt_navigator", "bt_navigator", "bt_navigator"),
         node("nav2_velocity_smoother", "velocity_smoother", "velocity_smoother",
-             [("cmd_vel", "cmd_vel_nav")] + ([] if safety else [("cmd_vel_smoothed", "cmd_vel")])),
-        *([node("nav2_collision_monitor", "collision_monitor", "collision_monitor")] if safety else []),
+             [("cmd_vel", "cmd_vel_nav")] + ([] if safety else [("cmd_vel_smoothed", out)])),
+        *([node("nav2_collision_monitor", "collision_monitor", "collision_monitor",
+                [] if out == "cmd_vel" else [("cmd_vel", out)])] if safety else []),
         Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_localization",
              output="screen", parameters=[{"use_sim_time": True, "autostart": True, "node_names": loc_nodes}]),
         Node(package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_navigation",
              output="screen", parameters=[{"use_sim_time": True, "autostart": True, "node_names": nav_nodes}]),
     ]
+    if use_mux:
+        actions.append(mux_node(use_guard, arg("estop_topic")))
+    if use_guard:
+        actions.append(guard_node(localization, os.path.expanduser(arg("pose_file"))))
+    if use_zones:
+        actions += zone_nodes(os.path.expanduser(arg("zones_file")),
+                              "speed_limit_zoned" if localization == "hybrid" else "speed_limit_effective")
     return actions
 
 
@@ -169,5 +245,14 @@ def generate_launch_description():
                               description="collision_monitor: smoother ile cmd_vel arasinda son guvenlik kontrolu"),
         DeclareLaunchArgument("monitor_csv", default_value="",
                               description="konum hatasi CSV, gercek konuma gore (bos = izleyici calismaz)"),
+        DeclareLaunchArgument("cmd_mux", default_value="true",
+                              description="hareket komutu secici (estop / manuel / dock / Nav2 -> cmd_vel)"),
+        DeclareLaunchArgument("guard", default_value="true",
+                              description="konum bekcisi (amcl, hybrid): kayipta dur + yeniden konumla"),
+        DeclareLaunchArgument("estop_topic", default_value="estop", description="acil durdurma (Bool, latched)"),
+        DeclareLaunchArgument("pose_file", default_value="", description="son saglam poz dosyasi (bos = yok)"),
+        DeclareLaunchArgument("zones", default_value="true",
+                              description="bolge sunucusu (yasak bolge, hiz bolgesi) + takilma izleyici"),
+        DeclareLaunchArgument("zones_file", default_value="", description="saha bolgeleri yaml (bos = bolge yok)"),
         OpaqueFunction(function=setup),
     ])

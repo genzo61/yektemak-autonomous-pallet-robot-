@@ -26,6 +26,7 @@ Durum bilgisi: /mission/status (std_msgs/String)
 Ek gorev:      ros2 topic pub --once /mission/request std_msgs/msg/String "{data: 'pick_1:drop_2'}"
 """
 
+import json
 import math
 import time
 
@@ -39,8 +40,11 @@ from nav_msgs.msg import Odometry
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import JointState, LaserScan
 from std_msgs.msg import Bool, Float64MultiArray, String
+from rclpy.time import Time
 from std_srvs.srv import SetBool
+from tf2_ros import Buffer, TransformException, TransformListener
 
+from movera_tasks.approach import approach_step, target_in_robot
 from movera_tasks.geometry import (
     clamp, normalize_angle, quaternion_from_yaw, to_local, transform_point,
     yaw_from_quaternion)
@@ -96,6 +100,11 @@ class MissionManager(BasicNavigator):
         p("stand_leg_dx", 2.70)               # sehpa ayak merkezleri arasi (m)
         p("stand_leg_dy", 1.90)
         p("stand_leg_size", 0.10)
+        # Ince konumlama (mecanum araba): Nav2 vardiktan sonra birakma / sarj noktasinda kalan
+        # hatayi harita pozuna gore govde hizlariyla kapat. Eski robotta (diferansiyel) kapali.
+        p("fine_position", False)
+        p("fine_max_start", 0.6)             # m: daha buyuk hata ince konumlamaya birakilmaz
+        p("base_frame", "base_footprint")
 
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.home = list(g("home"))
@@ -108,7 +117,8 @@ class MissionManager(BasicNavigator):
             "return_home", "predock_distance", "lidar_x", "lift_up", "lift_release",
             "loaded_speed_percent", "footprint_empty", "footprint_loaded", "dock_speed",
             "dock_gate_lateral", "dock_gate_heading", "dock_retries", "undock_distance",
-            "runner_end_to_center", "load_type", "escape_distance", "dock_speed_inside", "dock_max_range")}
+            "runner_end_to_center", "load_type", "escape_distance", "dock_speed_inside", "dock_max_range",
+            "fine_max_start")}
         if self.cfg["load_type"] not in ("pallet", "stand"):
             raise ValueError(f"load_type: pallet | stand, gelen: {self.cfg['load_type']}")
         self.lift_joint = g("lift_joint")
@@ -133,6 +143,9 @@ class MissionManager(BasicNavigator):
         self.create_subscription(JointState, "joint_states", self._on_joints, 20)
         self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", self._on_amcl, 10)
         self.create_subscription(String, "mission/request", self._on_request, 10)
+        # command_mux (varsa): otonom surus neden kilitli (acil durdurma, manuel mod, konum kaybi)
+        self.autonomy_blocked = None
+        self.create_subscription(String, "cmd_mux/status", self._on_mux, 10)
 
         self.cmd_pub = self.create_publisher(Twist, "cmd_vel", 10)
         self.lift_pub = self.create_publisher(Float64MultiArray, "lift_controller/commands", 10)
@@ -145,6 +158,11 @@ class MissionManager(BasicNavigator):
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.load_pub = self.create_publisher(Bool, "load_state", latched)
         self.attach_cli = self.create_client(SetBool, "pallet_attacher/attach")
+        self.fine = bool(g("fine_position"))
+        self.base_frame = g("base_frame")
+        if self.fine:
+            self.tf_buffer = Buffer()
+            self.tf_listener = TransformListener(self.tf_buffer, self)
 
     # ------------------------------------------------------------------ abonelikler
     def _on_odom(self, msg):
@@ -164,6 +182,32 @@ class MissionManager(BasicNavigator):
         if self.lift_joint in msg.name:
             self.lift_pos = msg.position[msg.name.index(self.lift_joint)]
 
+    def _on_mux(self, msg):
+        try:
+            self.autonomy_blocked = json.loads(msg.data).get("autonomy_blocked")
+        except (ValueError, AttributeError):
+            pass
+
+    def manual_or_estop(self):
+        return self.autonomy_blocked in ("manuel mod", "acil durdurma")
+
+    def wait_autonomy(self, only_manual=False):
+        """command_mux kilidi kalkana kadar dur. only_manual: sadece manuel mod / acil durdurma
+        (goreli manevralar konum kaybindan etkilenmez). Beklenen sim suresini dondurur."""
+        t0 = self.sim_now()
+        prev, said = getattr(self, "step", None), None
+        while rclpy.ok() and (self.manual_or_estop() if only_manual else self.autonomy_blocked):
+            if said != self.autonomy_blocked:
+                said = self.autonomy_blocked
+                self.say(f"Otonom surus bekliyor: {said}")
+            self.stop()
+            rclpy.spin_once(self, timeout_sec=0.1)
+        if said is not None:
+            self.say("Otonom surus devam ediyor")
+            if prev is not None:
+                self.step = prev
+        return self.sim_now() - t0
+
     def _on_request(self, msg):
         task = msg.data.strip()
         if ":" in task:
@@ -175,18 +219,18 @@ class MissionManager(BasicNavigator):
     def guard(self):
         """Uzun dongulerde cagrilir: acil durdurma vb. icin bekletme noktasi.
         Beklenen sureyi (sim saniye) dondurur; zaman asimlari bu kadar uzatilir."""
-        return 0.0
+        return self.wait_autonomy(only_manual=True)
 
     def nav_paused(self):
         """True donerse Nav2 hedefi iptal edilir ve tekrar izin gelene kadar beklenir."""
-        return False
+        return bool(self.autonomy_blocked)
 
     def on_nav_tick(self):
         """Nav2 hedefi izlenirken periyodik cagrilir."""
 
     def wait_resume(self):
         """nav_paused() True olduktan sonra devam izni gelene kadar bekler."""
-        self.guard()
+        self.wait_autonomy()
 
     # ------------------------------------------------------------------ yardimcilar
     def say(self, text):
@@ -238,6 +282,48 @@ class MissionManager(BasicNavigator):
             self.clearAllCostmaps()
             self.spin_for(1.0)
         raise MissionError(f"{label} noktasina gidilemedi")
+
+    def map_base_pose(self):
+        """TF'ten map -> base pozu (x, y, yaw) ya da None."""
+        try:
+            tr = self.tf_buffer.lookup_transform("map", self.base_frame, Time())
+        except TransformException:
+            return None
+        t = tr.transform
+        return t.translation.x, t.translation.y, yaw_from_quaternion(t.rotation)
+
+    def fine_position(self, pose, label, timeout=40.0):
+        """Nav2'den sonra hedefe ince yaklasma (bkz. approach.approach_step). fine_position
+        kapaliysa hicbir sey yapmaz. Donus: son tahmini hata (m, derece) ya da None."""
+        if not self.fine:
+            return None
+        end = self.sim_now() + timeout
+        cur = None
+        while self.sim_now() < end and rclpy.ok():
+            rclpy.spin_once(self, timeout_sec=0.02)
+            end += self.guard() or 0.0
+            cur = self.map_base_pose()
+            if cur is None:
+                continue
+            ex, ey, eyaw = target_in_robot(cur, pose)
+            if math.hypot(ex, ey) > self.cfg["fine_max_start"]:
+                self.warn(f"{label}: ince konumlama icin hata cok buyuk ({math.hypot(ex, ey):.2f} m), atlandi")
+                break
+            vx, vy, wz, done = approach_step(ex, ey, eyaw)
+            if done:
+                break
+            cmd = Twist()
+            cmd.linear.x, cmd.linear.y, cmd.angular.z = vx, vy, wz
+            self.cmd_pub.publish(cmd)
+        self.stop()
+        self.spin_for(0.5)
+        cur = self.map_base_pose() or cur
+        if cur is None:
+            return None
+        ex, ey, eyaw = target_in_robot(cur, pose)
+        err = (math.hypot(ex, ey), math.degrees(abs(eyaw)))
+        self.say(f"{label}: ince konumlama {err[0] * 100:.1f} cm / {err[1]:.1f} derece (tahmini)")
+        return err
 
     def set_footprint(self, rect):
         fx, fy, rx, ry = rect
@@ -577,6 +663,7 @@ class MissionManager(BasicNavigator):
         self.clearAllCostmaps()
 
         self.navigate(dx, dy, dyaw, f"{drop} birakma")
+        self.fine_position((dx, dy, dyaw), f"{drop} birakma")
         self.say("Yuk indiriliyor")
         self.move_lift(self.cfg["lift_release"])
         self.attach(False)
@@ -616,6 +703,7 @@ class MissionManager(BasicNavigator):
                     self.set_loaded(False)
                     try:
                         self.navigate(*self.home, "park alani")
+                        self.fine_position(tuple(self.home), "park alani")
                     except MissionError as e:
                         self.error(str(e))
                     self.say(f"TUM GOREVLER BITTI: {done} basarili, {failed} basarisiz. "

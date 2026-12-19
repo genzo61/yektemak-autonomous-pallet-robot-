@@ -2,12 +2,16 @@
 # Ubuntu 24.04 (Noble) icin tam kurulum: ROS 2 Jazzy + Gazebo Harmonic + proje bagimliliklari.
 # Kullanim:  sudo bash tools/setup_ubuntu2404.sh
 # NVIDIA surucusu kuruluysa dokunulmaz; yoksa onerilen surucu kurulur (yeniden baslatma gerekir).
+# WSL2'de surucu adimi atlanir: GPU surucusu Windows'tan gelir, Ubuntu icine kurulmamali
+# (bkz. docs/WSL_SETUP.md).
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "sudo ile calistir: sudo bash $0"; exit 1; fi
 . /etc/os-release
 if [[ "$VERSION_CODENAME" != "noble" ]]; then echo "Bu script Ubuntu 24.04 (noble) icin. Bulunan: $VERSION_CODENAME"; exit 1; fi
 TARGET_USER="${SUDO_USER:-$USER}"
+IS_WSL=0
+grep -qi microsoft /proc/version 2>/dev/null && IS_WSL=1
 
 echo "==> Temel araclar"
 apt-get update
@@ -17,14 +21,18 @@ add-apt-repository -y universe
 locale-gen en_US.UTF-8 tr_TR.UTF-8
 
 echo "==> Grafik surucusu"
-if command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
+if [[ $IS_WSL == 1 ]]; then
+  echo "WSL2: Linux GPU surucusu kurulmaz (Windows NVIDIA surucusu kullanilir)."
+  /usr/lib/wsl/lib/nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null \
+    || echo "UYARI: GPU gorunmuyor; Windows'ta NVIDIA surucusunu guncelleyin."
+elif command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
   echo "NVIDIA surucusu zaten calisiyor: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader)"
 elif lspci | grep -qi nvidia; then
   apt-get install -y ubuntu-drivers-common
   ubuntu-drivers install
   NEED_REBOOT=1
 fi
-apt-get install -y nvidia-prime 2>/dev/null || true
+[[ $IS_WSL == 1 ]] || apt-get install -y nvidia-prime 2>/dev/null || true
 
 echo "==> ROS 2 apt deposu"
 if ! dpkg -s ros2-apt-source >/dev/null 2>&1; then

@@ -246,3 +246,10 @@ yolun %20–62'si geri geri gidildi.
   basıp o ölçümleri atıyor. Zararsız bir başlangıç yarışı, paketin kendi içinde.
 * **Yalnız-AMCL modu** açık alanda 1 m'ye kadar kayabiliyor. Karşılaştırma modu; sahada hibrit
   kullanılır.
+
+## Dayanıklılık
+
+Konum kaybında durma ve yeniden konumlama, komut seçici (acil durdurma / elle sürüş / komut
+kaybı), saha bölgeleri (yasak alan, hız), takılma izleyici, pil kuralı, şarj yanaşması ve
+bırakmada ince konumlama: [CART_RESILIENCE.md](CART_RESILIENCE.md). Hata enjeksiyonu
+`tools/fault_check.py` ile ölçülür.

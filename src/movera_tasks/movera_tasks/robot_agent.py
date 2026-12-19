@@ -24,6 +24,7 @@ from nav2_msgs.msg import SpeedLimit
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String
 
+from movera_tasks.approach import BatteryConfig, battery_decision
 from movera_tasks.geometry import normalize_angle, transform_point, yaw_from_quaternion
 from movera_tasks.mission_manager import MissionError, MissionManager
 
@@ -41,12 +42,22 @@ class RobotAgent(MissionManager):
         # true (liman, sadece RTK): RTK yokken dur, RTK kalitesine gore yavasla.
         # false (hibrit konumlama): kapali alanda RTK'nin olmamasi normaldir, konumu hakem verir.
         p("rtk_required", True)
+        # Robotun kendi pil kurali (filodan bagimsiz, bkz. approach.battery_decision)
+        p("battery_critical", 15.0)
+        p("battery_resume", 40.0)
+        # Sarj temasi: robot sarj noktasina bu kadar yakin degilse sarj olmaz (ince konumlama acikken)
+        p("charge_contact_tolerance", 0.05)
         # localizer parametresi (amcl | map_server) MissionManager'da bildirilir
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.name = g("robot_name")
         self.bat_m, self.bat_idle, self.bat_charge = g("battery_per_meter"), g("battery_idle_per_s"), g("battery_charge_per_s")
         self.release_dist = g("zone_release_distance")
         self.rtk_required = bool(g("rtk_required"))
+        self.bat_cfg = BatteryConfig(critical=float(g("battery_critical")), resume=float(g("battery_resume")))
+        self.charge_lock = False   # kritik pil: resume'a kadar gorev alinmaz
+        self.contact_tol = float(g("charge_contact_tolerance"))
+        self.docked = False        # sarj noktasina ince konumlandi
+        self.dock_tried = False    # bu park icin hizalanma denendi (basarisizsa tekrar tekrar deneme)
 
         self.battery = 100.0
         self.estop = False
@@ -238,7 +249,7 @@ class RobotAgent(MissionManager):
     # ------------------------------------------------------------------ kancalar
     def guard(self):
         if not self.estop:
-            return 0.0
+            return self.wait_autonomy(only_manual=True)
         t0 = self.sim_now()
         self.stop()
         while self.estop and rclpy.ok():
@@ -251,16 +262,18 @@ class RobotAgent(MissionManager):
         return self.rtk_required and self.gnss is not None and self.gnss.get("mode") == "NONE"
 
     def nav_paused(self):
-        return self.estop or self.hold or self.gnss_lost()
+        return self.estop or self.hold or self.gnss_lost() or bool(self.autonomy_blocked)
 
     def wait_resume(self):
-        """Acil durdurma ya da trafik beklemesi bitene kadar dur."""
+        """Acil durdurma, trafik beklemesi ya da otonom kilidi (konum kaybi, manuel mod) bitene kadar dur."""
         prev = self.step
-        while (self.estop or self.hold or self.gnss_lost()) and rclpy.ok():
+        while (self.estop or self.hold or self.gnss_lost() or self.autonomy_blocked) and rclpy.ok():
             if self.gnss_lost() and not self.estop:
                 self.step = "RTK sinyali yok, konum guvenilir degil: bekleniyor"
             elif self.hold and not self.estop:
                 self.step = "Trafik: diger robota yol veriliyor"
+            elif self.autonomy_blocked and not self.estop:
+                self.step = f"Otonom surus bekliyor: {self.autonomy_blocked}"
             self.stop()
             rclpy.spin_once(self, timeout_sec=0.1)
         self.step = prev
@@ -316,6 +329,16 @@ class RobotAgent(MissionManager):
         d = self.cfg["predock_distance"]
         return x - d * math.cos(yaw), y - d * math.sin(yaw), yaw
 
+    def battery_check(self, picked):
+        """Gorev icindeki pil kontrol noktasi: alinmamis gorev kritik pilde birakilir."""
+        d = battery_decision(self.battery, True, picked, self.charge_lock, self.bat_cfg)
+        if d == "abort":
+            self.charge_lock = True
+            raise MissionError(f"pil kritik (%{self.battery:.0f}), gorev birakildi, sarja gidiliyor")
+        if d == "finish" and not self.charge_lock:
+            self.charge_lock = True
+            self.warn(f"Pil kritik (%{self.battery:.0f}): yuk teslim edilip sarja gidilecek")
+
     def do_transport(self, t):
         picked = False
         pallet = None
@@ -323,9 +346,11 @@ class RobotAgent(MissionManager):
             px, py, pyaw = t["pick_pose"]
             self.set_loaded(False)
             self.acquire_zone(t.get("pick_zone"), (px, py), t.get("pick_wait"))
+            self.battery_check(False)
             self.navigate(*self.predock(t["pick_pose"]), f"{t['pick']} hazirlik")
             self.spin_for(1.0)
             self.check_cancel()
+            self.battery_check(False)
             self.say(f"{t['pick']}: palet olculuyor")
             self.dock_at(t["pick_pose"])
             self.check_cancel()        # palet altinda, lift asagida: geri cikilir
@@ -342,6 +367,7 @@ class RobotAgent(MissionManager):
             dx, dy, dyaw = t["drop_pose"]
             self.acquire_zone(t.get("drop_zone"), (dx, dy), t.get("drop_wait"))
             self.navigate(dx, dy, dyaw, f"{t['drop']} birakma ({pallet or 'palet'})")
+            self.fine_position((dx, dy, dyaw), f"{t['drop']} birakma")
             self.check_cancel()
             self.say(f"{t['drop']}: palet indiriliyor")
             self.move_lift(self.cfg["lift_release"])
@@ -372,11 +398,28 @@ class RobotAgent(MissionManager):
             return {"ok": False, "picked": picked, "pallet": pallet, "message": str(e),
                     "cancelled": cancelled}
 
+    def dock_charger(self):
+        """Sarj noktasina ince konumlan; temas toleransi saglanirsa docked."""
+        self.docked = False
+        if not self.fine:
+            return
+        self.dock_tried = True
+        for attempt in range(2):
+            err = self.fine_position(tuple(self.home), "sarj noktasi")
+            if err is not None and err[0] <= self.contact_tol:
+                self.docked = True
+                self.say(f"Sarj temasi var ({err[0] * 100:.1f} cm)")
+                return
+            self.warn(f"Sarj temasi yok (deneme {attempt + 1}/2)")
+        self.say("Sarj noktasina hizalanamadi: operator kontrolu gerekli")
+
     def do_goto(self, t):
         try:
             self.set_loaded(self.loaded)
             self.check_cancel()
             self.navigate(*t["pose"], t.get("target", "hedef"))
+            if self.fine and math.hypot(t["pose"][0] - self.home[0], t["pose"][1] - self.home[1]) < 0.1:
+                self.dock_charger()      # filo sarja yolladi
             return {"ok": True, "message": "ulasildi"}
         except MissionError as e:
             cancelled = bool(self.cancel_id and self.cancel_id == t.get("id"))
@@ -392,12 +435,20 @@ class RobotAgent(MissionManager):
         self.say("Hazir, filodan gorev bekleniyor")
         while rclpy.ok():
             self.guard()
+            if self.charge_lock and self.battery >= self.bat_cfg.resume:
+                self.charge_lock = False
+                self.say(f"Pil %{self.battery:.0f}: tekrar gorev alinabilir")
             if not self.pending:
-                at_home = self.map_offset is not None and math.hypot(
-                    self.map_pose()[0] - x, self.map_pose()[1] - y) < 0.5
-                self.state = "charging" if at_home and self.battery < 99.5 else "idle"
+                home_dist = math.hypot(self.map_pose()[0] - x, self.map_pose()[1] - y) \
+                    if self.map_offset is not None else math.inf
+                at_home = home_dist < 0.5
+                # ince konumlama aciksa sarj sadece temas toleransi icindeyken
+                contact = self.docked if self.fine else at_home
+                self.state = "charging" if contact and self.battery < 99.5 else "idle"
                 if self.state == "charging":
                     self.step = f"Sarj oluyor (%{self.battery:.0f})"
+                elif self.charge_lock:
+                    self.step = f"Pil kritik (%{self.battery:.0f}): sarj bekleniyor"
                 # Is bitti, yeni gorev yok: istasyon sirasini bosaltmak ve sarj olmak
                 # icin park alanina don (bolge kilidi robot uzaklasinca birakilir).
                 if self.under_pallet:
@@ -409,13 +460,29 @@ class RobotAgent(MissionManager):
                     self.step = "Park alanina donuyor"
                     try:
                         self.navigate(x, y, yaw, "park alani")
+                        self.dock_charger()
                     except MissionError:
                         pass
                     self.returning = False
+                elif at_home and self.fine and not self.docked and not self.dock_tried \
+                        and not self.loaded and self.idle_since is None and self.battery < 99.5:
+                    # park alanina elle / baska yoldan gelindi: sarj temasi icin hizalan
+                    try:
+                        self.dock_charger()
+                    except MissionError:
+                        pass
                 self.spin_for(0.2)
                 continue
             t = self.pending.pop(0)
-            self.task, self.state = t, "busy"
+            if battery_decision(self.battery, False, False, self.charge_lock, self.bat_cfg) == "refuse":
+                self.charge_lock = True
+                self.publish_result({"id": t["id"], "ok": False, "picked": False,
+                                     "message": f"pil kritik (%{self.battery:.0f}), gorev alinmadi"})
+                self.say(f"Gorev {t['id']} reddedildi: pil kritik (%{self.battery:.0f})")
+                if self.idle_since is None:
+                    self.idle_since = self.sim_now()
+                continue
+            self.task, self.state, self.docked, self.dock_tried = t, "busy", False, False
             self.say(f"Gorev {t['id']} basladi")
             res = self.do_transport(t) if t.get("kind") == "transport" else self.do_goto(t)
             res["id"] = t["id"]
