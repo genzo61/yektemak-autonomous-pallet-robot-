@@ -201,6 +201,11 @@ Filo modu ve panel: `ros2 launch movera_site_mixed site.launch.py mode:=fleet`. 
 portlar Windows'tan `localhost:<port>` ile açılır (`localhostForwarding`, varsayılan açık).
 Paneli Windows'taki tarayıcıda açabilirsin.
 
+**Kapatmak için her zaman** `bash tools/stop_sim.sh` kullan. Sadece `ros2 launch`'u ya da Gazebo
+penceresini kapatmak yetmez: Python düğümleri arkada kalıyor. Bir sonraki simülasyonda aynı isimli
+ikinci düğümler oluyor, harita gelmiyor ve robot yerinde dönüp duruyor. Kontrol:
+`ros2 node list | sort | uniq -d` boş olmalı.
+
 Hata enjeksiyonu ve tekrarlı deneme araçları: [CART_RESILIENCE.md](CART_RESILIENCE.md).
 
 ## Sorun giderme
@@ -212,5 +217,6 @@ Hata enjeksiyonu ve tekrarlı deneme araçları: [CART_RESILIENCE.md](CART_RESIL
 | `ros-dev-tools` kurulurken bağımlılık çakışması | `/etc/apt/sources.list.d/ubuntu.sources` içindeki `Suites:` satırı `noble noble-updates noble-backports` olmalı; sonra `sudo apt update && sudo apt full-upgrade`. (ROS 2 Jazzy kurulum belgesindeki uyarı.) |
 | "Control loop missed its desired rate" uyarıları çok | Bellek ya da çekirdek az: `.wslconfig` içinde `memory` / `processors` değerlerini artır. Aynı anda başka bir simülasyon açık mı bak: `pgrep -af "gz sim"`. |
 | Derleme çok yavaş | Repo `/mnt/c` altında mı? `~/` altına taşı. |
+| Robot yerinde dönüyor, logda "two or more unconnected trees" / "jump back in time" | Önceki koşudan kalan düğümler: `bash tools/stop_sim.sh`, sonra yeniden başlat. |
 | Nav2 düğümleri etkinleşmiyor | `echo $RMW_IMPLEMENTATION` çıktısı `rmw_cyclonedds_cpp` olmalı (`tools/env_jazzy.sh` ayarlar). |
 | WSL kapatılınca simülasyon yarıda kaldı | Normal. Uzun denemelerde Ubuntu penceresini kapatma ya da `tmux` kullan. |
