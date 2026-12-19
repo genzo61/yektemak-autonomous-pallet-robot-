@@ -277,6 +277,52 @@ Ayrıntılar: [CART_AUTONOMY.md](CART_AUTONOMY.md).
 * Sıradaki adım yön bilgili bir planlayıcı (Smac Hybrid / Lattice, omni) ile yolun kendi
   yönünü vermek ve `PathAlignCritic`'i `use_path_orientations` ile kullanmak.
 
+## 4) Filo: sehpa taşıma ve web panelinden sipariş (`mode:=fleet`)
+
+SLAM haritası üzerinde MOVERA Cart (`cart1`) sehpa taşır. Siparişler filo backend'inden gelir:
+REST API v2 `127.0.0.1:8091` ya da web paneli `http://localhost:8080`.
+
+```bash
+ros2 launch movera_site_indoor site.launch.py mode:=fleet gui:=false rviz:=true \
+  map:=$HOME/movera_slam/slam_map_nav.yaml out_dir:=$HOME/indoor_fleet orders:=false
+```
+
+* `orders:=true` (varsayılan): `order_client` örnek siparişleri verir. Sonuç
+  `out_dir/fleet_result.yaml`'a yazılır, son satır `FLEET_DEMO_DONE`. API anahtarı `out_dir/api_key`.
+* **Harita:** önce 1) ve 2) adımlarıyla `slam_map_nav.yaml` üretilmelidir. Harita yoksa launch
+  durur ve bunu söyler.
+* **Çerçeve:** saha düzeni `config/indoor_warehouse_fleet.yaml`'da dünya çerçevesinde yazılır
+  (üretici: `generate_warehouse.py`). SLAM `map` çerçevesi robotun haritalamaya başladığı pozdur
+  (`home`). Launch istasyonları bu çerçeveye çevirir (`movera_mapping.route.stations_to_frame`,
+  birim testli) ve filoya `out_dir/fleet_layout.yaml` olarak verir.
+
+| İstasyon | Dünya (x, y, yön) | Yük | Not |
+|---|---|---|---|
+| `CH_CART` | 3.5, 3.0, 0° | | park / şarj (home) |
+| `DEPO_A` | 4.5, 6.2, 90° | sehpa A | batı bölgesi, güneyden girilir |
+| `DEPO_B` | 11.5, 19.6, 0° | sehpa B | kuzey ana koridor, batıdan girilir |
+| `SEVK_1` | 33.8, 6.0, 0° | boş | doğu bölgesi |
+| `SEVK_2` | 24.0, 19.6, 0° | boş | kuzey ana koridor |
+
+* **Neden bu yerler:** yüklü araba (2.84 × 2.04 m) 2.8 m'lik raf arası koridorlarda dönemez.
+  Bu yüzden istasyonlar batı bölgesinde, kuzey ana koridorda ve doğu bölgesinde.
+* **Panel haritası:** üretici `<panel>/public/indoor_warehouse.png + .json` dosyalarını SLAM
+  çerçevesinde yazar (`MOVERA_WEB_DIR`, varsayılan `web/`). Panel reposuna eklenmelidir. Karma
+  saha üreticisi de artık `mixed_site.png + .json` yazar.
+
+### İlk deneme (2026-12-19, WSL2, 8 çekirdek, 7 GB RAM)
+
+* **Çalışanlar:** filo, panel ve köprü ayağa kalktı; `cart1` bağlandı. Ret kodları doğru çıktı
+  (`PICK_EMPTY`, `DROP_OCCUPIED`, 2/2). Siparişler `cart1`'e atandı. Panel haritası sunuldu.
+  Gerçek harita SLAM çerçevesine kaydırılınca `map_report` duvar hatası 0.0 cm verdi; çerçeve
+  çevirisi doğru.
+* **Bitmeyen:** sehpa taşıma. Nav2 her denemede "Transform data too old (map → odom)" ile
+  durdu. Makine aşırı yüklüydü: load average 20, Gazebo RTF 0.64–0.87. Python düğümlerinin her
+  biri yaklaşık %36 CPU yiyordu, `robot_agent` %73.
+* **Aynı makinede haritalama da bozuk çıktı:** SLAM RMS 524 cm, EKF bir köşede 90° kaçırdı.
+  `map_saver_cli` de kayıt zaman aşımına uğradı.
+* **Sonuç:** uçtan uca taşıma ölçümü daha güçlü bir ortamda tekrarlanacak.
+
 ## Dosyalar
 
 | Dosya | Ne |

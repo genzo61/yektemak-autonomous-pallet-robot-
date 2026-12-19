@@ -6,6 +6,7 @@ Filo backend'i varsayilan olarak workspace kokundeki fleet/ projesinden `uv run`
   external_fleet:=true              (filo baska yerde calisiyor, ornek docker compose)
 """
 
+import hashlib
 import os
 import secrets
 import shlex
@@ -31,6 +32,18 @@ def default_fleet_cmd():
     if os.path.isfile(os.path.join(project, "pyproject.toml")):
         return ["uv", "run", "--project", project, "--frozen", "movera-fleet"]
     return ["movera-fleet"]
+
+
+def demo_api_key(out_dir, name="demo-erp", role="operator"):
+    """Tek kullanimlik demo anahtari: ozeti out_dir/api_keys.yaml'a (filo okur), kendisi
+    out_dir/api_key'e (siparis istemcisi / elle curl) yazilir; ikisi de izin 600."""
+    key = secrets.token_urlsafe(24)
+    keys_file, key_file = os.path.join(out_dir, "api_keys.yaml"), os.path.join(out_dir, "api_key")
+    summary = {"keys": [{"name": name, "role": role, "sha256": hashlib.sha256(key.encode()).hexdigest()}]}
+    for path, text in ((keys_file, yaml.safe_dump(summary)), (key_file, key + "\n")):
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            f.write(text)
+    return keys_file, key_file
 
 
 def default_panel_dir():

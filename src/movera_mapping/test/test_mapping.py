@@ -144,6 +144,27 @@ def test_world_to_frame_roundtrip():
     assert p[2] == pytest.approx(0.6)
 
 
+def test_stations_to_frame_moves_poses_keeps_fields():
+    from movera_mapping.route import stations_to_frame
+    st = {"CH": {"x": 3.5, "y": 3.0, "yaw": 0.0, "type": "charge", "load": "stand"},
+          "A": {"x": 4.5, "y": 6.2, "yaw": math.pi / 2, "type": "buffer"},
+          "B": {"x": 33.5, "y": 6.0}}                                   # yaw yok = 0
+    out = stations_to_frame(st, (3.5, 3.0, 0.0))
+    assert (out["CH"]["x"], out["CH"]["y"], out["CH"]["yaw"]) == (0.0, 0.0, 0.0)   # home = map orijini
+    assert (out["A"]["x"], out["A"]["y"]) == pytest.approx((1.0, 3.2))
+    assert out["A"]["yaw"] == pytest.approx(math.pi / 2, abs=1e-4)
+    assert out["A"]["type"] == "buffer" and out["CH"]["load"] == "stand"
+    assert (out["B"]["x"], out["B"]["y"], out["B"]["yaw"]) == pytest.approx((30.0, 3.0, 0.0))
+    assert st["A"]["x"] == 4.5                                          # girdi degismez
+
+
+def test_stations_to_frame_rotated_origin():
+    from movera_mapping.route import stations_to_frame
+    out = stations_to_frame({"S": {"x": 1.0, "y": 2.0, "yaw": math.pi}}, (1.0, 0.0, math.pi / 2))
+    assert (out["S"]["x"], out["S"]["y"]) == pytest.approx((2.0, 0.0), abs=1e-4)
+    assert out["S"]["yaw"] == pytest.approx(math.pi / 2, abs=1e-4)
+
+
 def test_keepout_marks_polygon_cells_only():
     g = G.Grid(np.zeros((40, 60), np.int8), 0.1, (-1.0, -1.0, 0.0))
     g.data[0, 0] = G.UNKNOWN

@@ -1,0 +1,80 @@
+# src/movera_site_indoor/tools/generate_warehouse.py ile uretildi. Dunya ile ayni olmali.
+# Kapali depo filosu (site.launch.py mode:=fleet): MOVERA Cart (cart1) sehpa tasir.
+# Cerceve: DUNYA (frame: world). Navigasyon SLAM haritasiyla calisir; SLAM 'map' cercevesi
+# robotun harita cikarmaya basladigi pozdur (home). Launch istasyonlari bu cerceveye cevirip
+# filoya out_dir/fleet_layout.yaml olarak verir. stands: Gazebo'ya konan sehpalar, dunya.
+# Istasyon pozu = sehpa merkezi; yon = arabanin sehpanin altina girdigi yon.
+# robots, expect_rejected, orders: launch ve siparis istemcisi (orders:=true) icin.
+scenario: indoor_warehouse
+map: indoor_warehouse
+frame: world
+home:
+- 3.5
+- 3.0
+- 0.0
+stations:
+  CH_CART:
+    x: 3.5
+    y: 3.0
+    yaw: 0.0
+    type: charge
+    load: stand
+  DEPO_A:
+    x: 4.5
+    y: 6.2
+    yaw: 1.5708
+    type: buffer
+    load: stand
+  DEPO_B:
+    x: 11.5
+    y: 19.6
+    yaw: 0.0
+    type: buffer
+    load: stand
+  SEVK_1:
+    x: 33.8
+    y: 6.0
+    yaw: 0.0
+    type: yard
+    load: stand
+  SEVK_2:
+    x: 24.0
+    y: 19.6
+    yaw: 0.0
+    type: yard
+    load: stand
+initial_pallets:
+  DEPO_A: stand_A
+  DEPO_B: stand_B
+stands:
+  stand_A:
+  - 4.62
+  - 6.08
+  - 93.0
+  stand_B:
+  - 11.35
+  - 19.72
+  - -3.0
+wait_points: {}
+robots:
+  cart1:
+    kind: movera_cart
+    home: CH_CART
+    load_types:
+    - stand
+expect_rejected:
+- external_ref: IND-RED-1
+  pick: SEVK_1
+  drop: SEVK_2
+  code: PICK_EMPTY
+- external_ref: IND-RED-2
+  pick: DEPO_A
+  drop: DEPO_B
+  code: DROP_OCCUPIED
+orders:
+- external_ref: IND-STD-1
+  pick: DEPO_A
+  drop: SEVK_1
+- external_ref: IND-STD-2
+  pick: DEPO_B
+  drop: SEVK_2

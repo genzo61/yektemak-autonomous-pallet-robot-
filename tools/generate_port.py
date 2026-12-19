@@ -336,22 +336,35 @@ def rasterize():
         f.write(f"image: port.pgm\nmode: trinary\nresolution: {RES}\norigin: [{X0}, {Y0}, 0]\n"
                 "negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n\n"
                 "# tools/generate_port.py ile dunya geometrisinden uretildi (LiDAR yuksekligindeki engeller).\n")
-    # Panel icin saydam PNG. Panel ayri repoda (Fleet_Manegment_Web): MOVERA_WEB_DIR ya da web/ kopyasi.
+    write_panel_map("port", img, W, H, (X0, Y0), RES)
+    print(f"harita: {W}x{H}, {len(OBST)} engel")
+
+
+def write_panel_map(name, img, W, H, origin, res):
+    """Panel icin saydam PNG + JSON: <panel>/public/<name>.png ve <name>.json.
+
+    img: ust satir once, 8 bit gri (0 = engel). origin: sol alt kosenin filo ('map') cercevesindeki
+    konumu; panel istasyon ve robot pozlarini bu cercevede cizer. Filo, stations_file'daki
+    'map: <name>' ile panele hangi haritayi yukleyecegini soyler. Panel ayri repoda
+    (Fleet_Manegment_Web): MOVERA_WEB_DIR ya da web/ kopyasi; uretilen dosyalar o repoya eklenir.
+    """
     pub = os.path.join(os.environ.get("MOVERA_WEB_DIR") or os.path.join(ROOT, "web"), "public")
     if not os.path.isdir(pub):
         print(f"panel klasoru yok ({pub}): panel haritasi uretilmedi (MOVERA_WEB_DIR ile verin)")
-    else:
-        try:
-            from PIL import Image
-            im = Image.frombytes("L", (W, H), bytes(img))
-            rgba = Image.new("RGBA", (W, H))
-            rgba.putdata([(38, 48, 58, 255) if v < 50 else (255, 255, 255, 0) for v in im.getdata()])
-            rgba.save(os.path.join(pub, "port.png"))
-            json.dump({"origin": [X0, Y0], "resolution": RES, "width": W, "height": H},
-                      open(os.path.join(pub, "port.json"), "w"))
-        except ImportError:
-            print("PIL yok: panel haritasi uretilmedi")
-    print(f"harita: {W}x{H}, {len(OBST)} engel")
+        return
+    try:
+        from PIL import Image
+    except ImportError:
+        print("PIL yok: panel haritasi uretilmedi")
+        return
+    im = Image.frombytes("L", (W, H), bytes(img))
+    rgba = Image.new("RGBA", (W, H))
+    rgba.putdata([(38, 48, 58, 255) if v < 50 else (255, 255, 255, 0) for v in im.getdata()])
+    rgba.save(os.path.join(pub, f"{name}.png"))
+    with open(os.path.join(pub, f"{name}.json"), "w") as f:
+        json.dump({"origin": [round(float(origin[0]), 4), round(float(origin[1]), 4)], "resolution": res,
+                   "width": W, "height": H}, f)
+    print(f"panel haritasi: {pub}/{name}.png")
 
 
 def write_world():
