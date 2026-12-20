@@ -251,6 +251,13 @@ class Sessions:
         if token:
             self._delete(hash_key(token))
 
+    def revoke_user(self, user):
+        """Kullanicinin butun oturumlarini kapat (rol/parola degisti, pasiflestirildi)."""
+        if self.store is not None:
+            self.store.session_delete_user(user)
+        else:
+            self._mem = {h: r for h, r in self._mem.items() if r["user"] != user}
+
     # -------------------------------------------------- kaba kuvvet korumasi
     def locked(self, ip):
         now = self.clock()

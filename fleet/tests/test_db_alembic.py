@@ -7,6 +7,7 @@ from alembic import command
 from alembic.config import Config
 
 from movera_fleet.db import database_url
+from movera_fleet.db.models import IDENTITY_TABLES
 from movera_fleet.fleet_store import FleetStore
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +31,10 @@ def test_alembic_matches_fleet_store(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{al_db}")
     cfg = Config(os.path.join(ROOT, "alembic.ini"))
     command.upgrade(cfg, "head")
-    assert columns(str(al_db)) == columns(str(store_db))
+    identity = {t.name for t in IDENTITY_TABLES}
+    got = columns(str(al_db))
+    assert {k: v for k, v in got.items() if k not in identity} == columns(str(store_db))
+    assert identity <= set(got)  # 0002: kimlik tablolari
     command.downgrade(cfg, "base")
     assert columns(str(al_db)) == {}
 

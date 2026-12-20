@@ -29,6 +29,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from movera_fleet.api import schemas as S
 from movera_fleet.auth import ApiKeys, Principal, Sessions, Users
 from movera_fleet.fleet_service import FleetService, error
+from movera_fleet.identity import UserStore
 
 PREFIX = "/api/v2"
 API_VERSION = "2.0.0"
@@ -55,7 +56,7 @@ Handler = Callable[[Principal | None, Any], tuple[int, Any, dict[str, str]]]
 class ApiContext:
     service: FleetService
     keys: ApiKeys
-    users: Users | None = None
+    users: Users | UserStore | None = None
     sessions: Sessions | None = None
     cors_origins: set[str] = field(default_factory=set)
     cookie_secure: bool = False

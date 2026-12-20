@@ -206,7 +206,7 @@ def test_add_user_tool_and_loader(tmp_path):
     path = tmp_path / "users.yaml"
     env = dict(os.environ, MOVERA_USERS_FILE=str(path), MOVERA_NEW_PASSWORD="saha-parola-99")
     for args in (["ali", "operator"], ["veli", "admin"], ["ali", "admin"]):   # ali guncellenir
-        r = subprocess.run([sys.executable, os.path.join(TOOLS, "add_user.py"), *args], env=env,
+        r = subprocess.run([sys.executable, os.path.join(TOOLS, "add_user.py"), "--yaml", *args], env=env,
                            capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
     assert oct(path.stat().st_mode & 0o777) == "0o600"
@@ -214,6 +214,6 @@ def test_add_user_tool_and_loader(tmp_path):
     u = load_users(str(path))
     assert len(u) == 2 and u.check("ali", "saha-parola-99").role == "admin"
     assert u.check("ali", "yanlis") is None
-    r = subprocess.run([sys.executable, os.path.join(TOOLS, "add_user.py"), "x", "operator"],
+    r = subprocess.run([sys.executable, os.path.join(TOOLS, "add_user.py"), "--yaml", "x", "operator"],
                        env=dict(env, MOVERA_NEW_PASSWORD="kisa"), capture_output=True, text=True)
     assert r.returncode != 0
