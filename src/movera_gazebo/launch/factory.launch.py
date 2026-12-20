@@ -18,7 +18,8 @@ from gz_common import gz_world_actions  # noqa: E402
 
 def setup(context):
     gui = LaunchConfiguration("gui").perform(context).lower() in ("true", "1")
-    return gz_world_actions(LaunchConfiguration("world").perform(context), gui)
+    clock_hz = float(LaunchConfiguration("clock_hz").perform(context) or 0)
+    return gz_world_actions(LaunchConfiguration("world").perform(context), gui, clock_hz)
 
 
 def generate_launch_description():
@@ -27,5 +28,7 @@ def generate_launch_description():
         OpaqueFunction(function=check_no_running_gazebo),
         DeclareLaunchArgument("gui", default_value="true"),
         DeclareLaunchArgument("world", default_value=os.path.join(sim, "worlds", "factory.world")),
+        DeclareLaunchArgument("clock_hz", default_value="0",
+                              description="ROS /clock hizi (Hz); 0: gz her fizik adiminda yayinlar"),
         OpaqueFunction(function=setup),
     ])

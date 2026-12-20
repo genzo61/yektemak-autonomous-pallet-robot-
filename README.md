@@ -280,6 +280,13 @@ ros2 launch movera_site_indoor site.launch.py mode:=navigation gui:=false \
   map:=$HOME/movera_slam/slam_map_nav.yaml out_dir:=$HOME/movera_nav
 ```
 
+Aynı haritada filo ve web panelinden sipariş (sehpa taşıma):
+
+```bash
+ros2 launch movera_site_indoor site.launch.py mode:=fleet gui:=false rviz:=true \
+  map:=$HOME/movera_slam/slam_map_nav.yaml out_dir:=$HOME/indoor_fleet orders:=false
+```
+
 Ayrıntılar ve ölçümler: [docs/INDOOR_SLAM.md](docs/INDOOR_SLAM.md).
 
 Üç sahada (kapalı / karma / açık) haritalama, navigasyon ve sehpa taşıma; RViz izleme görünümü

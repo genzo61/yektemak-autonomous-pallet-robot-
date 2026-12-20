@@ -1,6 +1,7 @@
 """Gazebo Harmonic (gz sim) ortak launch parcalari.
 
-  gz_world_actions(world, gui)   -> gz sim + /clock + dunya servis koprusu
+  gz_world_actions(world, gui, clock_hz=0)
+                                 -> gz sim + /clock + dunya servis koprusu
   gz_robot_actions(ns, ...)      -> robotu ekle + sensor koprusu
 
 Dunya servisleri sabit ROS adlarina koprulenir (movera_fleet_bridge/gz_entities.py):
@@ -27,8 +28,14 @@ def _prepend_env(name, *paths):
     return SetEnvironmentVariable(name, os.pathsep.join([p for p in paths if p] + ([old] if old else [])))
 
 
-def gz_world_actions(world, gui):
-    """world: dunya dosyasinin tam yolu, gui: bool."""
+def gz_world_actions(world, gui, clock_hz=0.0):
+    """world: dunya dosyasinin tam yolu, gui: bool.
+
+    clock_hz > 0: gz saati (her fizik adimi, 2 ms -> 500 Hz) /clock_raw'a koprulenir ve
+    clock_throttle /clock'u bu hizda yayinlar. Saniyede 500 saat mesaji use_sim_time
+    kullanan her rclpy dugumunu bogup mesaj dusurtuyordu. 0: eski davranis (dogrudan /clock).
+    """
+    clock_hz = float(clock_hz or 0.0)
     sim_share = get_package_share_directory("movera_gazebo")
     desc_share = get_package_share_directory("movera_description")
     plugins_lib = os.path.join(os.path.dirname(os.path.dirname(
@@ -67,10 +74,17 @@ def gz_world_actions(world, gui):
             (f"/world/{w}/set_pose", "/gz/set_pose"),
             (f"/world/{w}/create", "/gz/create"),
             (f"/world/{w}/remove", "/gz/remove"),
-        ],
+        ] + ([("/clock", "/clock_raw")] if clock_hz > 0 else []),
+        # seyreltmede kopru kendi ciktisini (clock_raw) degil seyrek /clock'u dinler
         parameters=[{"use_sim_time": True}],
     )
-    return env + [gz, bridge]
+    if clock_hz <= 0:
+        return env + [gz, bridge]
+    throttle = Node(
+        package="movera_gazebo_plugins", executable="clock_throttle", name="clock_throttle",
+        output="screen", parameters=[{"rate_hz": clock_hz, "use_sim_time": False}],
+    )
+    return env + [gz, bridge, throttle]
 
 
 def gz_spawn_node(ns_topic, name, x, y, yaw, z="0.01", world=None):

@@ -219,4 +219,5 @@ Hata enjeksiyonu ve tekrarlı deneme araçları: [CART_RESILIENCE.md](CART_RESIL
 | Derleme çok yavaş | Repo `/mnt/c` altında mı? `~/` altına taşı. |
 | Robot yerinde dönüyor, logda "two or more unconnected trees" / "jump back in time" | Önceki koşudan kalan düğümler: `bash tools/stop_sim.sh`, sonra yeniden başlat. |
 | Nav2 düğümleri etkinleşmiyor | `echo $RMW_IMPLEMENTATION` çıktısı `rmw_cyclonedds_cpp` olmalı (`tools/env_jazzy.sh` ayarlar). |
+| Konular saniyelerce susuyor, SLAM haritası bozuk, `planar_drive: Komut zaman asimi`, Nav2 "Transform data too old" | Sistem saati sıçrıyor olabilir: Hyper-V saati Windows'a, `systemd-timesyncd` NTP'ye çekiyor; ikisi uyuşmazsa saat birkaç saniyede bir ileri geri atlar ve CycloneDDS yayınları durdurur. Kontrol: `timedatectl timesync-status` çıktısındaki `Offset` birkaç saniyeyse ya da `journalctl -k` "Time jumped backwards" diyorsa sorun bu. Çözüm: yönetici PowerShell'de `w32tm /resync /force`, WSL'de `sudo systemctl disable --now systemd-timesyncd` (WSL saati zaten Windows'tan alır). |
 | WSL kapatılınca simülasyon yarıda kaldı | Normal. Uzun denemelerde Ubuntu penceresini kapatma ya da `tmux` kullan. |

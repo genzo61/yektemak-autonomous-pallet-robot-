@@ -18,6 +18,7 @@ find_package(std_srvs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(rosgraph_msgs REQUIRED)
 
 add_library(movera_pallet_attacher SHARED src/pallet_attacher.cpp)
 target_link_libraries(movera_pallet_attacher
@@ -36,6 +37,16 @@ target_link_libraries(movera_lift_controller
 install(TARGETS movera_pallet_attacher movera_planar_drive movera_lift_controller
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib)
+
+# gz /clock (her fizik adimi) -> ROS /clock seyreltici
+add_executable(clock_throttle src/clock_throttle.cpp)
+target_link_libraries(clock_throttle rclcpp::rclcpp ${rosgraph_msgs_TARGETS})
+install(TARGETS clock_throttle DESTINATION lib/${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_clock_throttle test/test_clock_throttle.cpp)
+endif()
 
 ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/env-hooks/${PROJECT_NAME}.dsv.in")
 ament_package()

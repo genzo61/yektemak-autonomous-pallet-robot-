@@ -170,3 +170,17 @@ def world_to_frame(pose, origin):
     c, s = math.cos(oyaw), math.sin(oyaw)
     dx, dy = x - ox, y - oy
     return c * dx + s * dy, -s * dx + c * dy, wrap(yaw - oyaw)
+
+
+def stations_to_frame(stations, origin, nd=4):
+    """Istasyon duzenini ({ad: {x, y, yaw, ...}}, dunya cercevesi) 'origin' cercevesine tasir.
+
+    Filo ve robot pozlari 'map' cercevesinde konusur. SLAM haritasinda 'map' = robotun harita
+    cikarmaya basladigi poz oldugundan dunya cercevesinde yazilmis saha duzeni once buraya
+    cevrilir. x, y, yaw disindaki alanlar (type, load ...) aynen korunur; girdi degismez.
+    """
+    out = {}
+    for name, st in stations.items():
+        x, y, yaw = world_to_frame((float(st["x"]), float(st["y"]), float(st.get("yaw", 0.0))), origin)
+        out[name] = {**st, "x": round(x, nd), "y": round(y, nd), "yaw": round(yaw, nd)}
+    return out

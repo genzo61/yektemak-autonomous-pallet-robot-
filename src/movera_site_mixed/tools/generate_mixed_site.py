@@ -22,6 +22,7 @@ Uretilenler (hepsi src/movera_site_mixed altinda):
     config/mixed_site_stations.yaml   datum, gnss_zones (RTK tavanlari), localization_zones (hakem)
     config/mixed_site_route.yaml      harita cikarma rotasi, Nav2 gorev noktalari, baslangic pozu,
                                       map_origin
+    <panel>/public/mixed_site.png + .json   panel haritasi (MOVERA_WEB_DIR, varsayilan web/)
 
 Dunya orijini = harita orijini = GNSS datumu (ENU).
 """
@@ -289,6 +290,8 @@ def rasterize(path_base):
                 f"origin: [{X0}, {Y0}, 0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n\n"
                 f"# src/movera_site_mixed/tools/generate_mixed_site.py: dunya geometrisinin z = {LIDAR_Z} m kesiti.\n"
                 "# 'map' cercevesi = dunya = GNSS datumu (ENU). Navigasyon ve AMCL bu haritayi kullanir.\n")
+    # panel haritasi (filo ayari mixed_site_fleet.yaml: map: mixed_site); map = dunya
+    gp.write_panel_map(NAME, img, W, H, (X0, Y0), RES)
     print(f"harita: {W}x{H}, {len(gp.OBST)} engel")
 
 

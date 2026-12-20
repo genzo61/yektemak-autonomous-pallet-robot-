@@ -57,7 +57,7 @@ def setup(context):
                 "stations_file": stations,
                 "monitor_csv": os.path.join(out_dir, f"localization_{localization}.csv")}
     actions = [
-        include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world}),
+        include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world, "clock_hz": arg("clock_hz")}),
         TimerAction(period=5.0, actions=[include("movera_gazebo", "spawn_cart.launch.py", pose)]),
         TimerAction(period=12.0, actions=[Node(
             package="movera_mapping", executable="trajectory_logger", name="trajectory_logger",
@@ -98,6 +98,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("localization", default_value="gnss", description="gnss | hybrid | amcl"),
         DeclareLaunchArgument("gui", default_value="false"),
+        DeclareLaunchArgument("clock_hz", default_value="100",
+                              description="ROS /clock hizi (Hz); 0: gz her fizik adiminda (500 Hz)"),
         DeclareLaunchArgument("rviz", default_value="false", description="izleme gorunumu (movera_cart.rviz)"),
         DeclareLaunchArgument("map", default_value="", description="bos = sahanin uretilmis haritasi"),
         DeclareLaunchArgument("mission", default_value="true", description="gorev noktalarini gez"),

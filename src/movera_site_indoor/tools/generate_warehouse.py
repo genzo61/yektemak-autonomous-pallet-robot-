@@ -19,6 +19,11 @@ Uretilenler (hepsi src/movera_site_indoor altinda):
         haritasinin kalitesini olcmek icin (ground truth).
     config/indoor_warehouse_route.yaml
         harita cikarma rotasi (elle surus yerine), Nav2 gorev noktalari ve baslangic pozu.
+    config/indoor_warehouse_fleet.yaml
+        filo modu (site.launch.py mode:=fleet): sehpa istasyonlari, ilk sehpalar, robot (cart1),
+        ornek siparisler. DUNYA cercevesinde; launch SLAM 'map' cercevesine (home) cevirir.
+    <panel>/public/indoor_warehouse.png + .json
+        panel haritasi (MOVERA_WEB_DIR, varsayilan web/), SLAM 'map' cercevesinde (orijin = HOME).
 
 Dunya orijini depo GB ic kosesi. Robot HOME'da baslar; SLAM haritasinin 'map' cercevesi
 robotun baslangic pozudur (kalite olcumu bu donusumu kullanir).
@@ -68,6 +73,27 @@ CARTON = (0.72, 0.56, 0.36)
 WRAP = (0.80, 0.84, 0.86)
 
 RNG = random.Random(7)
+
+# Filo modu (MOVERA Cart sehpa tasima). Dunya cercevesi; poz = sehpa merkezi, yon = arabanin sehpanin
+# altina girdigi yon. Hazirlik noktasi bu yonde ~3.1 m geride (robot_profile.cart_agent_params
+# predock_distance); birakinca araba ayni kadar geri cikar. Yuklu araba (2.84 x 2.04 m) raf arasi
+# koridorlarda (2.8 m) donemez: istasyonlar bati bolgesinde, kuzey ana koridorda ve dogu bolgesinde.
+FLEET_STATIONS = {
+    "CH_CART": (HOME[0], HOME[1], HOME[2], "charge"),     # park / sarj (HOME)
+    # bati: sarjin kuzeyi, kolon (4.0, 8.5) ile hazirlama paletlerinin onu; guneyden girilir
+    "DEPO_A": (4.5, 6.2, math.pi / 2, "buffer"),
+    # kuzey ana koridor bati ucu (raflar y 17.1'e kadar, kuzey duvari 22); batidan girilir
+    "DEPO_B": (11.5, 19.6, 0.0, "buffer"),
+    # dogu: sevkiyat paletleri (y <= 4.1) ile kolon (33.5, 8.5) arasi; geri cikista raf ucuna
+    # (x 29.28) >= 18 cm kalir
+    "SEVK_1": (33.8, 6.0, 0.0, "yard"),
+    # kuzey ana koridor dogu kismi
+    "SEVK_2": (24.0, 19.6, 0.0, "yard"),
+}
+# Baslangicta konan sehpalar [x, y, yaw_derece]: kayittan bilerek birkac cm / derece kaydirilmis
+# (sehpayi insan / forklift koyar); araba gercek yeri LiDAR ile olcer.
+FLEET_STANDS = {"stand_A": (4.62, 6.08, 93.0), "stand_B": (11.35, 19.72, -3.0)}
+FLEET_INITIAL = {"DEPO_A": "stand_A", "DEPO_B": "stand_B"}
 
 
 # --------------------------------------------------------------------------- yapilar
@@ -298,6 +324,14 @@ def rasterize(path_base):
                 f"# src/movera_site_indoor/tools/generate_warehouse.py: dunya geometrisinin z = {LIDAR_Z} m kesiti (ground truth).\n"
                 "# SLAM haritasinin kalitesini olcmek icindir, navigasyonda kullanilmaz.\n")
     print(f"gercek harita: {W}x{H}, {len(gp.OBST)} engel")
+    return img, W, H, (ox, oy)
+
+
+def write_panel_map(img, W, H, origin):
+    """Panel haritasi SLAM 'map' cercevesinde (filo ve robot pozlari orada). map = HOME pozu;
+    HOME yonu 0 oldugundan cevirme yalniz oteleme: resim aynen kullanilir."""
+    assert HOME[2] == 0.0, "panel haritasi yalniz oteleme destekler (HOME yaw = 0)"
+    gp.write_panel_map(NAME, img, W, H, (origin[0] - HOME[0], origin[1] - HOME[1]), RES)
 
 
 # --------------------------------------------------------------------------- rota
@@ -353,6 +387,40 @@ def write_route():
         yaml.safe_dump(d, f, sort_keys=False)
 
 
+def write_fleet():
+    stations = {n: {"x": round(x, 4), "y": round(y, 4), "yaw": round(yaw, 5), "type": t, "load": "stand"}
+                for n, (x, y, yaw, t) in FLEET_STATIONS.items()}
+    d = {
+        "scenario": NAME,
+        "map": NAME,
+        "frame": "world",
+        "home": list(HOME),
+        "stations": stations,
+        "initial_pallets": dict(FLEET_INITIAL),
+        "stands": {n: [x, y, yaw] for n, (x, y, yaw) in FLEET_STANDS.items()},
+        "wait_points": {},
+        "robots": {"cart1": {"kind": "movera_cart", "home": "CH_CART", "load_types": ["stand"]}},
+        "expect_rejected": [
+            {"external_ref": "IND-RED-1", "pick": "SEVK_1", "drop": "SEVK_2", "code": "PICK_EMPTY"},
+            {"external_ref": "IND-RED-2", "pick": "DEPO_A", "drop": "DEPO_B", "code": "DROP_OCCUPIED"},
+        ],
+        "orders": [
+            {"external_ref": "IND-STD-1", "pick": "DEPO_A", "drop": "SEVK_1"},
+            {"external_ref": "IND-STD-2", "pick": "DEPO_B", "drop": "SEVK_2"},
+        ],
+    }
+    path = os.path.join(SITE, "config", f"{NAME}_fleet.yaml")
+    with open(path, "w") as f:
+        f.write("# src/movera_site_indoor/tools/generate_warehouse.py ile uretildi. Dunya ile ayni olmali.\n"
+                "# Kapali depo filosu (site.launch.py mode:=fleet): MOVERA Cart (cart1) sehpa tasir.\n"
+                "# Cerceve: DUNYA (frame: world). Navigasyon SLAM haritasiyla calisir; SLAM 'map' cercevesi\n"
+                "# robotun harita cikarmaya basladigi pozdur (home). Launch istasyonlari bu cerceveye cevirip\n"
+                "# filoya out_dir/fleet_layout.yaml olarak verir. stands: Gazebo'ya konan sehpalar, dunya.\n"
+                "# Istasyon pozu = sehpa merkezi; yon = arabanin sehpanin altina girdigi yon.\n"
+                "# robots, expect_rejected, orders: launch ve siparis istemcisi (orders:=true) icin.\n")
+        yaml.safe_dump(d, f, sort_keys=False)
+
+
 def main():
     gp.OBST.clear()
     gp._n[0] = 0
@@ -362,8 +430,10 @@ def main():
         f.write(world_sdf())
     maps = os.path.join(SITE, "maps")
     os.makedirs(maps, exist_ok=True)
-    rasterize(os.path.join(maps, f"{NAME}_truth"))
+    img, W, H, origin = rasterize(os.path.join(maps, f"{NAME}_truth"))
+    write_panel_map(img, W, H, origin)
     write_route()
+    write_fleet()
     print(f"tamam: {NAME}")
 
 

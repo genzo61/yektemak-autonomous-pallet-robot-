@@ -69,7 +69,7 @@ def include(pkg, name, args):
 
 
 def robot(arg, world, pose):
-    return [include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world}),
+    return [include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world, "clock_hz": arg("clock_hz")}),
             TimerAction(period=5.0, actions=[include("movera_gazebo", "spawn_cart.launch.py", pose)])]
 
 
@@ -306,6 +306,8 @@ def generate_launch_description():
         DeclareLaunchArgument("record", default_value="false", description="mapping: bag kaydet (out_dir/bag)"),
         DeclareLaunchArgument("speed", default_value="0.6", description="mapping: rota hizi (m/s)"),
         DeclareLaunchArgument("gui", default_value="false"),
+        DeclareLaunchArgument("clock_hz", default_value="100",
+                              description="ROS /clock hizi (Hz); 0: gz her fizik adiminda (500 Hz)"),
         DeclareLaunchArgument("rviz", default_value="false", description="izleme gorunumu (movera_cart.rviz)"),
         DeclareLaunchArgument("map", default_value="", description="bos = sahanin uretilmis haritasi"),
         DeclareLaunchArgument("mission", default_value="true", description="gorev noktalarini gez"),
