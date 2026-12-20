@@ -12,7 +12,7 @@ import hashlib
 import secrets
 import sys
 
-ROLES = ("erp", "operator", "admin")
+ROLES = ("admin", "operator", "technician", "erp", "viewer")
 
 
 def main():

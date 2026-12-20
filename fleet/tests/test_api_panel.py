@@ -27,7 +27,7 @@ def test_operator_order_without_external_ref(api):
                                                           "priority": 8}, role="operator")
     assert s == 201 and b["source"] == "operator" and b["external_ref"] is None and b["priority"] == 8
     assert b["metadata"]["created_by"] == "operator-client" and h["Location"].endswith(b["id"])
-    assert api.req("POST", "/api/v2/operator/orders", {"pick": "IN_2", "drop": "ST_4"})[0] == 403   # erp
+    assert api.req("POST", "/api/v2/operator/orders", {"pick": "IN_2", "drop": "ST_4"}, role="viewer")[0] == 403
     r = api.req("POST", "/api/v2/operator/orders", {"pick": "ST_3", "drop": "ST_4"}, role="operator")
     assert r[0] == 409 and code(r) == "PICK_EMPTY"
     # auto modunda ERP siparisi reddedilir ama operator siparisi acik

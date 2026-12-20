@@ -100,7 +100,9 @@ def test_login_sets_httponly_cookie_and_stores_only_hash(panel):
     rows = [tuple(r) for r in panel.store.conn.execute("SELECT token_hash, user FROM sessions")]
     assert rows == [(hash_key(token), "ops")]
     s, me, _ = panel.req("GET", "/api/v2/auth/me", cookie=token)
-    assert s == 200 and me == {"user": "ops", "role": "operator", "via": "session"}
+    assert s == 200 and me["user"] == "ops" and me["role"] == "operator" and me["via"] == "session"
+    assert "fleet.control" in me["permissions"] and "users.manage" not in me["permissions"]
+    assert b["permissions"] == me["permissions"]
 
 
 def test_wrong_credentials_and_csrf_on_login(panel):

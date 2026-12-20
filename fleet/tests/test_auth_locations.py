@@ -5,17 +5,24 @@ import os
 import pytest
 import yaml
 
-from movera_fleet.auth import ApiKeys, Principal, hash_key, load_api_keys
+from movera_fleet.auth import PERMISSIONS, ApiKeys, Principal, hash_key, load_api_keys
 from movera_fleet.locations import LocationMap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = os.path.join(HERE, "data")
 
 
-def test_role_hierarchy():
-    assert Principal("a", "admin").has("operator") and Principal("a", "admin").has("erp")
-    assert Principal("o", "operator").has("erp") and not Principal("o", "operator").has("admin")
-    assert not Principal("e", "erp").has("operator")
+def test_role_permissions():
+    admin, op = Principal("a", "admin"), Principal("o", "operator")
+    erp, tech, view = Principal("e", "erp"), Principal("t", "technician"), Principal("v", "viewer")
+    assert all(admin.can(p) for p in PERMISSIONS)
+    assert op.can("fleet.control") and not op.can("users.manage") and not op.can("maintenance.manage")
+    # ERP calisani operator alanina (e-stop, robot) mudahale edemez, siparis ve envanter yonetir
+    assert erp.can("orders.manage", "inventory.manage") and not erp.can("fleet.control")
+    assert tech.can("maintenance.manage") and not tech.can("orders.manage") and not tech.can("fleet.control")
+    assert view.can("fleet.view") and view.permissions == ["alarms.view", "fleet.view"]
+    assert erp.can("fleet.control", "orders.manage")          # biri yeterli
+    assert not Principal("x", "bilinmeyen").can("fleet.view")
 
 
 def test_authenticate_bearer_only_hash_stored():

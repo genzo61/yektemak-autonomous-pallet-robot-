@@ -273,17 +273,19 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     def register(method: str, path: str) -> None:
         route_table.append((method, re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", PREFIX + path) + "$")))
 
-    async def call(request: Request, role: str | None, fn: Handler) -> Response:
+    async def call(request: Request, perm: str | tuple[str, ...] | None, fn: Handler) -> Response:
+        """perm: gereken izin (ya da izinlerden biri); None ise kimlik istenmez."""
         principal: Principal | None = None
         method = request.method
-        if role is not None:
+        if perm is not None:
+            perms = (perm,) if isinstance(perm, str) else perm
             principal, via = _authenticate(ctx, request.headers)
             if principal is None:
                 return _err(
                     401, "UNAUTHORIZED", "Gecerli API anahtari ya da oturum gerekli", {"WWW-Authenticate": REALM}
                 )
-            if not principal.has(role):
-                return _err(403, "FORBIDDEN", f"Bu islem icin {role} rolu gerekli")
+            if not principal.can(*perms):
+                return _err(403, "FORBIDDEN", f"Bu islem icin {' / '.join(perms)} yetkisi gerekli")
             if via == "session" and method != "GET" and not request.headers.get("X-Requested-With"):
                 return _err(403, "CSRF", "X-Requested-With basligi gerekli")
         body, failed = await _read_body(request)
@@ -303,7 +305,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     svc = ctx.service
     E = {
         401: {"model": S.Error, "description": "Kimlik yok ya da gecersiz"},
-        403: {"model": S.Error, "description": "Rol yetersiz ya da CSRF"},
+        403: {"model": S.Error, "description": "Yetki yetersiz ya da CSRF"},
     }
     E404 = {404: {"model": S.Error, "description": "Bulunamadi"}}
     E409 = {409: {"model": S.Error, "description": "Durum cakismasi"}}
@@ -390,7 +392,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     )
     async def create_order(request: Request) -> Response:
         key = request.headers.get("Idempotency-Key")
-        return await call(request, "erp", lambda p, b: svc.create_order(p, b, key))
+        return await call(request, "orders.manage", lambda p, b: svc.create_order(p, b, key))
 
     @route(
         "GET",
@@ -407,11 +409,11 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         limit: Annotated[int, Query(ge=1, le=500)] = 100,
         after: str | None = None,
     ) -> Response:
-        return await call(request, "erp", lambda p, b: svc.list_orders(external_ref, state, limit, after))
+        return await call(request, "fleet.view", lambda p, b: svc.list_orders(external_ref, state, limit, after))
 
     @route("GET", "/orders/{id}", tags=["orders"], summary="Siparis durumu", model=S.Order, errors={**E, **E404})
     async def get_order(request: Request, id: Id) -> Response:  # noqa: A002
-        return await call(request, "erp", lambda p, b: svc.get_order(id))
+        return await call(request, "fleet.view", lambda p, b: svc.get_order(id))
 
     @route(
         "DELETE",
@@ -423,7 +425,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         description=_ORDERS_DELETE,
     )
     async def cancel_order(request: Request, id: Id) -> Response:  # noqa: A002
-        return await call(request, "erp", lambda p, b: svc.cancel_order(p, id))
+        return await call(request, "orders.manage", lambda p, b: svc.cancel_order(p, id))
 
     @route(
         "GET",
@@ -434,12 +436,12 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404},
     )
     async def order_timeline(request: Request, id: Id) -> Response:  # noqa: A002
-        return await call(request, "erp", lambda p, b: svc.order_timeline(id))
+        return await call(request, "fleet.view", lambda p, b: svc.order_timeline(id))
 
     # ---- filo / envanter
     @route("GET", "/robots", tags=["fleet"], summary="Robot durumlari", model=S.RobotList, errors=E)
     async def robots(request: Request) -> Response:
-        return await call(request, "erp", lambda p, b: svc.robots())
+        return await call(request, "fleet.view", lambda p, b: svc.robots())
 
     @route(
         "GET",
@@ -450,7 +452,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def stations(request: Request) -> Response:
-        return await call(request, "erp", lambda p, b: svc.stations())
+        return await call(request, "fleet.view", lambda p, b: svc.stations())
 
     @route("GET", "/pallets", tags=["inventory"], summary="Paletler ve konumlari", model=S.PalletList, errors=E)
     async def pallets(
@@ -459,11 +461,11 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
             str | None, Query(description="`station:<ad>`, `robot:<ad>`, `unknown` ya da ERP lokasyon kodu")
         ] = None,
     ) -> Response:
-        return await call(request, "erp", lambda p, b: svc.pallets(location))
+        return await call(request, "fleet.view", lambda p, b: svc.pallets(location))
 
     @route("GET", "/pallets/{id}", tags=["inventory"], summary="Palet", model=S.Pallet, errors={**E, **E404})
     async def pallet(request: Request, id: str) -> Response:  # noqa: A002
-        return await call(request, "erp", lambda p, b: svc.pallet(id))
+        return await call(request, "fleet.view", lambda p, b: svc.pallet(id))
 
     @route(
         "POST",
@@ -476,7 +478,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         description=_RELOCATE,
     )
     async def relocate(request: Request, id: str) -> Response:  # noqa: A002
-        return await call(request, "operator", lambda p, b: svc.relocate(p, id, b))
+        return await call(request, ("fleet.control", "inventory.manage"), lambda p, b: svc.relocate(p, id, b))
 
     @route(
         "GET",
@@ -492,11 +494,11 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         limit: Annotated[int, Query(ge=1, le=1000)] = 200,
         type: Annotated[str | None, Query(examples=["order.delivered"])] = None,
     ) -> Response:  # noqa: A002
-        return await call(request, "erp", lambda p, b: svc.events(after_seq, limit, type))
+        return await call(request, "fleet.view", lambda p, b: svc.events(after_seq, limit, type))
 
     @route("GET", "/alarms", tags=["operator"], summary="Alarmlar", model=S.AlarmList, errors=E)
     async def alarms(request: Request, state: Literal["open", "resolved", "all"] = "open") -> Response:
-        return await call(request, "operator", lambda p, b: svc.alarms(state))
+        return await call(request, "alarms.view", lambda p, b: svc.alarms(state))
 
     @route(
         "POST",
@@ -509,7 +511,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404, **E409},
     )
     async def resolve_alarm(request: Request, id: str) -> Response:  # noqa: A002
-        return await call(request, "operator", lambda p, b: svc.resolve_alarm(p, id, b))
+        return await call(request, "alarms.resolve", lambda p, b: svc.resolve_alarm(p, id, b))
 
     @route(
         "POST",
@@ -519,10 +521,10 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         model=S.EstopState,
         body=S.EstopRequest,
         errors={**E, **E422},
-        description="Rol operator+. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.",
+        description="Izin `fleet.control`. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.",
     )
     async def estop(request: Request) -> Response:
-        return await call(request, "operator", lambda p, b: svc.estop(p, b))
+        return await call(request, "fleet.control", lambda p, b: svc.estop(p, b))
 
     @route(
         "POST",
@@ -534,19 +536,19 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E422},
     )
     async def set_dispatch(request: Request) -> Response:
-        return await call(request, "operator", lambda p, b: svc.set_dispatch(p, b))
+        return await call(request, "fleet.control", lambda p, b: svc.set_dispatch(p, b))
 
     @route(
         "POST",
         "/admin/mode",
         tags=["admin"],
-        summary="Calisma modu (manual | auto | erp), rol admin",
+        summary="Calisma modu (manual | auto | erp), izin fleet.mode",
         model=S.FleetControl,
         body=S.ModeRequest,
         errors={**E, **E422},
     )
     async def set_mode(request: Request) -> Response:
-        return await call(request, "admin", lambda p, b: svc.set_mode(p, b))
+        return await call(request, "fleet.mode", lambda p, b: svc.set_mode(p, b))
 
     @route(
         "POST",
@@ -558,7 +560,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E409, **E422},
     )
     async def set_auto(request: Request) -> Response:
-        return await call(request, "operator", lambda p, b: svc.set_auto(p, b))
+        return await call(request, "fleet.control", lambda p, b: svc.set_auto(p, b))
 
     @route(
         "POST",
@@ -571,7 +573,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E409, **E422},
     )
     async def operator_order(request: Request) -> Response:
-        return await call(request, "operator", lambda p, b: svc.create_operator_order(p, b))
+        return await call(request, "orders.manage", lambda p, b: svc.create_operator_order(p, b))
 
     @route(
         "GET",
@@ -582,7 +584,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E422},
     )
     async def analytics(request: Request, hours: Annotated[int, Query(ge=1, le=336)] = 24) -> Response:
-        return await call(request, "erp", lambda p, b: svc.analytics(hours))
+        return await call(request, "fleet.view", lambda p, b: svc.analytics(hours))
 
     @route(
         "POST",
@@ -596,7 +598,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404, **E422},
     )
     async def goto(request: Request, name: str) -> Response:
-        return await call(request, "operator", lambda p, b: svc.goto(p, name, b))
+        return await call(request, "fleet.control", lambda p, b: svc.goto(p, name, b))
 
     @route(
         "POST",
@@ -614,7 +616,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     ) -> Response:
         if kind not in ("base_station", "environment"):
             return _err(404, "NOT_FOUND", "bulunamadi")
-        return await call(request, "operator", lambda p, b: svc.sim(p, kind, b))
+        return await call(request, "fleet.control", lambda p, b: svc.sim(p, kind, b))
 
     @route("GET", "/admin/outbox", tags=["admin"], summary="Webhook outbox durumu", model=S.Outbox, errors=E)
     async def outbox(
@@ -622,7 +624,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         status: Literal["pending", "sent", "dead", "skipped"] | None = None,
         limit: Annotated[int, Query(le=1000)] = 100,
     ) -> Response:
-        return await call(request, "admin", lambda p, b: svc.outbox(status, limit))
+        return await call(request, "integration.manage", lambda p, b: svc.outbox(status, limit))
 
     @route(
         "POST",
@@ -643,7 +645,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     ) -> Response:
         if not id.isdigit():
             return _err(404, "NOT_FOUND", "bulunamadi")
-        return await call(request, "admin", lambda p, b: svc.outbox_retry(id))
+        return await call(request, "integration.manage", lambda p, b: svc.outbox_retry(id))
 
     # ---- ongoruler (ML) ve bakim
     intel_box: list[Any] = [ctx.intel or getattr(ctx.runtime, "intel", None)]
@@ -666,7 +668,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         description=_INSIGHTS,
     )
     async def insights_summary(request: Request) -> Response:
-        return await call(request, "erp", lambda p, b: intel().summary())
+        return await call(request, "fleet.view", lambda p, b: intel().summary())
 
     @route(
         "GET",
@@ -677,7 +679,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_eta(request: Request) -> Response:
-        return await call(request, "erp", lambda p, b: intel().eta())
+        return await call(request, "fleet.view", lambda p, b: intel().eta())
 
     @route(
         "GET",
@@ -688,7 +690,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_forecast(request: Request, hours: Annotated[int, Query(ge=1, le=24)] = 24) -> Response:
-        return await call(request, "erp", lambda p, b: intel().forecast(hours))
+        return await call(request, "fleet.view", lambda p, b: intel().forecast(hours))
 
     @route(
         "GET",
@@ -699,7 +701,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_anomalies(request: Request) -> Response:
-        return await call(request, "erp", lambda p, b: intel().anomalies())
+        return await call(request, "fleet.view", lambda p, b: intel().anomalies())
 
     @route(
         "GET",
@@ -710,7 +712,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_battery(request: Request) -> Response:
-        return await call(request, "erp", lambda p, b: intel().battery())
+        return await call(request, "fleet.view", lambda p, b: intel().battery())
 
     @route(
         "GET",
@@ -721,7 +723,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_heatmap(request: Request) -> Response:
-        return await call(request, "erp", lambda p, b: intel().heatmap())
+        return await call(request, "fleet.view", lambda p, b: intel().heatmap())
 
     @route(
         "GET",
@@ -737,7 +739,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         target_wait_s: Annotated[float, Query(gt=0, le=86400)] = 120.0,
         max_robots: Annotated[int, Query(ge=1, le=50)] = 12,
     ) -> Response:
-        return await call(request, "erp", lambda p, b: intel().sizing(rate, target_wait_s, max_robots))
+        return await call(request, "fleet.view", lambda p, b: intel().sizing(rate, target_wait_s, max_robots))
 
     @route(
         "POST",
@@ -748,7 +750,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_retrain(request: Request) -> Response:
-        return await call(request, "operator", lambda p, b: intel().retrain())
+        return await call(request, "insights.manage", lambda p, b: intel().retrain())
 
     @route(
         "GET",
@@ -759,7 +761,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def maintenance(request: Request) -> Response:
-        return await call(request, "erp", lambda p, b: intel().maintenance_view())
+        return await call(request, "fleet.view", lambda p, b: intel().maintenance_view())
 
     @route(
         "POST",
@@ -772,7 +774,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404, **E422},
     )
     async def create_work_order(request: Request) -> Response:
-        return await call(request, "operator", lambda p, b: intel().create_work_order(p, b))
+        return await call(request, "maintenance.manage", lambda p, b: intel().create_work_order(p, b))
 
     @route(
         "POST",
@@ -785,7 +787,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404, **E422},
     )
     async def complete_work_order(request: Request, id: str) -> Response:  # noqa: A002
-        return await call(request, "operator", lambda p, b: intel().complete_work_order(p, id, b))
+        return await call(request, "maintenance.manage", lambda p, b: intel().complete_work_order(p, id, b))
 
     @route(
         "GET",
@@ -859,7 +861,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         ctx.log(f"Panel girisi: {p.name} ({p.role}) {ip}")
         return _json_response(
             200,
-            {"user": p.name, "role": p.role, "expires": rec["expires"]},
+            {"user": p.name, "role": p.role, "permissions": p.permissions, "expires": rec["expires"]},
             {"Set-Cookie": _cookie(ctx, token, int(ctx.sessions.ttl))},
         )
 
@@ -899,7 +901,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         p, via = _authenticate(ctx, request.headers)
         if p is None:
             return _err(401, "UNAUTHORIZED", "oturum yok")
-        return _json_response(200, {"user": p.name, "role": p.role, "via": via})
+        return _json_response(200, {"user": p.name, "role": p.role, "permissions": p.permissions, "via": via})
 
     # ---- WebSocket
     @app.websocket(PREFIX + "/ws")
@@ -910,7 +912,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
             headers["authorization"] = f"Bearer {token}"
         principal, _ = _authenticate(ctx, _Headers(headers))
         rt = ctx.runtime
-        if principal is None or not principal.has("erp") or rt is None:
+        if principal is None or not principal.can("fleet.view") or rt is None:
             await ws.close(code=4401 if principal is None else 4403)
             return
         await ws.accept()
@@ -1085,7 +1087,8 @@ def _install_openapi(app: FastAPI) -> None:
 _DESCRIPTION = """ERP/WMS entegrasyonu ve operator paneli icin senkron, kimlik dogrulamali filo API'si.
 
 * Butun uclar (`/healthz`, `/auth/login`, `/auth/logout` haric) kimlik ister: `Authorization: Bearer <api-key>`
-  (ERP) **ya da** panel oturum cerezi `movera_session`. Roller hiyerarsiktir: `erp` < `operator` < `admin`.
+  (ERP) **ya da** panel oturum cerezi `movera_session`. Her rolun sabit bir izin kumesi vardir (`GET /auth/me`
+  `permissions`); yetkisiz istek 403 `FORBIDDEN`. Roller: `admin`, `operator`, `technician`, `erp`, `viewer`.
 * Cerezle gelen degistirici isteklerde (GET disi) `X-Requested-With` basligi zorunludur (yoksa 403 `CSRF`).
   `Authorization` basligi varsa cerez dikkate alinmaz.
 * Hata govdesi her zaman `Error` semasindadir; `error.code` makine, `error.message` operator icin Turkcedir.
@@ -1096,18 +1099,19 @@ _DESCRIPTION = """ERP/WMS entegrasyonu ve operator paneli icin senkron, kimlik d
 * `/healthz` ayrica onek olmadan da sunulur. Zamanlar ISO 8601 UTC.
 * Canli veri (WebSocket `/api/v2/ws`) ve ERP olaylari: asyncapi.yaml. Webhook: `webhooks.fleetEvent`.
 """
-_ORDERS_POST = """Rol erp+. Dogrulama, istasyon rezervasyonu ve kayit tek kritik bolgede yapilir.
+_ORDERS_POST = """Izin `orders.manage`. Dogrulama, istasyon rezervasyonu ve kayit tek kritik bolgede yapilir.
 
 * Ayni `Idempotency-Key` + ayni govde -> saklanan cevap aynen doner (`Idempotent-Replayed: true`).
 * Ayni `Idempotency-Key` + farkli govde -> 409 `IDEMPOTENCY_KEY_REUSED`.
 * Anahtar yokken ayni `external_ref` + ayni govde -> 200 + mevcut siparis; farkli govde -> 409 `DUPLICATE_EXTERNAL_REF`.
 * Pick istasyonunda palet yoksa 409 `PICK_EMPTY`; filo `mode=auto` iken 409 `MODE_CONFLICT`.
 * Basarili yanit `Location: /api/v2/orders/{id}` basligi tasir."""
-_ORDERS_DELETE = """Rol erp+. Siradaki siparis hemen `cancelled` olur (200). Calisan siparise robota guvenli iptal
-gider, durum `cancelling` (202); sonuc `order.cancelled` olayi ile bildirilir. Bitmis siparis 409 `ORDER_FINISHED`."""
-_RELOCATE = """Rol operator+. `station` ya da `location` (ERP kodu) zorunlu. Ilgili `pallet_recovery` alarmi cozulur,
-`pallet.moved` (reason=manual) yayinlanir. Robot hala yuklu bildiriyorsa 409 `ROBOT_STILL_LOADED`; istasyon doluysa
-409 `DROP_OCCUPIED`."""
+_ORDERS_DELETE = """Izin `orders.manage`. Siradaki siparis hemen `cancelled` olur (200). Calisan siparise
+robota guvenli iptal gider, durum `cancelling` (202); sonuc `order.cancelled` olayi ile bildirilir. Bitmis siparis
+409 `ORDER_FINISHED`."""
+_RELOCATE = """Izin `fleet.control` ya da `inventory.manage`. `station` ya da `location` (ERP kodu) zorunlu.
+Ilgili `pallet_recovery` alarmi cozulur, `pallet.moved` (reason=manual) yayinlanir. Robot hala yuklu bildiriyorsa
+409 `ROBOT_STILL_LOADED`; istasyon doluysa 409 `DROP_OCCUPIED`."""
 _LOGIN = """Basarili giriste HttpOnly, SameSite=Strict `movera_session` cerezi doner (12 saat, 30 dk hareketsizlik).
 `X-Requested-With` basligi zorunludur. IP basina 5 basarisiz denemeden sonra 1 dk 429 `TOO_MANY_ATTEMPTS`."""
 _WEBHOOK = """En az bir kez teslim edilir; alici `X-Movera-Delivery` (= olay id) ile tekillestirir. Abone basina `seq`

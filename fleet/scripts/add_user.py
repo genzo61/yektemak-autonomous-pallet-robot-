@@ -4,7 +4,7 @@
   uv run --project fleet python fleet/scripts/add_user.py ali operator
 
 Parola sorulur (ekranda gorunmez). ~/.config/movera/users.yaml dosyasina sadece
-PBKDF2-SHA256 ozeti yazilir (dosya git disidir, izin 600). Roller: erp | operator | admin.
+PBKDF2-SHA256 ozeti yazilir (dosya git disidir, izin 600). Roller: admin | operator | technician | erp | viewer.
 Dosya yeri MOVERA_USERS_FILE ile degistirilebilir.
 """
 
@@ -16,7 +16,7 @@ import sys
 
 import yaml
 
-ROLES = ("erp", "operator", "admin")
+ROLES = ("admin", "operator", "technician", "erp", "viewer")
 ITER = 200_000
 
 

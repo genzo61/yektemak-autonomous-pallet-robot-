@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 OrderState = Literal["queued", "assigned", "running", "cancelling", "done", "failed", "cancelled"]
 FleetMode = Literal["manual", "auto", "erp"]
-Role = Literal["erp", "operator", "admin"]
+Role = Literal["admin", "operator", "technician", "erp", "viewer"]
 FailureCode = Literal[
     "PICK_FAILED",
     "DROP_FAILED",
@@ -420,12 +420,14 @@ class LoginRequest(BaseModel):
 class LoginResult(BaseModel):
     user: str
     role: Role
+    permissions: list[str] = Field(description="Rolun izinleri (ornek: fleet.view, fleet.control)")
     expires: float = Field(description="Oturum bitisi (Unix saniye)")
 
 
 class Me(BaseModel):
     user: str
     role: Role
+    permissions: list[str] = Field(description="Rolun izinleri")
     via: Literal["session", "key"]
 
 
