@@ -9,7 +9,7 @@ Anahtarlar repoya girmez. Sunucu sadece SHA-256 ozetini saklar:
 
 Yeni anahtar: uv run --project fleet python fleet/scripts/gen_api_key.py <ad> <rol>
 
-Roller hiyerarsik: erp < operator < admin.
+Roller hiyerarsik degildir: her rolun sabit bir izin kumesi vardir (ROLE_PERMS). Uclar rol degil izin ister.
 """
 
 import hashlib
@@ -21,8 +21,41 @@ from dataclasses import dataclass
 
 import yaml
 
-ROLES = {"erp": 1, "operator": 2, "admin": 3}
+# ---------------------------------------------------------------------- roller ve izinler
+# Izinler (uclarin istedigi):
+#   fleet.view          izleme ekranlari (siparis/robot/envanter/analitik/ongoru/bakim okuma, canli veri)
+#   alarms.view         alarm listesi
+#   alarms.resolve      alarm cozme
+#   fleet.control       e-stop, gorev atama, otomatik uretim, robot gonderme, simulasyon, palet kurtarma
+#   fleet.mode          calisma modu (manual | auto | erp)
+#   orders.manage       siparis olusturma/iptal (ERP API ve panel)
+#   inventory.manage    palet/ERP lokasyon duzeltme
+#   insights.manage     modelleri yeniden egitme
+#   maintenance.manage  bakim is emirleri
+#   integration.manage  webhook outbox
+#   users.manage        panel kullanicilari
+#   license.manage      urun lisansi
+#   audit.view          denetim kaydi
+PERMISSIONS = (
+    "fleet.view", "alarms.view", "alarms.resolve", "fleet.control", "fleet.mode", "orders.manage",
+    "inventory.manage", "insights.manage", "maintenance.manage", "integration.manage", "users.manage",
+    "license.manage", "audit.view",
+)
+ROLE_PERMS: dict[str, frozenset[str]] = {
+    "admin": frozenset(PERMISSIONS),
+    "operator": frozenset({
+        "fleet.view", "alarms.view", "alarms.resolve", "fleet.control", "orders.manage", "insights.manage",
+    }),
+    "technician": frozenset({"fleet.view", "alarms.view", "alarms.resolve", "maintenance.manage"}),
+    "erp": frozenset({"fleet.view", "orders.manage", "inventory.manage"}),
+    "viewer": frozenset({"fleet.view", "alarms.view"}),
+}
+ROLES = tuple(ROLE_PERMS)
 DEFAULT_KEYS_FILE = os.path.join("~", ".config", "movera", "api_keys.yaml")
+
+
+def role_permissions(role: str) -> list[str]:
+    return sorted(ROLE_PERMS.get(role, ()))
 
 
 @dataclass(frozen=True)
@@ -30,8 +63,14 @@ class Principal:
     name: str
     role: str
 
-    def has(self, role):
-        return ROLES.get(self.role, 0) >= ROLES[role]
+    def can(self, *perms: str) -> bool:
+        """Verilen izinlerden en az biri rolde varsa True."""
+        have = ROLE_PERMS.get(self.role, frozenset())
+        return any(p in have for p in perms)
+
+    @property
+    def permissions(self) -> list[str]:
+        return role_permissions(self.role)
 
 
 def hash_key(key: str) -> str:
@@ -48,7 +87,7 @@ class ApiKeys:
     def add_hash(self, digest, name, role):
         digest = digest.strip().lower()
         if role not in ROLES:
-            raise ValueError(f"gecersiz rol: {role} (erp | operator | admin)")
+            raise ValueError(f"gecersiz rol: {role} ({' | '.join(ROLES)})")
         if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
             raise ValueError(f"{name}: sha256 64 haneli hex olmali")
         self.entries[digest] = Principal(name, role)
@@ -211,6 +250,13 @@ class Sessions:
     def revoke(self, token):
         if token:
             self._delete(hash_key(token))
+
+    def revoke_user(self, user):
+        """Kullanicinin butun oturumlarini kapat (rol/parola degisti, pasiflestirildi)."""
+        if self.store is not None:
+            self.store.session_delete_user(user)
+        else:
+            self._mem = {h: r for h, r in self._mem.items() if r["user"] != user}
 
     # -------------------------------------------------- kaba kuvvet korumasi
     def locked(self, ip):

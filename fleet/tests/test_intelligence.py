@@ -37,7 +37,7 @@ DATA = os.path.join(HERE, "data")
 ST = yaml.safe_load(open(os.path.join(DATA, "stations.yaml")))
 NOW = 1_800_000_000.0  # 2027-01-15 Cuma 08:00 UTC
 ROBOTS = {"robot1": "CH_1", "robot2": "CH_2", "robot3": "CH_3"}
-KEYS = {"erp": "k-erp-1234567890", "operator": "k-op-1234567890"}
+KEYS = {"erp": "k-erp-1234567890", "operator": "k-op-1234567890", "technician": "k-tech-1234567890"}
 OPS = Principal("ops", "operator")
 
 
@@ -369,11 +369,12 @@ def test_insights_write_endpoints_and_validation(api):
     assert status == 200 and r["eta"]["status"] == "insufficient_data"
     body = {"robot": "robot1", "kind": "repair", "title": "Lidar kontrol", "priority": "high"}
     assert req("POST", "/maintenance/work-orders", body)[0] == 403
-    status, wo = req("POST", "/maintenance/work-orders", body, role="operator")
-    assert status == 201 and wo["id"].startswith("WO-") and wo["created_by"] == "operator-client"
-    assert req("POST", "/maintenance/work-orders", {**body, "robot": "x"}, role="operator")[0] == 404
-    status, done = req("POST", f"/maintenance/work-orders/{wo['id']}/complete", role="operator")
+    assert req("POST", "/maintenance/work-orders", body, role="operator")[0] == 403  # bakim teknisyenin isi
+    status, wo = req("POST", "/maintenance/work-orders", body, role="technician")
+    assert status == 201 and wo["id"].startswith("WO-") and wo["created_by"] == "technician-client"
+    assert req("POST", "/maintenance/work-orders", {**body, "robot": "x"}, role="technician")[0] == 404
+    status, done = req("POST", f"/maintenance/work-orders/{wo['id']}/complete", role="technician")
     assert status == 200 and done["status"] == "done"
-    assert req("POST", "/maintenance/work-orders/WO-404/complete", {}, role="operator")[0] == 404
+    assert req("POST", "/maintenance/work-orders/WO-404/complete", {}, role="technician")[0] == 404
     _, view = req("GET", "/maintenance")
     assert view["work_orders"][0]["id"] == wo["id"] and math.isclose(view["robots"][0]["counters"]["hours"], 0.0)

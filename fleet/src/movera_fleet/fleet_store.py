@@ -270,6 +270,10 @@ class FleetStore:
         with self.lock:
             self.conn.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
 
+    def session_delete_user(self, user):
+        with self.lock:
+            self.conn.execute("DELETE FROM sessions WHERE user=?", (user,))
+
     # ------------------------------------------------------------------ idempotency
     def get_idempotency(self, principal, key):
         row = self.conn.execute("SELECT * FROM idempotency WHERE principal=? AND key=?",

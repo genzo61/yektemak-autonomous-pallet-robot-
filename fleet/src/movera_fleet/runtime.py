@@ -19,12 +19,13 @@ from typing import Any
 
 import yaml
 
-from movera_fleet.auth import Sessions, load_api_keys, load_users
+from movera_fleet.auth import DEFAULT_USERS_FILE, Sessions, load_api_keys
 from movera_fleet.events import WebhookSender, build_envelope, load_events_config, make_mqtt_transport
 from movera_fleet.fleet_core import FleetConfig, FleetCore
 from movera_fleet.fleet_service import FleetService
 from movera_fleet.fleet_store import FleetStore
 from movera_fleet.hub import Hub
+from movera_fleet.identity import UserStore, identity_url
 from movera_fleet.intelligence import Intelligence
 from movera_fleet.locations import LocationMap
 from movera_fleet.settings import DEFAULT_EVENTS, ZONES, FleetSettings
@@ -125,7 +126,10 @@ class FleetRuntime:
         self.sender = self._start_sender()
         self.svc.sender = self.sender
         self.keys = load_api_keys(s.api_keys_file or None)
-        self.users = load_users(s.users_file or None)
+        self.users = UserStore(identity_url(s.database_url, s.db_path))
+        imported = self.users.import_yaml(s.users_file or os.environ.get("MOVERA_USERS_FILE") or DEFAULT_USERS_FILE)
+        if imported:
+            log.info("users.yaml'dan %d panel kullanicisi veritabanina aktarildi", imported)
         self.sessions = Sessions(self.core.store)
         self.intel: Intelligence | None = None
         if s.insights:

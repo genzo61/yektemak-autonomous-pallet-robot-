@@ -173,6 +173,11 @@ def setup(context):
     base = os.path.join(get_package_share_directory("nav2_bringup"), "params", "nav2_params.yaml")
     over = os.path.join(get_package_share_directory("movera_navigation"), "config", "cart_nav2_overrides.yaml")
     params = [base, over, {"use_sim_time": True}]
+    extra_file = os.path.expanduser(arg("params_extra"))
+    if extra_file:
+        if not os.path.isfile(extra_file):
+            raise RuntimeError(f"params_extra bulunamadi: {extra_file}")
+        params.append(extra_file)      # saha ozel Nav2 ayarlari, ortak ayarlarin ustune
     to_nav = [("cmd_vel", "cmd_vel_nav")]
     nav_nodes = ["controller_server", "planner_server", "behavior_server", "bt_navigator", "velocity_smoother"]
     safety = arg("safety").lower() == "true"
@@ -235,6 +240,8 @@ def setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("map", description="harita yaml"),
+        DeclareLaunchArgument("params_extra", default_value="",
+                              description="saha ozel Nav2 parametre yaml'i (bos = yok), ortak ayarlarin ustune"),
         DeclareLaunchArgument("localization", default_value="amcl", description="amcl | hybrid | gnss"),
         DeclareLaunchArgument("x", default_value="0.0", description="baslangic pozu, map cercevesinde"),
         DeclareLaunchArgument("y", default_value="0.0"),

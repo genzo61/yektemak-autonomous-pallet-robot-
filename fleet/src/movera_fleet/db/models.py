@@ -1,8 +1,11 @@
-"""fleet_store semasinin (v2) SQLAlchemy 2 karsiligi. Sutun adlari ve tipleri birebir aynidir."""
+"""fleet_store semasinin (v2) SQLAlchemy 2 karsiligi. Sutun adlari ve tipleri birebir aynidir.
+
+Ek olarak kimlik tablolari (IDENTITY_TABLES: panel kullanicilari, urun lisansi, denetim kaydi) burada
+tanimlanir; bunlari yalniz movera_fleet.identity (SQLAlchemy) kullanir, fleet_store bilmez."""
 
 from __future__ import annotations
 
-from sqlalchemy import Float, Index, Integer, MetaData, String, Text
+from sqlalchemy import Boolean, Float, Index, Integer, MetaData, String, Table, Text, false, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -102,3 +105,42 @@ class SessionRow(Base):
     created: Mapped[float] = mapped_column(Float)
     last_seen: Mapped[float] = mapped_column(Float)
     expires: Mapped[float] = mapped_column(Float, index=True)
+
+
+# ---------------------------------------------------------------------- kimlik (movera_fleet.identity)
+class UserRow(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    display_name: Mapped[str] = mapped_column(String(128), default="", server_default="")
+    email: Mapped[str] = mapped_column(String(254), default="", server_default="")
+    role: Mapped[str] = mapped_column(String(16))
+    password_hash: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[float] = mapped_column(Float)
+    updated_at: Mapped[float] = mapped_column(Float)
+    last_login_at: Mapped[float | None] = mapped_column(Float)
+
+
+class LicenseRow(Base):
+    __tablename__ = "licenses"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)  # her zaman 1
+    text: Mapped[str] = mapped_column(Text)
+    uploaded_at: Mapped[float] = mapped_column(Float)
+    uploaded_by: Mapped[str] = mapped_column(String(64), default="", server_default="")
+
+
+class AuditRow(Base):
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[float] = mapped_column(Float, index=True)
+    actor: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    action: Mapped[str] = mapped_column(String(64), index=True)
+    target: Mapped[str] = mapped_column(Text, default="", server_default="")
+    detail: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    ip: Mapped[str] = mapped_column(String(64), default="", server_default="")
+
+
+IDENTITY_TABLES: tuple[Table, ...] = (UserRow.__table__, LicenseRow.__table__, AuditRow.__table__)  # type: ignore[assignment]

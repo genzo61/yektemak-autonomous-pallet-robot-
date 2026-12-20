@@ -1,0 +1,53 @@
+# Akis V3 filosu (site.launch.py surum:=v3 mode:=fleet): MOVERA Cart (cart1) sehpa tasir.
+# Cerceve: DUNYA (frame: world). 'map' = home pozu; launch istasyonlari 'map'e cevirip filoya verir.
+# Istasyon pozu = sehpa merkezi (2.8 x 2.0 m, uzun kenari yaw yonunde); yaw = arabanin sehpanin altina
+# girdigi yon, hazirlik noktasi bu yonde ~3.1 m geride. Yuk noktalari V3'un uc koridorundaki A/B
+# noktalari (config/akis_v3_sites.json load_bays). Kapilar (20.6, 4.5) ve (31.7, 22.5) arabaya acilir;
+# isci, forklift ve servis araclari ona yol verir (V3 eklentisi 'cart' onekli modeli izler).
+# tools/check_akis.py --surum v3 sehpa ve hazirlik noktalarini engellere / gecis hatlarina karsi denetler.
+scenario: akis_v3
+map: akis_v3
+frame: world
+home: [3.5, 4.5, 0.0]
+stations:
+  # bati: sarj istasyonunun onu, robotun evi
+  CH_CART: {x: 3.5, y: 4.5, yaw: 0.0, type: charge, load: stand}
+  # 1. koridor (guney, y 4.5): A kapi 1'in batisi, B dogusu
+  YUK1_A: {x: 10.0, y: 4.5, yaw: 0.0, type: storage, load: stand}
+  YUK1_B: {x: 40.5, y: 4.5, yaw: 0.0, type: storage, load: stand}
+  # 2. koridor (orta, y 13.5), kapisiz
+  YUK2_A: {x: 13.6, y: 13.5, yaw: 0.0, type: storage, load: stand}
+  YUK2_B: {x: 44.25, y: 13.5, yaw: 0.0, type: storage, load: stand}
+  # 3. koridor (kuzey, y 22.5): A kapi 2'nin batisi, B dogusu
+  YUK3_A: {x: 10.0, y: 22.5, yaw: 0.0, type: storage, load: stand}
+  YUK3_B: {x: 44.5, y: 22.5, yaw: 0.0, type: storage, load: stand}
+  # dogu sevkiyat rampalarinin onu, batidan girilir
+  SEVK_1: {x: 53.7, y: 4.5, yaw: 0.0, type: outbound, load: stand}
+  SEVK_2: {x: 53.7, y: 13.5, yaw: 0.0, type: outbound, load: stand}
+  SEVK_3: {x: 53.7, y: 22.5, yaw: 0.0, type: outbound, load: stand}
+  SEVK_4: {x: 53.7, y: 31.5, yaw: 0.0, type: outbound, load: stand}
+# V3 baslangici: stand_1 ve stand_3 A'da, stand_2 B'de
+initial_pallets:
+  YUK1_A: stand_1
+  YUK2_B: stand_2
+  YUK3_A: stand_3
+# Gazebo'ya konan sehpalar [x, y, yaw_derece]: kayittan bilerek birkac cm / derece kaydirilmis
+# (sehpayi insan / forklift koyar); araba gercek yeri LiDAR ile olcer.
+stands:
+  stand_1: [10.06, 4.44, 1.5]
+  stand_2: [44.2, 13.55, -2.0]
+  stand_3: [9.95, 22.54, 1.0]
+wait_points: {}
+robots:
+  cart1:
+    kind: movera_cart
+    home: CH_CART
+    load_types: [stand]
+# orders:=true iken order_client: once reddedilmesi gerekenler, sonra ornek siparisler
+expect_rejected:
+  - {external_ref: AKS3-RED-1, pick: YUK1_B, drop: SEVK_1, code: PICK_EMPTY}
+  - {external_ref: AKS3-RED-2, pick: YUK2_B, drop: YUK3_A, code: DROP_OCCUPIED}
+# 1: kapi 1'den gecer (A -> B), 2: kapi 2'den gecip rampaya birakir
+orders:
+  - {external_ref: AKS3-STD-1, pick: YUK1_A, drop: YUK1_B}
+  - {external_ref: AKS3-STD-2, pick: YUK3_A, drop: SEVK_3}

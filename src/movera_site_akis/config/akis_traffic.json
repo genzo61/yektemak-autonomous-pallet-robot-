@@ -1,0 +1,53 @@
+[
+  {
+    "name": "Servis_A",
+    "a": [
+      15.9,
+      1.4
+    ],
+    "b": [
+      15.9,
+      9
+    ],
+    "speed": 1.05,
+    "wait": 3.4,
+    "delay": 0.65,
+    "color": "FF782A",
+    "yaw": 1.5707963267948966,
+    "topic": "/akis/a/konum"
+  },
+  {
+    "name": "Servis_B",
+    "a": [
+      38.1,
+      18
+    ],
+    "b": [
+      38.1,
+      9
+    ],
+    "speed": 1.12,
+    "wait": 4.6,
+    "delay": 3.2,
+    "color": "00B7C4",
+    "yaw": -1.5707963267948966,
+    "topic": "/akis/b/konum"
+  },
+  {
+    "name": "Servis_C",
+    "a": [
+      15.5,
+      27
+    ],
+    "b": [
+      21.5,
+      27
+    ],
+    "speed": 0.94,
+    "wait": 3.7,
+    "delay": 1.9,
+    "color": "FFBE25",
+    "yaw": 0.0,
+    "topic": "/akis/c/konum"
+  }
+]

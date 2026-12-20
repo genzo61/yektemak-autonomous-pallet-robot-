@@ -120,10 +120,34 @@ ros2 launch movera_bringup fleet_demo.launch.py
 
 Robotlar ve Nav2 yaklaşık bir dakikada ayağa kalkar. Panelde iki robot kartı "Hazır" olunca görev verebilirsin.
 
-**Panel girişi.** Panel kullanıcı adı ve parolayla açılır. Parola sadece PBKDF2 özeti olarak git dışında saklanır; oturum HttpOnly çerezde tutulur. İlk kullanıcıyı oluştur:
+**Panel girişi.** Panel kullanıcı adı ve parolayla açılır. Kullanıcılar veritabanında (PostgreSQL ya da filo sqlite dosyası) tutulur, parola sadece PBKDF2 özeti olarak saklanır; oturum HttpOnly çerezde tutulur. İlk admin'i script ile oluştur, sonrakileri paneldeki **Kullanıcılar** ekranından ekle:
 
 ```bash
-uv run --project fleet python fleet/scripts/add_user.py ali admin   # roller: erp | operator | admin
+uv run --project fleet python fleet/scripts/add_user.py ali admin   # roller: admin | operator | technician | erp | viewer
+```
+
+| Rol | Yapabildikleri |
+|---|---|
+| `admin` | Her şey: kullanıcılar, lisans, çalışma modu, entegrasyon, denetim kaydı |
+| `operator` | Filo kontrolü (e-stop, robot gönderme, atama), sipariş, alarm çözme |
+| `technician` | Bakım iş emirleri, alarm çözme; filo kontrolü yok |
+| `erp` | Sipariş ve envanter (ERP lokasyon); robotlara/e-stop'a müdahale edemez |
+| `viewer` | Sadece izleme |
+
+**PostgreSQL (isteğe bağlı).** `DATABASE_URL` verilirse kullanıcılar, lisans ve denetim kaydı PostgreSQL'de tutulur (pgAdmin ile görülebilir). Verilmezse filo sqlite dosyası kullanılır. Eski `~/.config/movera/users.yaml` varsa ve tablo boşsa ilk açılışta içe aktarılır.
+
+```bash
+docker compose -f fleet/docker/compose.postgres.yml up -d          # ya da var olan PostgreSQL'de bir veritabanı
+export DATABASE_URL=postgresql+psycopg://movera:movera@localhost:5433/movera
+(cd fleet && uv run alembic upgrade head)
+uv run --project fleet python fleet/scripts/add_user.py ali admin
+```
+
+**Ürün lisansı.** Lisans Ed25519 ile imzalı tek satırlık bir metindir (müşteri, bitiş tarihi, en fazla kullanıcı/robot, açık modüller: `insights`, `maintenance`, `analytics`, `erp`). Panelde **Lisans** ekranından ya da `PUT /api/v2/license` ile yüklenir. Lisans yoksa demo modu çalışır (3 kullanıcı, tüm modüller). Süre bitince 14 gün tolerans tanınır, sonra panel salt okunur olur; **acil durdurma her zaman çalışır**. Lisans üretmek (yalnız lisans veren taraf; özel anahtar `~/.config/movera/license_signing_key`, repoya girmez, yedekleyin):
+
+```bash
+uv run --project fleet python fleet/scripts/gen_license.py sign --customer "Müşteri A.Ş." --site "Akış" \
+    --expires 2028-01-01 --max-users 10 --max-robots 4 --modules insights,maintenance,analytics,erp
 ```
 
 **Panelden neler yapılır?**

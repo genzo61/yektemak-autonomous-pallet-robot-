@@ -18,7 +18,8 @@ from movera_fleet.locations import LocationMap
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = os.path.join(HERE, "data")
 ST = yaml.safe_load(open(os.path.join(CFG, "stations.yaml")))
-KEYS = {"erp": "k-erp-1234567890", "operator": "k-op-1234567890", "admin": "k-admin-1234567890"}
+KEYS = {"erp": "k-erp-1234567890", "operator": "k-op-1234567890", "admin": "k-admin-1234567890",
+        "technician": "k-tech-1234567890", "viewer": "k-view-1234567890"}
 ORIGIN = "http://panel.local"
 
 
@@ -99,16 +100,20 @@ def test_401_without_or_with_wrong_key(api):
     assert s == 401
 
 
-@pytest.mark.parametrize("method,path,body,erp,operator,admin", [
-    ("POST", "/api/v2/estop", {"on": False}, 403, 200, 200),
-    ("POST", "/api/v2/admin/dispatch", {"on": True}, 403, 200, 200),
-    ("GET", "/api/v2/alarms", None, 403, 200, 200),
-    ("POST", "/api/v2/admin/mode", {"mode": "manual"}, 403, 403, 200),
-    ("GET", "/api/v2/admin/outbox", None, 403, 403, 200),
-    ("GET", "/api/v2/robots", None, 200, 200, 200),
+@pytest.mark.parametrize("method,path,body,erp,operator,admin,technician,viewer", [
+    ("POST", "/api/v2/estop", {"on": False}, 403, 200, 200, 403, 403),
+    ("POST", "/api/v2/admin/dispatch", {"on": True}, 403, 200, 200, 403, 403),
+    ("GET", "/api/v2/alarms", None, 403, 200, 200, 200, 200),
+    ("POST", "/api/v2/admin/mode", {"mode": "manual"}, 403, 403, 200, 403, 403),
+    ("GET", "/api/v2/admin/outbox", None, 403, 403, 200, 403, 403),
+    ("GET", "/api/v2/robots", None, 200, 200, 200, 200, 200),
+    ("POST", "/api/v2/maintenance/work-orders", {}, 403, 403, 404, 404, 403),
+    ("POST", "/api/v2/orders", {}, 422, 422, 422, 403, 403),
+    ("POST", "/api/v2/pallets/P1/relocate", {}, 422, 422, 422, 403, 403),
 ])
-def test_role_matrix(api, method, path, body, erp, operator, admin):
-    for role, want in (("erp", erp), ("operator", operator), ("admin", admin)):
+def test_role_matrix(api, method, path, body, erp, operator, admin, technician, viewer):
+    want_by = {"erp": erp, "operator": operator, "admin": admin, "technician": technician, "viewer": viewer}
+    for role, want in want_by.items():
         s, b, _ = api.req(method, path, body, role=role)
         assert s == want, (role, b)
         if s == 403:

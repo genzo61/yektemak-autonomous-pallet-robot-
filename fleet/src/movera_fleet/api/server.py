@@ -10,7 +10,7 @@ from typing import Any
 import uvicorn
 
 from movera_fleet.api.app import ApiContext, create_app
-from movera_fleet.auth import ApiKeys, Sessions, Users
+from movera_fleet.auth import ApiKeys, Sessions
 from movera_fleet.fleet_service import FleetService
 
 
@@ -70,12 +70,13 @@ def make_server(
     port: int = 8091,
     cors_origins: Any = (),
     log: Any = None,
-    users: Users | None = None,
+    users: Any = None,
     sessions: Sessions | None = None,
     cookie_secure: bool = False,
     runtime: Any = None,
     bridge_token: str = "",
     panel_dir: str | None = None,
+    license: Any = None,
 ) -> ThreadedServer:
     if len(keys) == 0 and not (users is not None and len(users) and sessions is not None):
         raise RuntimeError(
@@ -92,5 +93,6 @@ def make_server(
         log=log or (lambda text, level="info": None),
         runtime=runtime,
         bridge_token=bridge_token,
+        license=license,
     )
     return ThreadedServer(create_app(ctx, panel_dir), host, port)

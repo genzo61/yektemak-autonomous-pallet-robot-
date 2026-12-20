@@ -1,0 +1,24 @@
+# Kimlik veritabani (panel kullanicilari, lisans, denetim kaydi) icin PostgreSQL.
+#   docker compose -f fleet/docker/compose.postgres.yml up -d
+#   export DATABASE_URL=postgresql+psycopg://movera:movera@localhost:5433/movera
+#   cd fleet && uv run alembic upgrade head
+# pgAdmin: Sunucu ekle -> Host localhost, Port 5433, Kullanici movera, Parola movera, Veritabani movera.
+# Makinede zaten PostgreSQL varsa (5432) bunun yerine orada bir veritabani acip DATABASE_URL'i ona verin.
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: movera
+      POSTGRES_PASSWORD: ${MOVERA_PG_PASSWORD:-movera}
+      POSTGRES_DB: movera
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - movera-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U movera -d movera"]
+      interval: 5s
+      retries: 10
+volumes:
+  movera-pg:

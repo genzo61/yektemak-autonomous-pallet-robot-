@@ -1,0 +1,48 @@
+# Akis fabrikasi filosu (site.launch.py mode:=fleet): MOVERA Cart (cart1) sehpa tasir.
+# Cerceve: DUNYA (frame: world). 'map' = home pozu (hazir harita ve SLAM haritasi bu cercevede);
+# launch istasyonlari 'map'e cevirip filoya out_dir/fleet_layout.yaml olarak verir.
+# Istasyon pozu = sehpa merkezi (sehpa 2.8 x 2.0 m, uzun kenari yaw yonunde); yaw = arabanin sehpanin
+# altina girdigi yon. Hazirlik noktasi bu yonde ~3.1 m geride (robot_profile predock_distance).
+# tools/check_akis.py sehpa ve hazirlik noktalarinin engellere / servis hatlarina degmedigini denetler.
+scenario: akis
+map: akis
+frame: world
+home: [3.5, 4.5, 0.0]
+stations:
+  # bati: sarj istasyonunun onu, robotun evi
+  CH_CART: {x: 3.5, y: 4.5, yaw: 0.0, type: charge, load: stand}
+  # raf adalarinin guney yuzu (ada alt kenari - 0.3 m - 1.0 m), koridora paralel, batidan girilir
+  RAF_1: {x: 10.0, y: 6.47, yaw: 0.0, type: storage, load: stand}
+  RAF_2: {x: 44.0, y: 6.47, yaw: 0.0, type: storage, load: stand}
+  RAF_3: {x: 27.0, y: 15.47, yaw: 0.0, type: storage, load: stand}
+  RAF_4: {x: 44.0, y: 15.47, yaw: 0.0, type: storage, load: stand}
+  RAF_5: {x: 10.0, y: 24.47, yaw: 0.0, type: storage, load: stand}
+  RAF_6: {x: 27.0, y: 24.47, yaw: 0.0, type: storage, load: stand}
+  # dogu sevkiyat rampalarinin onu (rampa yuzu x 55.43 - 0.3 m - 1.4 m), batidan girilir
+  SEVK_1: {x: 53.7, y: 4.5, yaw: 0.0, type: outbound, load: stand}
+  SEVK_2: {x: 53.7, y: 13.5, yaw: 0.0, type: outbound, load: stand}
+  SEVK_3: {x: 53.7, y: 22.5, yaw: 0.0, type: outbound, load: stand}
+  SEVK_4: {x: 53.7, y: 31.5, yaw: 0.0, type: outbound, load: stand}
+initial_pallets:
+  RAF_1: stand_1
+  RAF_3: stand_3
+  RAF_6: stand_6
+# Gazebo'ya konan sehpalar [x, y, yaw_derece]: kayittan bilerek birkac cm / derece kaydirilmis
+# (sehpayi insan / forklift koyar); araba gercek yeri LiDAR ile olcer.
+stands:
+  stand_1: [10.08, 6.40, 2.0]
+  stand_3: [26.93, 15.52, -2.5]
+  stand_6: [27.06, 24.41, 1.5]
+wait_points: {}
+robots:
+  cart1:
+    kind: movera_cart
+    home: CH_CART
+    load_types: [stand]
+# orders:=true iken order_client: once reddedilmesi gerekenler, sonra ornek siparisler
+expect_rejected:
+  - {external_ref: AKS-RED-1, pick: RAF_2, drop: SEVK_3, code: PICK_EMPTY}
+  - {external_ref: AKS-RED-2, pick: RAF_1, drop: RAF_3, code: DROP_OCCUPIED}
+orders:
+  - {external_ref: AKS-STD-1, pick: RAF_1, drop: SEVK_1}
+  - {external_ref: AKS-STD-2, pick: RAF_3, drop: SEVK_2}
