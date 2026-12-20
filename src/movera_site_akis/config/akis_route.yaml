@@ -1,0 +1,35 @@
+# Akis fabrikasi (56 x 36 m). Koordinatlar Gazebo dunyasinda, metre/radyan.
+# route: [x, y, mod]  mod = path | yaw. SLAM 'map' = home pozu (harita cikarmaya baslanan yer).
+# tools/check_akis.py rota, raf yasak bolgeleri ve haritanin dunya ile uyumunu denetler.
+world: movera_akis
+home: [3.5, 4.5, 0.0]
+lidar_z: 0.24
+route:
+  - [3.5, 4.5, path]
+  - [50.8, 4.5, path]
+  - [50.8, 13.5, path]
+  - [18.5, 13.5, path]
+  - [18.5, 31.5, path]
+  - [50.8, 31.5, path]
+  - [50.8, 22.5, path]
+  - [3.5, 22.5, path]
+  - [3.5, 4.5, path]
+nav_goals:
+  - [50.8, 4.5, 0.0]
+  - [50.8, 13.5, 1.5708]
+  - [18.5, 13.5, 3.14159]
+  - [18.5, 31.5, 1.5708]
+  - [50.8, 31.5, 0.0]
+  - [50.8, 22.5, -1.5708]
+  - [3.5, 22.5, 3.14159]
+  - [3.5, 4.5, 0.0]
+keepout:
+  - [5.73, 7.72, 14.27, 10.28]
+  - [22.73, 7.72, 31.27, 10.28]
+  - [39.73, 7.72, 48.27, 10.28]
+  - [5.73, 16.72, 14.27, 19.28]
+  - [22.73, 16.72, 31.27, 19.28]
+  - [39.73, 16.72, 48.27, 19.28]
+  - [5.73, 25.72, 14.27, 28.28]
+  - [22.73, 25.72, 31.27, 28.28]
+  - [39.73, 25.72, 48.27, 28.28]

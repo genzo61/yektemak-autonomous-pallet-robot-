@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Akis servis araclari dugumu: movera_site_akis.traffic cekirdegini /clock ile surer.
+
+Her arac icin hat konumunu (std_msgs/Float64, gz eklem konum hedefi) yayinlar.
+robot:=true ise /ground_truth/odom ile robota yol verir; guncel konum yoksa yeni komut gondermez.
+"""
+
+import math
+
+import rclpy
+from nav_msgs.msg import Odometry
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rosgraph_msgs.msg import Clock
+from std_msgs.msg import Float64
+
+from movera_site_akis.traffic import Shuttle, load_lanes
+
+
+class AkisTraffic(Node):
+    def __init__(self):
+        super().__init__("akis_traffic")
+        self.lanes = load_lanes(self.declare_parameter("lanes_file", "").value)
+        self.robot = self.declare_parameter("robot", True).value
+        self.pubs = [self.create_publisher(Float64, t["topic"], 1) for t in self.lanes]
+        self.cars = [Shuttle(t) for t in self.lanes]
+        self.last = self.truth = self.state = None
+        if self.robot:
+            self.create_subscription(Odometry, "/ground_truth/odom", self.on_odom, qos_profile_sensor_data)
+        self.create_subscription(Clock, "/clock", self.on_clock, qos_profile_sensor_data)
+
+    def on_odom(self, m):
+        p, t = m.pose.pose.position, m.header.stamp
+        if math.isfinite(p.x) and math.isfinite(p.y):
+            self.truth = (p.x, p.y, t.sec + t.nanosec * 1e-9)
+
+    def on_clock(self, m):
+        t = m.clock.sec + m.clock.nanosec * 1e-9
+        if self.last is None or t < self.last:
+            if self.last is not None:   # benzetim sifirlandi
+                self.truth = None
+                self.cars = [Shuttle(c) for c in self.lanes]
+            self.last = t
+            return
+        if t - self.last < 0.033:
+            return
+        dt, self.last = t - self.last, t
+        ready = all(p.get_subscription_count() > 0 for p in self.pubs)
+        fresh = not self.robot or (self.truth is not None and -0.15 <= t - self.truth[2] <= 0.40)
+        state = "kopru bekleniyor" if not ready else ("aktif" if fresh else "guncel robot konumu bekleniyor")
+        if state != self.state:
+            self.get_logger().info(f"servis araclari: {state}")
+            self.state = state
+        if not ready or not fresh or dt > 0.25:
+            return
+        for car, pub in zip(self.cars, self.pubs):
+            pub.publish(Float64(data=float(car.step(dt, self.truth if self.robot else None))))
+
+
+def main():
+    rclpy.init()
+    node = AkisTraffic()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()
