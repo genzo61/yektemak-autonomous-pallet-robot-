@@ -29,7 +29,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from movera_fleet.api import schemas as S
 from movera_fleet.auth import ApiKeys, Principal, Sessions, Users
 from movera_fleet.fleet_service import FleetService, error
-from movera_fleet.identity import UserStore
+from movera_fleet.identity import IdentityError, UserStore
+from movera_fleet.license import LicenseError, LicenseManager
 
 PREFIX = "/api/v2"
 API_VERSION = "2.0.0"
@@ -64,6 +65,7 @@ class ApiContext:
     runtime: Any = None  # FleetRuntime (canli veri + kopru); testlerde None olabilir
     intel: Any = None  # Intelligence; None ise runtime.intel ya da servisten olusturulur
     bridge_token: str = ""
+    license: LicenseManager | None = None  # None: lisans denetimi yok (testler)
 
 
 # ---------------------------------------------------------------------- yardimcilar
@@ -121,7 +123,7 @@ def _cookie(ctx: ApiContext, token: str, max_age: int) -> str:
 
 async def _read_body(request: Request) -> tuple[Any, Response | None]:
     method = request.method
-    if method not in ("POST", "DELETE"):
+    if method not in ("POST", "DELETE", "PATCH", "PUT"):
         return None, None
     try:
         size = int(request.headers.get("Content-Length") or 0)
@@ -135,7 +137,7 @@ async def _read_body(request: Request) -> tuple[Any, Response | None]:
             return json.loads(raw), None
         except (ValueError, UnicodeDecodeError):
             return None, _err(422, "INVALID_JSON", "govde gecerli JSON degil")
-    return ({} if method == "POST" else None), None
+    return ({} if method in ("POST", "PATCH", "PUT") else None), None
 
 
 # ---------------------------------------------------------------------- ASGI katmani
@@ -187,7 +189,7 @@ class ApiMiddleware:
             hdrs = self._cors(origin)
             if origin and origin in self.ctx.cors_origins:
                 hdrs += [
-                    (b"access-control-allow-methods", b"GET, POST, DELETE, OPTIONS"),
+                    (b"access-control-allow-methods", b"GET, POST, PATCH, PUT, DELETE, OPTIONS"),
                     (b"access-control-allow-headers", ALLOWED_HEADERS.encode()),
                     (b"access-control-max-age", b"600"),
                 ]
@@ -274,9 +276,31 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     def register(method: str, path: str) -> None:
         route_table.append((method, re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", PREFIX + path) + "$")))
 
-    async def call(request: Request, perm: str | tuple[str, ...] | None, fn: Handler) -> Response:
-        """perm: gereken izin (ya da izinlerden biri); None ise kimlik istenmez."""
+    def audit_store() -> UserStore | None:
+        return ctx.users if isinstance(ctx.users, UserStore) else None
+
+    def write_audit(p: Principal | None, action: str, target: str, detail: dict[str, Any], ip: str) -> None:
+        st = audit_store()
+        if st is not None:
+            try:
+                st.audit(p, action, target, detail, ip)
+            except Exception as e:  # noqa: BLE001 - denetim yazilamadi diye istek bozulmasin
+                ctx.log(f"denetim kaydi yazilamadi: {e}", "warn")
+
+    async def call(
+        request: Request,
+        perm: str | tuple[str, ...] | None,
+        fn: Handler,
+        *,
+        module: str | None = None,
+        essential: bool = False,
+        audit: str | None = None,
+    ) -> Response:
+        """perm: gereken izin (ya da izinlerden biri); None ise kimlik istenmez.
+        module: lisansta acik olmasi gereken modul. essential: lisans bitse de calisir (e-stop).
+        audit: basarili istek denetim kaydina bu eylem adiyla yazilir."""
         principal: Principal | None = None
+        via: str | None = None
         method = request.method
         if perm is not None:
             perms = (perm,) if isinstance(perm, str) else perm
@@ -289,6 +313,14 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
                 return _err(403, "FORBIDDEN", f"Bu islem icin {' / '.join(perms)} yetkisi gerekli")
             if via == "session" and method != "GET" and not request.headers.get("X-Requested-With"):
                 return _err(403, "CSRF", "X-Requested-With basligi gerekli")
+            if ctx.license is not None:
+                lic = await run_in_threadpool(ctx.license.info)
+                if module and module not in lic["modules"]:
+                    return _err(403, "MODULE_DISABLED", f"{module} modulu lisansta acik degil")
+                if via == "key" and "erp" not in lic["modules"]:
+                    return _err(403, "MODULE_DISABLED", "ERP entegrasyonu lisansta acik degil")
+                if method != "GET" and lic["read_only"] and not essential:
+                    return _err(402, "LICENSE_EXPIRED", lic["message"] or "lisans suresi doldu")
         body, failed = await _read_body(request)
         if failed is not None:
             return failed
@@ -301,6 +333,12 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
             return _err(500, "INTERNAL", "sunucu hatasi")
         if principal is not None and method != "GET":
             ctx.log(f"API v2 {principal.name}({principal.role}) {method} {request.url.path} -> {status}")
+            if audit and status < 400:
+                detail = {k: v for k, v in (body if isinstance(body, dict) else {}).items() if "password" not in k}
+                detail["status"] = status
+                await run_in_threadpool(
+                    write_audit, principal, audit, request.url.path.removeprefix(PREFIX), detail, _client_ip(request)
+                )
         return _json_response(status, payload, headers)
 
     svc = ctx.service
@@ -426,7 +464,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         description=_ORDERS_DELETE,
     )
     async def cancel_order(request: Request, id: Id) -> Response:  # noqa: A002
-        return await call(request, "orders.manage", lambda p, b: svc.cancel_order(p, id))
+        return await call(request, "orders.manage", lambda p, b: svc.cancel_order(p, id), audit="order.cancel")
 
     @route(
         "GET",
@@ -479,7 +517,9 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         description=_RELOCATE,
     )
     async def relocate(request: Request, id: str) -> Response:  # noqa: A002
-        return await call(request, ("fleet.control", "inventory.manage"), lambda p, b: svc.relocate(p, id, b))
+        return await call(
+            request, ("fleet.control", "inventory.manage"), lambda p, b: svc.relocate(p, id, b), audit="pallet.relocate"
+        )
 
     @route(
         "GET",
@@ -512,7 +552,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404, **E409},
     )
     async def resolve_alarm(request: Request, id: str) -> Response:  # noqa: A002
-        return await call(request, "alarms.resolve", lambda p, b: svc.resolve_alarm(p, id, b))
+        return await call(request, "alarms.resolve", lambda p, b: svc.resolve_alarm(p, id, b), audit="alarm.resolve")
 
     @route(
         "POST",
@@ -525,7 +565,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         description="Izin `fleet.control`. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.",
     )
     async def estop(request: Request) -> Response:
-        return await call(request, "fleet.control", lambda p, b: svc.estop(p, b))
+        return await call(request, "fleet.control", lambda p, b: svc.estop(p, b), essential=True, audit="estop")
 
     @route(
         "POST",
@@ -537,7 +577,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E422},
     )
     async def set_dispatch(request: Request) -> Response:
-        return await call(request, "fleet.control", lambda p, b: svc.set_dispatch(p, b))
+        return await call(request, "fleet.control", lambda p, b: svc.set_dispatch(p, b), audit="fleet.dispatch")
 
     @route(
         "POST",
@@ -549,7 +589,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E422},
     )
     async def set_mode(request: Request) -> Response:
-        return await call(request, "fleet.mode", lambda p, b: svc.set_mode(p, b))
+        return await call(request, "fleet.mode", lambda p, b: svc.set_mode(p, b), audit="fleet.mode")
 
     @route(
         "POST",
@@ -561,7 +601,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E409, **E422},
     )
     async def set_auto(request: Request) -> Response:
-        return await call(request, "fleet.control", lambda p, b: svc.set_auto(p, b))
+        return await call(request, "fleet.control", lambda p, b: svc.set_auto(p, b), audit="fleet.auto")
 
     @route(
         "POST",
@@ -574,7 +614,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E409, **E422},
     )
     async def operator_order(request: Request) -> Response:
-        return await call(request, "orders.manage", lambda p, b: svc.create_operator_order(p, b))
+        return await call(request, "orders.manage", lambda p, b: svc.create_operator_order(p, b), audit="order.create")
 
     @route(
         "GET",
@@ -585,7 +625,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E422},
     )
     async def analytics(request: Request, hours: Annotated[int, Query(ge=1, le=336)] = 24) -> Response:
-        return await call(request, "fleet.view", lambda p, b: svc.analytics(hours))
+        return await call(request, "fleet.view", lambda p, b: svc.analytics(hours), module="analytics")
 
     @route(
         "POST",
@@ -599,7 +639,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404, **E422},
     )
     async def goto(request: Request, name: str) -> Response:
-        return await call(request, "fleet.control", lambda p, b: svc.goto(p, name, b))
+        return await call(request, "fleet.control", lambda p, b: svc.goto(p, name, b), audit="robot.goto")
 
     @route(
         "POST",
@@ -646,7 +686,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
     ) -> Response:
         if not id.isdigit():
             return _err(404, "NOT_FOUND", "bulunamadi")
-        return await call(request, "integration.manage", lambda p, b: svc.outbox_retry(id))
+        return await call(request, "integration.manage", lambda p, b: svc.outbox_retry(id), audit="outbox.retry")
 
     # ---- ongoruler (ML) ve bakim
     intel_box: list[Any] = [ctx.intel or getattr(ctx.runtime, "intel", None)]
@@ -669,7 +709,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         description=_INSIGHTS,
     )
     async def insights_summary(request: Request) -> Response:
-        return await call(request, "fleet.view", lambda p, b: intel().summary())
+        return await call(request, "fleet.view", lambda p, b: intel().summary(), module="insights")
 
     @route(
         "GET",
@@ -680,7 +720,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_eta(request: Request) -> Response:
-        return await call(request, "fleet.view", lambda p, b: intel().eta())
+        return await call(request, "fleet.view", lambda p, b: intel().eta(), module="insights")
 
     @route(
         "GET",
@@ -691,7 +731,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_forecast(request: Request, hours: Annotated[int, Query(ge=1, le=24)] = 24) -> Response:
-        return await call(request, "fleet.view", lambda p, b: intel().forecast(hours))
+        return await call(request, "fleet.view", lambda p, b: intel().forecast(hours), module="insights")
 
     @route(
         "GET",
@@ -702,7 +742,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_anomalies(request: Request) -> Response:
-        return await call(request, "fleet.view", lambda p, b: intel().anomalies())
+        return await call(request, "fleet.view", lambda p, b: intel().anomalies(), module="insights")
 
     @route(
         "GET",
@@ -713,7 +753,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_battery(request: Request) -> Response:
-        return await call(request, "fleet.view", lambda p, b: intel().battery())
+        return await call(request, "fleet.view", lambda p, b: intel().battery(), module="insights")
 
     @route(
         "GET",
@@ -724,7 +764,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_heatmap(request: Request) -> Response:
-        return await call(request, "fleet.view", lambda p, b: intel().heatmap())
+        return await call(request, "fleet.view", lambda p, b: intel().heatmap(), module="insights")
 
     @route(
         "GET",
@@ -740,7 +780,9 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         target_wait_s: Annotated[float, Query(gt=0, le=86400)] = 120.0,
         max_robots: Annotated[int, Query(ge=1, le=50)] = 12,
     ) -> Response:
-        return await call(request, "fleet.view", lambda p, b: intel().sizing(rate, target_wait_s, max_robots))
+        return await call(
+            request, "fleet.view", lambda p, b: intel().sizing(rate, target_wait_s, max_robots), module="insights"
+        )
 
     @route(
         "POST",
@@ -751,7 +793,9 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def insights_retrain(request: Request) -> Response:
-        return await call(request, "insights.manage", lambda p, b: intel().retrain())
+        return await call(
+            request, "insights.manage", lambda p, b: intel().retrain(), module="insights", audit="insights.retrain"
+        )
 
     @route(
         "GET",
@@ -762,7 +806,7 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors=E,
     )
     async def maintenance(request: Request) -> Response:
-        return await call(request, "fleet.view", lambda p, b: intel().maintenance_view())
+        return await call(request, "fleet.view", lambda p, b: intel().maintenance_view(), module="maintenance")
 
     @route(
         "POST",
@@ -775,7 +819,13 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404, **E422},
     )
     async def create_work_order(request: Request) -> Response:
-        return await call(request, "maintenance.manage", lambda p, b: intel().create_work_order(p, b))
+        return await call(
+            request,
+            "maintenance.manage",
+            lambda p, b: intel().create_work_order(p, b),
+            module="maintenance",
+            audit="maintenance.work_order",
+        )
 
     @route(
         "POST",
@@ -788,7 +838,13 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         errors={**E, **E404, **E422},
     )
     async def complete_work_order(request: Request, id: str) -> Response:  # noqa: A002
-        return await call(request, "maintenance.manage", lambda p, b: intel().complete_work_order(p, id, b))
+        return await call(
+            request,
+            "maintenance.manage",
+            lambda p, b: intel().complete_work_order(p, id, b),
+            module="maintenance",
+            audit="maintenance.complete",
+        )
 
     @route(
         "GET",
@@ -856,10 +912,14 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         if p is None:
             ctx.sessions.failed(ip)
             ctx.log(f"Panel girisi BASARISIZ: {body.get('username')!r} ({ip})", "warn")
+            await run_in_threadpool(
+                write_audit, None, "auth.login_failed", str(body.get("username") or "")[:64], {}, ip
+            )
             return _err(401, "INVALID_CREDENTIALS", "kullanici adi ya da parola hatali")
         ctx.sessions.succeeded(ip)
         token, rec = ctx.sessions.create(p)
         ctx.log(f"Panel girisi: {p.name} ({p.role}) {ip}")
+        await run_in_threadpool(write_audit, p, "auth.login", p.name, {}, ip)
         return _json_response(
             200,
             {"user": p.name, "role": p.role, "permissions": p.permissions, "expires": rec["expires"]},
@@ -902,7 +962,221 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         p, via = _authenticate(ctx, request.headers)
         if p is None:
             return _err(401, "UNAUTHORIZED", "oturum yok")
-        return _json_response(200, {"user": p.name, "role": p.role, "permissions": p.permissions, "via": via})
+        out: dict[str, Any] = {"user": p.name, "role": p.role, "permissions": p.permissions, "via": via}
+        st = audit_store()
+        if st is not None and via == "session":
+            u = await run_in_threadpool(st.by_name, p.name)
+            if u is not None:
+                out.update(display_name=u["display_name"], must_change_password=u["must_change_password"])
+        return _json_response(200, out)
+
+    # ---- kullanicilar, lisans, denetim
+    def user_store() -> UserStore:
+        st = audit_store()
+        if st is None:
+            raise IdentityError(404, "NOT_FOUND", "kullanici yonetimi kapali (veritabani yok)")
+        return st
+
+    def license_info() -> dict[str, Any]:
+        return (ctx.license or LicenseManager(None)).info()
+
+    def guarded(fn: Callable[[], tuple[int, Any, dict[str, str]]]) -> tuple[int, Any, dict[str, str]]:
+        try:
+            return fn()
+        except IdentityError as e:
+            return error(e.status, e.code, e.message, e.field)
+        except LicenseError as e:
+            return error(422, "LICENSE_INVALID", str(e), "text")
+
+    def seat_free(st: UserStore) -> None:
+        lic = license_info()
+        if st.active_count() >= lic["max_users"]:
+            raise IdentityError(
+                409, "LICENSE_LIMIT", f"lisans en fazla {lic['max_users']} aktif kullaniciya izin veriyor"
+            )
+
+    def changed(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+        return {k: [before[k], after[k]] for k in ("role", "display_name", "email", "active") if before[k] != after[k]}
+
+    E_ID = {**E, **E404, **E409, **E422}
+
+    @route(
+        "GET",
+        "/users",
+        tags=["admin"],
+        summary="Panel kullanicilari (izin users.manage)",
+        model=S.UserList,
+        errors={**E, **E404},
+    )
+    async def list_users(request: Request) -> Response:
+        def h(p: Any, b: Any) -> tuple[int, Any, dict[str, str]]:
+            st = user_store()
+            return (
+                200,
+                {"items": st.list(), "max_users": license_info()["max_users"], "active_users": st.active_count()},
+                {},
+            )
+
+        return await call(request, "users.manage", lambda p, b: guarded(lambda: h(p, b)))
+
+    @route(
+        "POST",
+        "/users",
+        tags=["admin"],
+        summary="Kullanici ekle",
+        model=S.User,
+        status=201,
+        body=S.UserCreate,
+        errors=E_ID,
+        description="Lisanstaki `max_users` dolduysa 409 `LICENSE_LIMIT`.",
+    )
+    async def create_user(request: Request) -> Response:
+        ip = _client_ip(request)
+
+        def h(p: Any, b: Any) -> tuple[int, Any, dict[str, str]]:
+            m = S.UserCreate.model_validate(b)
+            st = user_store()
+            seat_free(st)
+            u = st.create(m.username, m.role, m.password, m.display_name, m.email, m.must_change_password)
+            st.audit(p, "user.create", u["username"], {"role": u["role"]}, ip)
+            return 201, u, {"Location": f"{PREFIX}/users/{u['id']}"}
+
+        return await call(request, "users.manage", lambda p, b: guarded(lambda: h(p, b)))
+
+    @route(
+        "PATCH",
+        "/users/{id}",
+        tags=["admin"],
+        summary="Kullaniciyi guncelle (rol, ad, e-posta, aktiflik)",
+        model=S.User,
+        body=S.UserUpdate,
+        errors=E_ID,
+        description="Kendi rolunu dusuremez / kendini pasiflestiremez (409 `SELF_CHANGE`); son aktif admin "
+        "korunur (409 `LAST_ADMIN`). Rol ya da aktiflik degisirse kullanicinin oturumlari kapanir.",
+    )
+    async def update_user(request: Request, id: int) -> Response:  # noqa: A002
+        ip = _client_ip(request)
+
+        def h(p: Any, b: Any) -> tuple[int, Any, dict[str, str]]:
+            changes = S.UserUpdate.model_validate(b).model_dump(exclude_none=True)
+            st = user_store()
+            cur = st.get(id)
+            if cur["username"] == p.name and (
+                changes.get("role", cur["role"]) != cur["role"] or changes.get("active") is False
+            ):
+                raise IdentityError(409, "SELF_CHANGE", "kendi rolunuzu dusuremez ya da kendinizi pasiflestiremezsiniz")
+            if changes.get("active") is True and not cur["active"]:
+                seat_free(st)
+            before, after = st.update(id, changes)
+            if (before["role"], before["active"]) != (after["role"], after["active"]) and ctx.sessions:
+                ctx.sessions.revoke_user(after["username"])
+            st.audit(p, "user.update", after["username"], changed(before, after), ip)
+            return 200, after, {}
+
+        return await call(request, "users.manage", lambda p, b: guarded(lambda: h(p, b)))
+
+    @route(
+        "POST",
+        "/users/{id}/reset-password",
+        tags=["admin"],
+        summary="Kullanicinin parolasini sifirla",
+        model=S.User,
+        body=S.PasswordReset,
+        errors=E_ID,
+    )
+    async def reset_password(request: Request, id: int) -> Response:  # noqa: A002
+        ip = _client_ip(request)
+
+        def h(p: Any, b: Any) -> tuple[int, Any, dict[str, str]]:
+            m = S.PasswordReset.model_validate(b)
+            st = user_store()
+            u = st.set_password(id, m.password, m.must_change_password)
+            if ctx.sessions:
+                ctx.sessions.revoke_user(u["username"])
+            st.audit(p, "user.password_reset", u["username"], {}, ip)
+            return 200, u, {}
+
+        return await call(request, "users.manage", lambda p, b: guarded(lambda: h(p, b)))
+
+    @route(
+        "POST",
+        "/auth/password",
+        tags=["panel"],
+        summary="Kendi parolani degistir (yalniz panel oturumu)",
+        model=S.Ok,
+        body=S.PasswordChange,
+        errors={**E, **E404, **E422},
+        description="Basarida butun oturumlarin kapanir, bu istege yeni oturum cerezi doner.",
+    )
+    async def change_password(request: Request) -> Response:
+        ip = _client_ip(request)
+        _, via = _authenticate(ctx, request.headers)
+
+        def h(p: Any, b: Any) -> tuple[int, Any, dict[str, str]]:
+            if via != "session" or ctx.sessions is None:
+                raise IdentityError(403, "FORBIDDEN", "parola yalniz panel oturumuyla degistirilir")
+            m = S.PasswordChange.model_validate(b)
+            st = user_store()
+            st.change_own_password(p.name, m.old_password, m.new_password)
+            ctx.sessions.revoke_user(p.name)
+            token, _ = ctx.sessions.create(p)
+            st.audit(p, "auth.password_change", p.name, {}, ip)
+            return 200, {"ok": True}, {"Set-Cookie": _cookie(ctx, token, int(ctx.sessions.ttl))}
+
+        return await call(request, "fleet.view", lambda p, b: guarded(lambda: h(p, b)), essential=True)
+
+    @route("GET", "/license", tags=["admin"], summary="Urun lisansi durumu", model=S.License, errors=E)
+    async def get_license(request: Request) -> Response:
+        return await call(request, "fleet.view", lambda p, b: (200, license_info(), {}))
+
+    @route(
+        "PUT",
+        "/license",
+        tags=["admin"],
+        summary="Lisans yukle (izin license.manage)",
+        model=S.License,
+        body=S.LicenseUpload,
+        errors={**E, **E422},
+        description="Imza gecersizse 422 `LICENSE_INVALID`. Lisans suresi bitmis olsa da calisir.",
+    )
+    async def upload_license(request: Request) -> Response:
+        ip = _client_ip(request)
+
+        def h(p: Any, b: Any) -> tuple[int, Any, dict[str, str]]:
+            m = S.LicenseUpload.model_validate(b)
+            if ctx.license is None:
+                raise IdentityError(404, "NOT_FOUND", "lisans yonetimi kapali")
+            info = ctx.license.install(m.text, p.name)
+            user_store().audit(
+                p,
+                "license.install",
+                info["license_id"] or "",
+                {"customer": info["customer"], "expires": info["expires"]},
+                ip,
+            )
+            return 200, info, {}
+
+        return await call(request, "license.manage", lambda p, b: guarded(lambda: h(p, b)), essential=True)
+
+    @route(
+        "GET",
+        "/audit",
+        tags=["admin"],
+        summary="Denetim kaydi (yeniden eskiye)",
+        model=S.AuditList,
+        errors={**E, **E404},
+    )
+    async def list_audit(
+        request: Request,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        before: Annotated[int | None, Query(ge=1)] = None,
+        action: Annotated[str | None, Query(max_length=64, examples=["user.create"])] = None,
+    ) -> Response:
+        return await call(
+            request,
+            "audit.view",
+            lambda p, b: guarded(lambda: (200, user_store().audit_list(limit, before, action), {})),
+        )
 
     # ---- WebSocket
     @app.websocket(PREFIX + "/ws")

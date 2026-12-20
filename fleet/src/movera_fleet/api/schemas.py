@@ -57,6 +57,14 @@ ErrorCode = Literal[
     "TOO_MANY_ATTEMPTS",
     "INTERNAL",
     "API_UNAVAILABLE",
+    "USER_EXISTS",
+    "WEAK_PASSWORD",
+    "LAST_ADMIN",
+    "SELF_CHANGE",
+    "LICENSE_LIMIT",
+    "LICENSE_INVALID",
+    "LICENSE_EXPIRED",
+    "MODULE_DISABLED",
 ]
 EventType = Literal[
     "order.accepted",
@@ -429,6 +437,91 @@ class Me(BaseModel):
     role: Role
     permissions: list[str] = Field(description="Rolun izinleri")
     via: Literal["session", "key"]
+    display_name: str = ""
+    must_change_password: bool = False
+
+
+# ---------------------------------------------------------------------- kullanicilar, lisans, denetim
+class User(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    email: str
+    role: Role
+    active: bool
+    must_change_password: bool
+    created_at: float
+    last_login_at: float | None
+
+
+class UserList(BaseModel):
+    items: list[User]
+    max_users: int = Field(description="Lisansin izin verdigi aktif kullanici sayisi")
+    active_users: int
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[a-z0-9][a-z0-9._-]{2,31}$")
+    role: Role
+    password: str = Field(min_length=10, max_length=256, json_schema_extra={"format": "password"})
+    display_name: str = Field("", max_length=128)
+    email: str = Field("", max_length=254)
+    must_change_password: bool = Field(True, description="Ilk giriste parolasini degistirsin")
+
+
+class UserUpdate(BaseModel):
+    role: Role | None = None
+    display_name: str | None = Field(None, max_length=128)
+    email: str | None = Field(None, max_length=254)
+    active: bool | None = None
+
+
+class PasswordReset(BaseModel):
+    password: str = Field(min_length=10, max_length=256, json_schema_extra={"format": "password"})
+    must_change_password: bool = True
+
+
+class PasswordChange(BaseModel):
+    old_password: str = Field(json_schema_extra={"format": "password"})
+    new_password: str = Field(min_length=10, max_length=256, json_schema_extra={"format": "password"})
+
+
+LicenseModule = Literal["insights", "maintenance", "analytics", "erp"]
+
+
+class License(BaseModel):
+    status: Literal["valid", "grace", "expired", "demo", "invalid"]
+    message: str
+    license_id: str | None
+    customer: str | None
+    site: str | None
+    issued: str | None
+    expires: str | None
+    days_left: int | None
+    max_users: int
+    max_robots: int
+    modules: list[LicenseModule]
+    read_only: bool = Field(description="Suresi ve toleransi bitti: degistiren istekler 402 (e-stop haric)")
+
+
+class LicenseUpload(BaseModel):
+    text: str = Field(min_length=10, max_length=8192, description="gen_license.py ciktisi")
+
+
+class AuditEntry(BaseModel):
+    id: int
+    at: float
+    actor: str
+    role: str
+    action: str
+    target: str
+    detail: dict[str, Any]
+    ip: str
+
+
+class AuditList(BaseModel):
+    items: list[AuditEntry]
+    next: int | None = Field(description="Sonraki sayfa icin `before`")
 
 
 # ---------------------------------------------------------------------- ongoruler (ML)
@@ -748,4 +841,9 @@ REQUEST_MODELS: list[type[BaseModel]] = [
     LoginRequest,
     WorkOrderCreate,
     WorkOrderComplete,
+    UserCreate,
+    UserUpdate,
+    PasswordReset,
+    PasswordChange,
+    LicenseUpload,
 ]

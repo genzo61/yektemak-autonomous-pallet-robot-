@@ -60,3 +60,6 @@ dist/
 # Web paneli ve mobil uygulama ayri repolarda; yerel kopyalari buraya klonlanabilir
 /web/
 /mobile/
+
+# Lisans imzalama anahtari (asla repoya girmez)
+license_signing_key*

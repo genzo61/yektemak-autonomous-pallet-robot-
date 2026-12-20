@@ -143,6 +143,13 @@ export DATABASE_URL=postgresql+psycopg://movera:movera@localhost:5433/movera
 uv run --project fleet python fleet/scripts/add_user.py ali admin
 ```
 
+**Ürün lisansı.** Lisans Ed25519 ile imzalı tek satırlık bir metindir (müşteri, bitiş tarihi, en fazla kullanıcı/robot, açık modüller: `insights`, `maintenance`, `analytics`, `erp`). Panelde **Lisans** ekranından ya da `PUT /api/v2/license` ile yüklenir. Lisans yoksa demo modu çalışır (3 kullanıcı, tüm modüller). Süre bitince 14 gün tolerans tanınır, sonra panel salt okunur olur; **acil durdurma her zaman çalışır**. Lisans üretmek (yalnız lisans veren taraf; özel anahtar `~/.config/movera/license_signing_key`, repoya girmez, yedekleyin):
+
+```bash
+uv run --project fleet python fleet/scripts/gen_license.py sign --customer "Müşteri A.Ş." --site "Akış" \
+    --expires 2028-01-01 --max-users 10 --max-robots 4 --modules insights,maintenance,analytics,erp
+```
+
 **Panelden neler yapılır?**
 - **Genel bakış:** KPI şeridi (aktif sipariş, saatlik palet, filo kullanımı, açık alarm) ve yakınlaştırılabilir canlı harita var. Robotlar yön oku ve durum gifiyle çizilir; bölge kilitleri ve trafik beklemeleri de haritada görünür. Bir robota dokununca ayrıntısı açılır.
 - **Siparişler:** Siparişler filtrelenebilir. Her siparişin zaman çizelgesi vardır (kabul → atandı → alındı → teslim). Siparişler onaylı olarak iptal edilebilir, elle de sipariş verilebilir.

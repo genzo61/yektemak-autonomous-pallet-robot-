@@ -18,6 +18,7 @@ import uvicorn
 
 from movera_fleet.api.app import ApiContext, create_app
 from movera_fleet.api.server import uvicorn_config
+from movera_fleet.license import LicenseManager
 from movera_fleet.runtime import FleetRuntime
 from movera_fleet.settings import FleetSettings
 
@@ -72,6 +73,7 @@ async def serve(settings: FleetSettings) -> None:
         log=rt.thread_log,
         runtime=rt,
         bridge_token=settings.bridge_token,
+        license=LicenseManager(rt.users),
     )
     app = create_app(ctx, settings.panel_dir or None)
     servers = [uvicorn.Server(uvicorn_config(app, settings.api_host, settings.api_port))]

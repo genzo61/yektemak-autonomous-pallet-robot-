@@ -4,7 +4,8 @@ info:
   title: Movera Filo API v2
   description: "ERP/WMS entegrasyonu ve operator paneli icin senkron, kimlik dogrulamali filo API'si.\n\n* Butun\
     \ uclar (`/healthz`, `/auth/login`, `/auth/logout` haric) kimlik ister: `Authorization: Bearer <api-key>`\n\
-    \  (ERP) **ya da** panel oturum cerezi `movera_session`. Roller hiyerarsiktir: `erp` < `operator` < `admin`.\n\
+    \  (ERP) **ya da** panel oturum cerezi `movera_session`. Her rolun sabit bir izin kumesi vardir (`GET /auth/me`\n\
+    \  `permissions`); yetkisiz istek 403 `FORBIDDEN`. Roller: `admin`, `operator`, `technician`, `erp`, `viewer`.\n\
     * Cerezle gelen degistirici isteklerde (GET disi) `X-Requested-With` basligi zorunludur (yoksa 403 `CSRF`).\n\
     \  `Authorization` basligi varsa cerez dikkate alinmaz.\n* Hata govdesi her zaman `Error` semasindadir; `error.code`\
     \ makine, `error.message` operator icin Turkcedir.\n* Yol sonundaki `/` yok sayilir. Bilinmeyen yol 404 `NOT_FOUND`;\
@@ -25,7 +26,7 @@ paths:
       tags:
       - orders
       summary: Tasima siparisi olustur (senkron dogrulama)
-      description: 'Rol erp+. Dogrulama, istasyon rezervasyonu ve kayit tek kritik bolgede yapilir.
+      description: 'Izin `orders.manage`. Dogrulama, istasyon rezervasyonu ve kayit tek kritik bolgede yapilir.
 
 
         * Ayni `Idempotency-Key` + ayni govde -> saklanan cevap aynen doner (`Idempotent-Replayed: true`).
@@ -58,7 +59,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -156,7 +157,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -196,7 +197,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -217,9 +218,12 @@ paths:
       tags:
       - orders
       summary: Siparisi iptal et
-      description: 'Rol erp+. Siradaki siparis hemen `cancelled` olur (200). Calisan siparise robota guvenli iptal
+      description: 'Izin `orders.manage`. Siradaki siparis hemen `cancelled` olur (200). Calisan siparise
 
-        gider, durum `cancelling` (202); sonuc `order.cancelled` olayi ile bildirilir. Bitmis siparis 409 `ORDER_FINISHED`.'
+        robota guvenli iptal gider, durum `cancelling` (202); sonuc `order.cancelled` olayi ile bildirilir. Bitmis
+        siparis
+
+        409 `ORDER_FINISHED`.'
       operationId: cancelOrder
       parameters:
       - name: id
@@ -250,7 +254,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -302,7 +306,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -339,7 +343,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -364,7 +368,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -400,7 +404,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -438,7 +442,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -460,13 +464,11 @@ paths:
       tags:
       - operator
       summary: Paleti elle yeniden konumlandir (kurtarma)
-      description: 'Rol operator+. `station` ya da `location` (ERP kodu) zorunlu. Ilgili `pallet_recovery` alarmi
-        cozulur,
+      description: 'Izin `fleet.control` ya da `inventory.manage`. `station` ya da `location` (ERP kodu) zorunlu.
 
-        `pallet.moved` (reason=manual) yayinlanir. Robot hala yuklu bildiriyorsa 409 `ROBOT_STILL_LOADED`; istasyon
-        doluysa
+        Ilgili `pallet_recovery` alarmi cozulur, `pallet.moved` (reason=manual) yayinlanir. Robot hala yuklu bildiriyorsa
 
-        409 `DROP_OCCUPIED`.'
+        409 `ROBOT_STILL_LOADED`; istasyon doluysa 409 `DROP_OCCUPIED`.'
       operationId: relocatePallet
       parameters:
       - name: id
@@ -489,7 +491,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -565,7 +567,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -608,7 +610,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -646,7 +648,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -680,7 +682,7 @@ paths:
       tags:
       - operator
       summary: Acil durdurma (robot bazli ya da tum filo)
-      description: Rol operator+. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.
+      description: Izin `fleet.control`. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.
       operationId: setEstop
       requestBody:
         content:
@@ -702,7 +704,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -739,7 +741,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -754,7 +756,7 @@ paths:
     post:
       tags:
       - admin
-      summary: Calisma modu (manual | auto | erp), rol admin
+      summary: Calisma modu (manual | auto | erp), izin fleet.mode
       operationId: setMode
       requestBody:
         content:
@@ -776,7 +778,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -813,7 +815,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -856,7 +858,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -903,7 +905,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -941,7 +943,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -995,7 +997,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1066,7 +1068,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1105,7 +1107,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1150,7 +1152,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1175,7 +1177,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1210,7 +1212,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1241,7 +1243,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1266,7 +1268,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1291,7 +1293,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1347,7 +1349,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1378,7 +1380,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1403,7 +1405,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1434,7 +1436,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1478,7 +1480,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Rol yetersiz ya da CSRF
+          description: Yetki yetersiz ya da CSRF
           content:
             application/json:
               schema:
@@ -1629,6 +1631,373 @@ paths:
                 $ref: '#/components/schemas/Error'
         '404':
           description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/users:
+    get:
+      tags:
+      - admin
+      summary: Panel kullanicilari (izin users.manage)
+      operationId: listUsers
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bulunamadi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+      - admin
+      summary: Kullanici ekle
+      description: Lisanstaki `max_users` dolduysa 409 `LICENSE_LIMIT`.
+      operationId: createUser
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+        required: true
+      responses:
+        '201':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bulunamadi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Durum cakismasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/users/{id}:
+    patch:
+      tags:
+      - admin
+      summary: Kullaniciyi guncelle (rol, ad, e-posta, aktiflik)
+      description: Kendi rolunu dusuremez / kendini pasiflestiremez (409 `SELF_CHANGE`); son aktif admin korunur
+        (409 `LAST_ADMIN`). Rol ya da aktiflik degisirse kullanicinin oturumlari kapanir.
+      operationId: updateUser
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Id
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bulunamadi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Durum cakismasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+  /api/v2/users/{id}/reset-password:
+    post:
+      tags:
+      - admin
+      summary: Kullanicinin parolasini sifirla
+      operationId: resetPassword
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Id
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bulunamadi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Durum cakismasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordReset'
+  /api/v2/auth/password:
+    post:
+      tags:
+      - panel
+      summary: Kendi parolani degistir (yalniz panel oturumu)
+      description: Basarida butun oturumlarin kapanir, bu istege yeni oturum cerezi doner.
+      operationId: changePassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+        required: true
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ok'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bulunamadi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/license:
+    get:
+      tags:
+      - admin
+      summary: Urun lisansi durumu
+      operationId: getLicense
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/License'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags:
+      - admin
+      summary: Lisans yukle (izin license.manage)
+      description: Imza gecersizse 422 `LICENSE_INVALID`. Lisans suresi bitmis olsa da calisir.
+      operationId: uploadLicense
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LicenseUpload'
+        required: true
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/License'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/audit:
+    get:
+      tags:
+      - admin
+      summary: Denetim kaydi (yeniden eskiye)
+      operationId: listAudit
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: before
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 1
+          - type: 'null'
+          title: Before
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          examples:
+          - user.create
+          title: Action
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditList'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Bulunamadi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan (INVALID_FIELD)
           content:
             application/json:
               schema:
@@ -1947,6 +2316,62 @@ components:
       - robots
       - demo
       title: AnomalyReport
+    AuditEntry:
+      properties:
+        id:
+          type: integer
+          title: Id
+        at:
+          type: number
+          title: At
+        actor:
+          type: string
+          title: Actor
+        role:
+          type: string
+          title: Role
+        action:
+          type: string
+          title: Action
+        target:
+          type: string
+          title: Target
+        detail:
+          additionalProperties: true
+          type: object
+          title: Detail
+        ip:
+          type: string
+          title: Ip
+      type: object
+      required:
+      - id
+      - at
+      - actor
+      - role
+      - action
+      - target
+      - detail
+      - ip
+      title: AuditEntry
+    AuditList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+          type: array
+          title: Items
+        next:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Next
+          description: Sonraki sayfa icin `before`
+      type: object
+      required:
+      - items
+      - next
+      title: AuditList
     BatteryItem:
       properties:
         robot:
@@ -2147,6 +2572,14 @@ components:
           - TOO_MANY_ATTEMPTS
           - INTERNAL
           - API_UNAVAILABLE
+          - USER_EXISTS
+          - WEAK_PASSWORD
+          - LAST_ADMIN
+          - SELF_CHANGE
+          - LICENSE_LIMIT
+          - LICENSE_INVALID
+          - LICENSE_EXPIRED
+          - MODULE_DISABLED
           title: Code
         message:
           type: string
@@ -2802,6 +3235,85 @@ components:
       - kpis
       - recommendations
       title: InsightsSummary
+    License:
+      properties:
+        status:
+          type: string
+          enum:
+          - valid
+          - grace
+          - expired
+          - demo
+          - invalid
+          title: Status
+        message:
+          type: string
+          title: Message
+        license_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: License Id
+        customer:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Customer
+        site:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Site
+        issued:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Issued
+        expires:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Expires
+        days_left:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Days Left
+        max_users:
+          type: integer
+          title: Max Users
+        max_robots:
+          type: integer
+          title: Max Robots
+        modules:
+          items:
+            type: string
+            enum:
+            - insights
+            - maintenance
+            - analytics
+            - erp
+          type: array
+          title: Modules
+        read_only:
+          type: boolean
+          title: Read Only
+          description: 'Suresi ve toleransi bitti: degistiren istekler 402 (e-stop haric)'
+      type: object
+      required:
+      - status
+      - message
+      - license_id
+      - customer
+      - site
+      - issued
+      - expires
+      - days_left
+      - max_users
+      - max_robots
+      - modules
+      - read_only
+      title: License
     LocationRef:
       properties:
         kind:
@@ -2841,10 +3353,18 @@ components:
         role:
           type: string
           enum:
-          - erp
-          - operator
           - admin
+          - operator
+          - technician
+          - erp
+          - viewer
           title: Role
+        permissions:
+          items:
+            type: string
+          type: array
+          title: Permissions
+          description: 'Rolun izinleri (ornek: fleet.view, fleet.control)'
         expires:
           type: number
           title: Expires
@@ -2853,6 +3373,7 @@ components:
       required:
       - user
       - role
+      - permissions
       - expires
       title: LoginResult
     MaintenancePlan:
@@ -2925,20 +3446,37 @@ components:
         role:
           type: string
           enum:
-          - erp
-          - operator
           - admin
+          - operator
+          - technician
+          - erp
+          - viewer
           title: Role
+        permissions:
+          items:
+            type: string
+          type: array
+          title: Permissions
+          description: Rolun izinleri
         via:
           type: string
           enum:
           - session
           - key
           title: Via
+        display_name:
+          type: string
+          title: Display Name
+          default: ''
+        must_change_password:
+          type: boolean
+          title: Must Change Password
+          default: false
       type: object
       required:
       - user
       - role
+      - permissions
       - via
       title: Me
     Ok:
@@ -3890,6 +4428,75 @@ components:
       required:
       - items
       title: Timeline
+    User:
+      properties:
+        id:
+          type: integer
+          title: Id
+        username:
+          type: string
+          title: Username
+        display_name:
+          type: string
+          title: Display Name
+        email:
+          type: string
+          title: Email
+        role:
+          type: string
+          enum:
+          - admin
+          - operator
+          - technician
+          - erp
+          - viewer
+          title: Role
+        active:
+          type: boolean
+          title: Active
+        must_change_password:
+          type: boolean
+          title: Must Change Password
+        created_at:
+          type: number
+          title: Created At
+        last_login_at:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Last Login At
+      type: object
+      required:
+      - id
+      - username
+      - display_name
+      - email
+      - role
+      - active
+      - must_change_password
+      - created_at
+      - last_login_at
+      title: User
+    UserList:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/User'
+          type: array
+          title: Items
+        max_users:
+          type: integer
+          title: Max Users
+          description: Lisansin izin verdigi aktif kullanici sayisi
+        active_users:
+          type: integer
+          title: Active Users
+      type: object
+      required:
+      - items
+      - max_users
+      - active_users
+      title: UserList
     WorkOrder:
       properties:
         id:
@@ -4322,6 +4929,131 @@ components:
           default: null
           title: Resolution
       title: WorkOrderComplete
+      type: object
+    UserCreate:
+      properties:
+        username:
+          maxLength: 32
+          minLength: 3
+          pattern: ^[a-z0-9][a-z0-9._-]{2,31}$
+          title: Username
+          type: string
+        role:
+          enum:
+          - admin
+          - operator
+          - technician
+          - erp
+          - viewer
+          title: Role
+          type: string
+        password:
+          format: password
+          maxLength: 256
+          minLength: 10
+          title: Password
+          type: string
+        display_name:
+          default: ''
+          maxLength: 128
+          title: Display Name
+          type: string
+        email:
+          default: ''
+          maxLength: 254
+          title: Email
+          type: string
+        must_change_password:
+          default: true
+          description: Ilk giriste parolasini degistirsin
+          title: Must Change Password
+          type: boolean
+      required:
+      - username
+      - role
+      - password
+      title: UserCreate
+      type: object
+    UserUpdate:
+      properties:
+        role:
+          anyOf:
+          - enum:
+            - admin
+            - operator
+            - technician
+            - erp
+            - viewer
+            type: string
+          - type: 'null'
+          default: null
+          title: Role
+        display_name:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          default: null
+          title: Display Name
+        email:
+          anyOf:
+          - maxLength: 254
+            type: string
+          - type: 'null'
+          default: null
+          title: Email
+        active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          default: null
+          title: Active
+      title: UserUpdate
+      type: object
+    PasswordReset:
+      properties:
+        password:
+          format: password
+          maxLength: 256
+          minLength: 10
+          title: Password
+          type: string
+        must_change_password:
+          default: true
+          title: Must Change Password
+          type: boolean
+      required:
+      - password
+      title: PasswordReset
+      type: object
+    PasswordChange:
+      properties:
+        old_password:
+          format: password
+          title: Old Password
+          type: string
+        new_password:
+          format: password
+          maxLength: 256
+          minLength: 10
+          title: New Password
+          type: string
+      required:
+      - old_password
+      - new_password
+      title: PasswordChange
+      type: object
+    LicenseUpload:
+      properties:
+        text:
+          description: gen_license.py ciktisi
+          maxLength: 8192
+          minLength: 10
+          title: Text
+          type: string
+      required:
+      - text
+      title: LicenseUpload
       type: object
   securitySchemes:
     bearerAuth:
