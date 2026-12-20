@@ -13,6 +13,7 @@
 | `config/akis_traffic.json` | Servis araçlarının hatları, hızları, bekleme süreleri, gz konuları |
 | `movera_site_akis/traffic.py` | Servis aracı çekirdeği (ROS'suz, `test/test_traffic.py`); `scripts/akis_traffic` onu sarar |
 | `tools/check_akis.py` | Dünya/rota/harita/ray uyum denetimi (kaynakta çalıştırılır, kurulmaz) |
+| `tools/panel_map.py` | Nav2 haritasını web paneline çevirir (`Fleet_Manegment_Web/public/akis.png` + `.json`) |
 
 Servis araçları robota yol verir: robot bir hatta 7,5 m yaklaşınca araç yeni sefere çıkmaz, geçişteyse
 robottan uzak cebe çekilir; robot 8,5 m uzaklaşınca serbest kalır (konumu `/ground_truth/odom`'dan alır).
