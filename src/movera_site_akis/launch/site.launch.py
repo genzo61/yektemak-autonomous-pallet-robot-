@@ -11,16 +11,26 @@
       ros2 run nav2_map_server map_saver_cli -f ~/movera_akis/akis_slam --ros-args -p use_sim_time:=true
   ros2 launch movera_site_akis site.launch.py mode:=navigation map:=$HOME/movera_akis/akis_slam.yaml
 
+  3) mode:=fleet       harita uzerinde filo: MOVERA Cart (cart1) sehpa tasir; siparisler filo
+                       backend'inden (REST API v2 127.0.0.1:8091) ve web panelinden (:8080) gelir.
+                       Duzen config/akis_fleet.yaml: CH_CART (ev/sarj), RAF_1..6 (raf onleri, alma),
+                       SEVK_1..4 (sevkiyat rampalari, birakma). Panel 'akis' haritasini gosterir.
+
+  ros2 launch movera_site_akis site.launch.py mode:=fleet orders:=false   # siparisleri panelden sen ver
+  orders:=true (varsayilan): order_client ornek siparisleri verir, sonuc out_dir/fleet_result.yaml,
+  son satir FLEET_DEMO_DONE. API anahtari out_dir/api_key.
+
   traffic:=true  (varsayilan) worlds/akis.sdf, servis araclari gidip gelir (robota yol verirler).
   traffic:=false worlds/sakin.sdf, ayni yerlesim hareketli araclar olmadan (temiz SLAM haritasi icin
                  onerilir: hareketli araclar haritada iz birakir).
-  map:= (navigation) varsayilan maps/akis_truth.yaml, dunyanin geometrisinden uretilmis harita.
+  map:= (navigation, fleet) varsayilan maps/akis_truth.yaml, dunyanin geometrisinden uretilmis harita.
   gui:=false (varsayilan) basliksiz Gazebo, rviz:=true izleme gorunumu.
 
 'map' cercevesi = robotun basladigi poz (home, dunyada 3.5, 4.5, 0). SLAM haritasi da, hazir harita da
 bu cercevededir; rota/gorev noktalari dunya cercevesinde yazilir, nav_mission cevirir.
 """
 
+import math
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -34,6 +44,11 @@ from launch_ros.substitutions import FindPackageShare
 
 import json
 import yaml
+
+CART = "cart1"
+WORLD_MODEL = "movera_akis"      # gz dunya adi (sehpalar bu dunyaya eklenir)
+# fleet_bridge dogru dunyanin acik oldugunu 'gz model --list'te bu modeli arayarak dogrular
+CHECK_MODEL = "Hucre_montaj"
 
 # SLAM'i bag'den tekrar kosmak icin gereken konular
 BAG_TOPICS = ["/clock", "/scan", "/tf", "/tf_static", "/imu/data", "/wheel/odom",
@@ -57,6 +72,71 @@ def traffic_actions(site):
         Node(package="movera_site_akis", executable="akis_traffic", name="akis_traffic", output="screen",
              parameters=[{"use_sim_time": True, "lanes_file": lanes_file, "robot": True}]),
     ]
+
+
+def stand_spawns(stands):
+    sdf = os.path.join(get_package_share_directory("movera_gazebo"), "models", "movera_cart_stand", "model.sdf")
+    return [ExecuteProcess(cmd=["ros2", "run", "ros_gz_sim", "create", "-world", WORLD_MODEL, "-file", sdf,
+                                "-name", name, "-x", str(x), "-y", str(y), "-z", "0.005",
+                                "-Y", str(math.radians(yaw))], output="log")
+            for name, (x, y, yaw) in stands.items()]
+
+
+def fleet(arg, site, route, out_dir):
+    """Akis filosu: MOVERA Cart (cart1) + filo backend'i + kopru (+ ornek siparisler).
+
+    Duzen dunya cercevesinde yazilir, burada 'map' cercevesine (orijin = route home) cevrilir."""
+    from movera_fleet_bridge.launch_helpers import demo_api_key, fleet_actions
+    from movera_mapping.route import map_origin, stations_to_frame
+    from movera_tasks.robot_profile import cart_agent_params
+    with open(os.path.join(site, "config", "akis_fleet.yaml")) as f:
+        cfg = yaml.safe_load(f)
+    with open(os.path.join(get_package_share_directory("movera_description"), "config", "cart",
+                           "movera_cart.yaml")) as f:
+        cart = yaml.safe_load(f)
+    if cfg.get("frame", "world") != "world":
+        raise RuntimeError("akis_fleet.yaml: frame: world bekleniyor")
+    robots = cfg["robots"]
+    if list(robots) != [CART] or robots[CART]["kind"] != "movera_cart":
+        raise RuntimeError(f"akis filosu tek MOVERA Cart ({CART}) destekler")
+    origin = map_origin(route)
+    stations = stations_to_frame(cfg["stations"], origin)
+    layout = {k: v for k, v in cfg.items() if k != "home"}
+    layout.update(frame="map", map_origin_world=[float(v) for v in origin], stations=stations)
+    layout_file = os.path.join(out_dir, "fleet_layout.yaml")
+    with open(layout_file, "w") as f:
+        f.write("# site.launch.py mode:=fleet uretti: akis_fleet.yaml, istasyonlar 'map' cercevesinde\n"
+                "# (orijin = route home). stands dunya cercevesinde kalir (Gazebo).\n")
+        yaml.safe_dump(layout, f, sort_keys=False)
+    h = stations[robots[CART]["home"]]
+    home = [float(h["x"]), float(h["y"]), float(h["yaw"])]
+    sim = {"use_sim_time": True}
+    keys_file, key_file = demo_api_key(out_dir)
+    settings = {
+        "stations_file": layout_file, "homes": [robots[CART]["home"]],
+        "load_types": {CART: list(robots[CART]["load_types"])},
+        "robot_payload_kg": {CART: float(cart.get("payload_kg") or 0.0)},
+        "wait_points": cfg.get("wait_points") or {}, "mode": "manual", "fresh_db": True,
+        "db_path": os.path.join(out_dir, "fleet.db"), "api_keys_file": keys_file,
+        "api_port": int(arg("api_port")), "insights": False,
+        "events_file": os.path.join(out_dir, "webhooks.yaml"),
+    }
+    agent = Node(
+        package="movera_tasks", executable="robot_agent", name="robot_agent", output="screen",
+        parameters=[{**sim, **cart_agent_params(cart), "robot_name": CART, "home": home,
+                     "rtk_required": False, "localizer": "amcl"}],
+        # araba namespace'siz calisir; sadece filo konulari /<ad>/agent/... altina baglanir
+        remappings=[("odom", "odometry/filtered"), ("cmd_vel", "cmd_vel_dock"),
+                    *[(f"agent/{t}", f"/{CART}/agent/{t}") for t in ("task", "cancel", "estop", "hold")]])
+    actions = [TimerAction(period=9.0, actions=stand_spawns(cfg.get("stands") or {})),
+               *fleet_actions(settings, [CART], CHECK_MODEL),
+               TimerAction(period=40.0, actions=[agent])]
+    if arg("orders").lower() == "true":
+        actions.append(TimerAction(period=45.0, actions=[Node(
+            package="movera_fleet_bridge", executable="order_client", name="order_client", output="screen",
+            arguments=["--url", f"http://127.0.0.1:{arg('api_port')}", "--key-file", key_file,
+                       "--orders", layout_file, "--out", os.path.join(out_dir, "fleet_result.yaml")])]))
+    return actions
 
 
 def setup(context):
@@ -99,19 +179,24 @@ def setup(context):
                 package="movera_mapping", executable="survey_driver", name="survey_driver", output="screen",
                 parameters=[{**sim, "route_file": route_file, "output_dir": out_dir,
                              "map_name": "akis_slam", "speed": float(arg("speed"))}])]))
-    elif mode == "navigation":
+    elif mode in ("navigation", "fleet"):
         map_yaml = os.path.expanduser(arg("map")) or os.path.join(site, "maps", "akis_truth.yaml")
         if not os.path.isfile(map_yaml):
-            raise RuntimeError(f"mode:=navigation harita bulunamadi: {map_yaml}")
+            raise RuntimeError(f"mode:={mode} harita bulunamadi: {map_yaml}")
+        nav = {"map": map_yaml}
+        if mode == "fleet":
+            nav["estop_topic"] = f"/{CART}/agent/estop"   # arabanin acil durdurmasi filodan gelir
         actions.append(TimerAction(period=12.0, actions=[include(
-            "movera_navigation", "cart_navigation.launch.py", {"map": map_yaml})]))
-        if arg("mission").lower() == "true":
+            "movera_navigation", "cart_navigation.launch.py", nav)]))
+        if mode == "fleet":
+            actions += fleet(arg, site, route, out_dir)
+        elif arg("mission").lower() == "true":
             actions.append(TimerAction(period=30.0, actions=[Node(
                 package="movera_mapping", executable="nav_mission", name="nav_mission", output="screen",
                 parameters=[{**sim, "route_file": route_file,
                              "result_file": os.path.join(out_dir, "nav_result.yaml")}])]))
     else:
-        raise RuntimeError(f"mode: mapping | navigation, gelen: {mode}")
+        raise RuntimeError(f"mode: mapping | navigation | fleet, gelen: {mode}")
     if arg("rviz").lower() == "true":
         actions.append(include("movera_navigation", "cart_rviz.launch.py", {"use_sim_time": "true"}))
     return actions
@@ -136,7 +221,7 @@ def rmw_env(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("mode", default_value="mapping", description="mapping | navigation"),
+        DeclareLaunchArgument("mode", default_value="mapping", description="mapping | navigation | fleet"),
         DeclareLaunchArgument("traffic", default_value="true",
                               description="true: akis.sdf + servis araclari, false: sakin.sdf (trafiksiz)"),
         DeclareLaunchArgument("gui", default_value="false"),
@@ -149,8 +234,10 @@ def generate_launch_description():
         DeclareLaunchArgument("speed", default_value="0.6", description="mapping survey: rota hizi (m/s)"),
         DeclareLaunchArgument("out_dir", default_value="~/.ros/movera_akis"),
         DeclareLaunchArgument("map", default_value="",
-                              description="navigation: harita yaml (bos: maps/akis_truth.yaml)"),
+                              description="navigation/fleet: harita yaml (bos: maps/akis_truth.yaml)"),
         DeclareLaunchArgument("mission", default_value="true", description="navigation: gorev noktalarini gez"),
+        DeclareLaunchArgument("orders", default_value="true", description="fleet: ornek siparisleri API'den ver"),
+        DeclareLaunchArgument("api_port", default_value="8091", description="fleet: filo REST API portu"),
         DeclareLaunchArgument("rmw", default_value="cyclonedds", description="cyclonedds | fastrtps"),
         SetEnvironmentVariable("OPENBLAS_NUM_THREADS", "1"),
         SetEnvironmentVariable("OMP_NUM_THREADS", "1"),

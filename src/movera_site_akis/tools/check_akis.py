@@ -90,6 +90,21 @@ def harita(boxes):
     assert img.read_bytes()==pgm and yaml.safe_load(meta.read_text())==info, 'Harita güncel değil'
     print('Harita doğru • 1160 × 760 • 5 cm • hareketli araçlar hariç')
 
+def erisim(boxes,hedefler):
+    """Kare genisletilmis (yuklu donus yaricapi) 10 cm izgarada home'dan erisilemeyen hedefler."""
+    r=raster(boxes,.10,R+.05)
+    def pt(p):return (round((p[1]+1)*10),round((p[0]+1)*10))
+    todo=deque([pt(PATH[0])])
+    assert r[todo[0]]==0
+    r[todo[0]]=2
+    while todo:
+        j,i=todo.popleft()
+        for y,x in ((j-1,i),(j+1,i),(j,i-1),(j,i+1)):
+            if 0<=y<r.shape[0] and 0<=x<r.shape[1] and not r[y,x]:
+                r[y,x]=2
+                todo.append((y,x))
+    return [p for p in hedefler if r[pt(p)]!=2]
+
 def baglanti(boxes):
     # Bütün geçitler sürekli kapalı varsayılır. Kare genişletme diskten daha tutucudur.
     r=raster(boxes,.10,R+.05)
@@ -148,6 +163,67 @@ def kontrol():
     print(f'Rota • {sum(map(math.dist,PATH,PATH[1:])):.1f} m • yüklü dönüş yarıçapı {R:.3f} m')
     print(f'Sabit engellere en az merkez mesafesi {bos:.3f} m • dönüş sonrası geometrik pay {bos-R:.3f} m')
     baglanti(engel+yollar)
+    filo(engel,yollar)
+
+
+# Filo duzeni (config/akis_fleet.yaml). Sehpa 2.8 x 2.0 m; yuklu dis sinir 2.84 x 2.04 + 5 cm pay.
+# Hazirlik noktasi istasyondan yaw yonunde PREDOCK geride (robot_profile.cart_agent_params).
+PREDOCK=3.07
+SEHPA=(2.84/2+.05,2.04/2+.05)
+
+def sehpa_kutusu(x,y,yaw):
+    c,s=abs(math.cos(yaw)),abs(math.sin(yaw))
+    u,v=c*SEHPA[0]+s*SEHPA[1],s*SEHPA[0]+c*SEHPA[1]
+    return (x-u,y-v,x+u,y+v)
+
+def filo(engel,yollar):
+    F=yaml.safe_load((ROOT/'config/akis_fleet.yaml').read_text(encoding='utf-8'))
+    st=F['stations']
+    assert F['frame']=='world' and F['home']==CFG['home'] and F['map']=='akis'
+    assert st[F['robots']['cart1']['home']]['type']=='charge'
+    for o in F['orders']+F['expect_rejected']:
+        assert o['pick'] in st and o['drop'] in st
+    assert set(F['initial_pallets'].values())==set(F['stands'])
+    for n,s in F['initial_pallets'].items():
+        x,y,yd=F['stands'][s]
+        assert math.dist((x,y),(st[n]['x'],st[n]['y']))<.15 and abs(math.radians(yd)-st[n]['yaw'])<.1
+    kutular={};hazirlik={}
+    for n,s in st.items():
+        yaw=s['yaw']
+        assert abs(yaw-round(yaw/(math.pi/2))*math.pi/2)<1e-3, f'{n}: yaw 90 derecenin kati olmali'
+        # sarj noktasina yanasilmaz, park edilir: hazirlik noktasi = kendisi
+        d=0. if s['type']=='charge' else PREDOCK
+        px,py=s['x']-d*math.cos(yaw),s['y']-d*math.sin(yaw)
+        kutular[n]=sehpa_kutusu(s['x'],s['y'],yaw)
+        hazirlik[n]=(px,py)
+        # yuklu araba hem istasyonda hem hazirlik noktasinda (geri cikis) engel/hatlara degmemeli
+        for k in (kutular[n],sehpa_kutusu(px,py,yaw)):
+            bos=min(uzaklik(k,r) for r in engel+yollar)
+            assert bos>.10, f'{n}: engele / servis hattina {bos:.2f} m'
+    for a in st:
+        for b in st:
+            if a<b: assert uzaklik(kutular[a],kutular[b])>.5, f'{a}-{b} sehpalari cok yakin'
+    # en kotu durum: diger butun istasyonlar dolu, servis hatlari kapali
+    # Hazirlik noktasinda donmeye yer olmayabilir: mecanum araba once yana kayar (yon degismez),
+    # kaydigi alan engellere degmemeli, vardigi noktadan home'a yuklu donusle yol olmali.
+    for n,s in st.items():
+        diger=[k for m,k in kutular.items() if m!=n and st[m]['type']!='charge']
+        engeller=engel+yollar+diger
+        (px,py),yaw=hazirlik[n],s['yaw']
+        ok=False
+        for isaret in (1,-1):
+            for k in range(31):
+                d=isaret*k*.1
+                qx,qy=px-d*math.sin(yaw),py+d*math.cos(yaw)
+                a,b=sehpa_kutusu(px,py,yaw),sehpa_kutusu(qx,qy,yaw)
+                supur=(min(a[0],b[0]),min(a[1],b[1]),max(a[2],b[2]),max(a[3],b[3]))
+                if min(uzaklik(supur,r) for r in engeller)<=.10: break
+                if not erisim(engeller,[(qx,qy)]):
+                    ok=True; break
+            if ok: break
+        assert ok, f'{n}: hazirlik noktasindan yuklu cikis yok'
+    print(f'Filo • {len(st)} istasyon • sehpa ve hazirlik noktalari engellerden >10 cm, '
+          'diger istasyonlar doluyken hepsine yuklu yol var')
 
 
 if __name__=='__main__':
