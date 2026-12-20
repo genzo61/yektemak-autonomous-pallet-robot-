@@ -24,7 +24,8 @@
   traffic:=false worlds/sakin.sdf, ayni yerlesim hareketli araclar olmadan (temiz SLAM haritasi icin
                  onerilir: hareketli araclar haritada iz birakir).
   map:= (navigation, fleet) varsayilan maps/akis_truth.yaml, dunyanin geometrisinden uretilmis harita.
-  gui:=false (varsayilan) basliksiz Gazebo, rviz:=true izleme gorunumu.
+  gui:=false (varsayilan) basliksiz Gazebo. gui:=true: Gazebo penceresi 12 s sonra ayri acilir
+             (kapatirsan simulasyon surer; yeniden acmak icin: gz sim -g). rviz:=true izleme gorunumu.
 
 'map' cercevesi = robotun basladigi poz (home, dunyada 3.5, 4.5, 0). SLAM haritasi da, hazir harita da
 bu cercevededir; rota/gorev noktalari dunya cercevesinde yazilir, nav_mission cevirir.
@@ -155,13 +156,20 @@ def setup(context):
     sim = {"use_sim_time": True}
 
     actions = [
-        include("movera_gazebo", "factory.launch.py", {"gui": arg("gui"), "world": world, "clock_hz": arg("clock_hz")}),
+        # Sunucu her zaman basliksiz; pencere (gui:=true) ayri surec. Birlikte acilinca yavas (yazilim
+        # render) pencere sahne yuklenirken eklenen robotu / sehpalari kaciriyordu. Ayri acilan pencere
+        # tum sahneyi bastan ister; kapatilinca da simulasyon durmaz.
+        include("movera_gazebo", "factory.launch.py", {"gui": "false", "world": world, "clock_hz": arg("clock_hz")}),
         TimerAction(period=5.0, actions=[include(
             "movera_gazebo", "spawn_cart.launch.py", {"x": str(hx), "y": str(hy), "yaw": str(hyaw)})]),
         TimerAction(period=12.0, actions=[Node(
             package="movera_mapping", executable="trajectory_logger", name="trajectory_logger",
             output="screen", parameters=[{**sim, "csv": os.path.join(out_dir, f"trajectory_{mode}.csv")}])]),
     ]
+    if arg("gui").lower() in ("true", "1"):
+        # robot 5. s'de, sehpalar (fleet) 9. s'de eklenir
+        actions.append(TimerAction(period=12.0, actions=[ExecuteProcess(
+            cmd=["gz", "sim", "-g", "-v", "2"], name="gz_gui", output="log")]))
     if traffic:
         actions.append(TimerAction(period=6.0, actions=traffic_actions(site)))
     if mode == "mapping":
