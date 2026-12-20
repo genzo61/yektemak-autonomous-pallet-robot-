@@ -1,0 +1,11 @@
+# Akis V3'e ozel Nav2 ayarlari (site.launch.py surum:=v3 -> cart_navigation params_extra).
+# V3'te sehpalar koridorun ortasinda durur; yanlarinda 1.45-2.25 m bosluk kalir, araba (1.54 m) gecemez.
+# NavFn ayak izini ic yaricapla (0.77 m) dairesel sayar ve bu bosluga plan cizer, araba orada kilitlenir.
+# Global haritada ayak izine 0.4 m pay: ic yaricap 1.17 m, 2.34 m'den dar bosluktan plan cizilmez;
+# planlayici bati / orta koridorlardan dolasir. Kapilar (4.33 m) ve koridorlar (>= 4.9 m) etkilenmez.
+# Yerel harita ve MPPI ortak ayarlarda kalir. tools/check_akis.py --surum v3 hazirlik noktalarinin bu
+# yaricapla engellerden uzak oldugunu denetler.
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      footprint_padding: 0.4

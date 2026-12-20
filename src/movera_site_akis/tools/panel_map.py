@@ -13,9 +13,10 @@ panele soyler.
 import argparse
 import json
 import os
+import struct
+import zlib
 
 import yaml
-from PIL import Image
 
 SITE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.join(SITE, "..", "..")
@@ -30,21 +31,59 @@ def panel_dir():
     raise SystemExit("panel klasoru bulunamadi: MOVERA_WEB_DIR=<Fleet_Manegment_Web yolu> verin")
 
 
+def read_pgm(path):
+    """Ikili PGM (P5, 8 bit) -> (genislik, yukseklik, piksel baytlari); yorum satirlarini atlar."""
+    with open(path, "rb") as f:
+        data = f.read()
+    fields, pos = [], 0
+    while len(fields) < 4:
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        if data[pos:pos + 1] == b"#":
+            pos = data.index(b"\n", pos) + 1
+            continue
+        end = pos
+        while not data[end:end + 1].isspace():
+            end += 1
+        fields.append(data[pos:end])
+        pos = end
+    if fields[0] != b"P5" or int(fields[3]) > 255:
+        raise SystemExit(f"desteklenmeyen PGM (yalniz P5, 8 bit): {path}")
+    w, h = int(fields[1]), int(fields[2])
+    pixels = data[pos + 1:pos + 1 + w * h]
+    if len(pixels) != w * h:
+        raise SystemExit(f"PGM eksik: {path}")
+    return w, h, pixels
+
+
+def write_png(path, w, h, rows):
+    """RGBA satirlarindan PNG (Pillow gerekmez)."""
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + r for r in rows)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
 def convert(map_yaml, name, pub):
     with open(map_yaml) as f:
         meta = yaml.safe_load(f)
     ox, oy, oyaw = (float(v) for v in meta["origin"])
     if abs(oyaw) > 1e-6:
         raise SystemExit(f"harita orijini donuk (yaw={oyaw}); panel yalniz oteleme destekler")
-    img = Image.open(os.path.join(os.path.dirname(os.path.abspath(map_yaml)), meta["image"])).convert("L")
+    image = os.path.join(os.path.dirname(os.path.abspath(map_yaml)), meta["image"])
+    if not image.endswith(".pgm"):
+        raise SystemExit(f"yalniz PGM harita destekli: {image}")
+    W, H, pixels = read_pgm(image)
     if meta.get("negate", 0):
-        img = img.point(lambda v: 255 - v)
+        pixels = bytes(255 - v for v in pixels)
     # Dolu hucre koyu, bos ve bilinmeyen saydam (generate_port.write_panel_map ile ayni gorunum)
-    rgba = Image.new("RGBA", img.size)
-    rgba.putdata([(38, 48, 58, 255) if v < 50 else (255, 255, 255, 0) for v in img.getdata()])
+    dark, clear = bytes((38, 48, 58, 255)), bytes((255, 255, 255, 0))
+    lut = [dark if v < 50 else clear for v in range(256)]
+    rows = [b"".join(lut[v] for v in pixels[y * W:(y + 1) * W]) for y in range(H)]
     png = os.path.join(pub, f"{name}.png")
-    rgba.save(png)
-    W, H = img.size
+    write_png(png, W, H, rows)
     with open(os.path.join(pub, f"{name}.json"), "w") as f:
         json.dump({"origin": [round(ox, 4), round(oy, 4)], "resolution": float(meta["resolution"]),
                    "width": W, "height": H}, f)
