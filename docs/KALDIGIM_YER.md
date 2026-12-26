@@ -68,10 +68,33 @@ python3 tools/run_trials.py --name v3 --n 3 --out /tmp/turlar --done FLEET_DEMO_
 Güvenlik senaryolarının launch ayarları `tools/fleet_safety_check.py` ve `tools/safety_chain_check.py`
 dosyalarının başındadır.
 
-## Sonraki iş gününün ilk işleri
+## Yapılacaklar
 
-1. Commit'leri gözden geçir, push et ve `main`e PR aç.
-2. Web panelinde `npm run sync:api`, sonra "yeniden başlat" düğmesi, şarj ve `restart_required` durumlarının gösterimi.
-3. Sunum bilgisayarında `gui:=true` ile demo provası.
-4. Takılmaların nedenini araştır (karma saha 1. tur, kapalı depo 3. tur, V3 2. tur).
-5. `PROTOTYPE_READINESS.md` 5. bölümdeki ölçümleri planla: önce kütle, lift ve pil tüketimi.
+Önce:
+
+- [ ] Commit'leri gözden geçir, push et ve `main`e PR aç.
+- [ ] **Web panelinde "yeniden başlat" düğmesi** (panel reposu). `npm run sync:api`, sonra `POST /api/v2/restart`.
+      Bitti sayılması için: düğme yalnız `restart_required` iken görünür, onay ister; robot onaylayana kadar
+      "bekleniyor" gösterir; `409 ESTOP_ACTIVE` ve `409 ROBOT_OFFLINE` anlaşılır mesaj verir; "kaldıkları yerden
+      devam eder" metni düzeltilir.
+- [ ] **Pili yetmeyen robota düşen sipariş beklesin** (`fleet_core.py`). Bugün `ENERGY_INSUFFICIENT` ile başarısız
+      oluyor. Bitti sayılması için: filo atamadan önce alma + teslim + dönüş enerjisine bakar; yetmiyorsa sipariş
+      sırada kalır, robot şarja gider, şarj yetince sipariş atanır; dolu pille bile yetmeyecek sipariş ise
+      sonsuza kadar beklemez, açık bir hata verir.
+- [ ] Sunum bilgisayarında `gui:=true` ile demo provası.
+
+Doğrulanacaklar (Gazebo):
+
+- [ ] İzin yoldayken köprüyü kopar ve filo sunucusunu yeniden başlat: kilit kalmalı (bugün yalnız birim testli).
+- [ ] Yüklüyken enerji yetmez hale gelsin (ör. uzun dolaşma): yükle durmalı (yeni kural yalnız birim testli).
+- [ ] Dört sahanın teslimat turları son düzeltmelerle bir kez daha.
+
+Sonra:
+
+- [ ] Takılmaların nedenini araştır (karma saha 1. tur, kapalı depo 3. tur, V3 2. tur).
+- [ ] Gerçek pil tüketimi ölçülünce %15 kritik eşiği yeniden seç.
+- [ ] Palet robotunun (`small`) zincirine `command_mux` ekle.
+- [ ] Simülasyona temas (çarpışma) kaydı ekle.
+- [ ] `payload_kg` değerini onaylı çalışma yüküne indir.
+- [ ] `PROTOTYPE_READINESS.md` 5. bölümdeki ölçümleri planla: önce kütle, lift ve pil tüketimi; donanımsal acil
+      durdurma devresi ve BMS girişi.
