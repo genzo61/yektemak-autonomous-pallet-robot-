@@ -97,6 +97,13 @@ def energy_ok(battery: float, distance: float, per_meter: float, loaded: bool = 
     return battery - energy_needed(distance, per_meter, loaded, cfg) >= cfg.reserve
 
 
+def transport_need(xy, pick, drop, home, per_meter: float, cfg: BatteryConfig = BatteryConfig()) -> float:
+    """xy'den pick'e bos, pick'ten drop'a yuklu, oradan sarj istasyonuna bos: gereken pil (%), yedek dahil."""
+    return (energy_needed(math.hypot(pick[0] - xy[0], pick[1] - xy[1]), per_meter, False, cfg)
+            + energy_needed(math.hypot(drop[0] - pick[0], drop[1] - pick[1]), per_meter, True, cfg)
+            + energy_needed(math.hypot(home[0] - drop[0], home[1] - drop[1]), per_meter, False, cfg) + cfg.reserve)
+
+
 def is_home_charge(task: dict, home, pos_tol: float = 0.10, yaw_tol: float = 0.10) -> bool:
     """Gorev, robotun kendi yetkili sarj istasyonuna donus mu? Hedef POZU robotun kendi ayarindaki
     home ile karsilastirilir; gorevi kimin verdigine bakilmaz."""
@@ -114,8 +121,9 @@ def is_home_charge(task: dict, home, pos_tol: float = 0.10, yaw_tol: float = 0.1
 
 def task_admission(task: dict, battery: float, charge_lock: bool, home, distance_home: float,
                    per_meter: float, loaded: bool = False,
-                   cfg: BatteryConfig = BatteryConfig()) -> Tuple[Optional[str], str]:
-    """Yeni gorev kabul edilsin mi: (None, "") ya da (hata kodu, aciklama)."""
+                   cfg: BatteryConfig = BatteryConfig(), xy=None) -> Tuple[Optional[str], str]:
+    """Yeni gorev kabul edilsin mi: (None, "") ya da (hata kodu, aciklama).
+    xy: robotun yeri; verilirse tasimada alma + teslim + sarja donus enerjisi de denetlenir."""
     if is_home_charge(task, home):
         if energy_ok(battery, distance_home, per_meter, loaded, cfg):
             return None, ""
@@ -126,13 +134,18 @@ def task_admission(task: dict, battery: float, charge_lock: bool, home, distance
         return "CHARGE_TARGET_UNAUTHORIZED", "sarj gorevinin hedefi bu robotun yetkili istasyonu degil"
     if battery_decision(battery, False, False, charge_lock, cfg) == "refuse":
         return "BATTERY_CRITICAL", f"pil kritik (%{battery:.0f}), gorev alinmadi"
+    if xy is not None and task.get("pick_pose") and task.get("drop_pose"):
+        need = transport_need(xy, task["pick_pose"], task["drop_pose"], home, per_meter, cfg)
+        if not battery >= need:
+            return "ENERGY_INSUFFICIENT", (f"pil (%{battery:.0f}) tasima ve sarja donuse yetmiyor "
+                                           f"(gereken %{need:.0f}): gorev alinmadi, sarj gerekli")
     return None, ""
 
 
 def loaded_decision(battery: float, distance_drop: float, per_meter: float, charge_lock: bool,
                     cfg: BatteryConfig = BatteryConfig()) -> str:
-    """Yuk robottayken: ok | finish (teslim et, sonra sarj) | hold (enerji yetmez: guvenli dur)."""
-    d = battery_decision(battery, True, True, charge_lock, cfg)
-    if d != "ok" and not energy_ok(battery, distance_drop, per_meter, True, cfg):
+    """Yuk robottayken: ok | finish (teslim et, sonra sarj) | hold (enerji yetmez: guvenli dur).
+    Yeterlilik kritik esikten bagimsizdir: uzak teslimde %15'in cok ustunde de yetmeyebilir."""
+    if not energy_ok(battery, distance_drop, per_meter, True, cfg):
         return "hold"
-    return d
+    return battery_decision(battery, True, True, charge_lock, cfg)

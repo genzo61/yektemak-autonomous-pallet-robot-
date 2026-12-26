@@ -28,7 +28,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, Empty, Float64MultiArray, String
 
 from movera_tasks.approach import (BatteryConfig, battery_decision, energy_ok, is_home_charge, loaded_decision,
-                                   task_admission)
+                                   task_admission, transport_need)
 from movera_tasks.charging import FULL, ChargeMonitor, charge_outcome, parse_feedback
 from movera_tasks.geometry import normalize_angle, transform_point, yaw_from_quaternion
 from movera_tasks.mission_manager import MissionError, MissionManager
@@ -54,6 +54,7 @@ class RobotAgent(MissionManager):
         p("battery_critical", 15.0)
         p("battery_resume", 40.0)
         # Sarj temasi: robot sarj noktasina bu kadar yakin degilse sarj olmaz (ince konumlama acikken)
+        p("charge_min_current", 0.5)          # A: donanim olcumunde sarj sayilacak en az akim
         p("charge_contact_tolerance", 0.05)
         p("charge_feedback", "simulated")      # simulated | hardware (charger/feedback olcumu)
         p("charge_dock_attempts", 2)           # hizalama denemesi siniri
@@ -70,7 +71,8 @@ class RobotAgent(MissionManager):
         self.charge_lock = False   # kritik pil: resume'a kadar gorev alinmaz
         self.contact_tol = float(g("charge_contact_tolerance"))
         # ince konumlama yoksa (eski robot) park alanina 0.5 m yakinlik temas sayilir (simulasyon)
-        self.charge = ChargeMonitor(source=str(g("charge_feedback")), slip_tolerance=0.10 if self.fine else 0.5)
+        self.charge = ChargeMonitor(source=str(g("charge_feedback")), slip_tolerance=0.10 if self.fine else 0.5,
+                                    min_current=float(g("charge_min_current")))
         self.dock_attempts = max(1, int(g("charge_dock_attempts")))
         self.confirm_timeout = float(g("charge_confirm_timeout"))
         self.charge_fault = None   # son sarj / enerji hatasi (kod); sarj baslayinca temizlenir
@@ -406,6 +408,14 @@ class RobotAgent(MissionManager):
             self.charge_lock = True
             self.warn(f"Pil kritik (%{self.battery:.0f}): yuk teslim edilip sarja gidilecek")
 
+    def pick_energy_check(self, t):
+        """Yuku kaldirmadan once: teslim ve sarja donuse yetmeyecekse hic alma (yol uzamis olabilir)."""
+        need = transport_need(t["pick_pose"], t["pick_pose"], t["drop_pose"], self.home, self.bat_m, self.bat_cfg)
+        if self.battery < need:
+            self.charge_lock = True
+            raise MissionError(f"pil (%{self.battery:.0f}) teslim ve donuse yetmiyor (gereken %{need:.0f}): yuk alinmadi, "
+                               "sarja gidiliyor", "ENERGY_INSUFFICIENT")
+
     def loaded_check(self, drop):
         """Yuk robottayken pil kurali: teslime yetiyorsa bitir; yetmiyorsa oldugu yerde guvenli dur.
         Yuk robotta kalir, filo operator alarmi acar (pallet_recovery)."""
@@ -430,6 +440,7 @@ class RobotAgent(MissionManager):
             self.spin_for(1.0)
             self.check_cancel()
             self.battery_check(False)
+            self.pick_energy_check(t)
             self.say(f"{t['pick']}: palet olculuyor")
             self.dock_at(t["pick_pose"])
             self.check_cancel()        # palet altinda, lift asagida: geri cikilir
@@ -535,7 +546,9 @@ class RobotAgent(MissionManager):
         if code == "BATTERY_CRITICAL":
             self.charge_lock = True
         elif code == "ENERGY_INSUFFICIENT":
-            self.charge_lock, self.charge_fault = True, code
+            self.charge_lock = True
+            if is_home_charge(t, self.home):      # istasyona bile yetmiyor: operator gerekli
+                self.charge_fault = code
         self.publish_result({"id": t["id"], "ok": False, "picked": False, "code": code, "message": message})
         self.say(f"Gorev {t['id']} reddedildi: {message}")
 
@@ -609,10 +622,11 @@ class RobotAgent(MissionManager):
                 continue
             t = self.pending.pop(0)
             code, why = task_admission(t, self.battery, self.charge_lock, self.home, self.distance_to(self.home),
-                                       self.bat_m, self.loaded, self.bat_cfg)
+                                       self.bat_m, self.loaded, self.bat_cfg, self.map_pose()[:2])
             if code:
                 self.refuse(t, code, why)
-                if self.idle_since is None and code == "BATTERY_CRITICAL":
+                if (self.idle_since is None and not is_home_charge(t, self.home)
+                        and code in ("BATTERY_CRITICAL", "ENERGY_INSUFFICIENT")):   # sarja kendisi doner
                     self.idle_since = self.sim_now()
                 continue
             self.task, self.state = t, "busy"

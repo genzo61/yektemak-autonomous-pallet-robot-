@@ -4,7 +4,7 @@ Dort ayri olay birbirinden ayrilir; birinin olmasi digerini kanitlamaz:
   arrived   Nav2 istasyona vardi (tolerans ~10 cm)
   docked    ince konumlama temas toleransi icinde bitti (kestirilen poza gore)
   contact   sarj temasi var
-  charging  akim gercekten akiyor
+  charging  akim gercekten akiyor (hardware: 'charging' bayragi YETMEZ, current_a >= min_current de gerekir)
 
 Sarj gorevinin basari olcutu: arrived VE docked VE (charging YA DA pil dolu).
 
@@ -25,7 +25,8 @@ FULL = 99.5      # %: bunun ustunde akim beklenmez
 
 def parse_feedback(text: str) -> Optional[dict]:
     """'charger/feedback' JSON: {"contact": bool, "charging": bool, "current_a": sayi, "voltage_v": sayi}.
-    current_a / voltage_v istege bagli. Gecersiz mesaj None."""
+    current_a: pile giren akim, arti isaretli; yoksa sarj dogrulanmis sayilmaz. voltage_v istege bagli.
+    Gecersiz mesaj None."""
     try:
         d = json.loads(text)
     except (TypeError, ValueError):
@@ -44,6 +45,7 @@ class ChargeMonitor:
     source: str = "simulated"           # simulated | hardware
     feedback_timeout: float = 2.0       # s: donanim olcumu bundan eskiyse yok sayilir
     slip_tolerance: float = 0.10        # m: simulasyonda hizalandigi yerden bu kadar kayinca temas kopar
+    min_current: float = 0.5            # A: donanimda bundan az akim sarj sayilmaz
     docked: bool = False
     _made: bool = field(default=False, repr=False)      # bu parkta temas en az bir kez kuruldu
     _at: Optional[Tuple[float, float]] = field(default=None, repr=False)
@@ -80,7 +82,9 @@ class ChargeMonitor:
     def charging(self, t: float, xy: Tuple[float, float], battery: float) -> bool:
         if battery >= FULL or not self.contact(t, xy):
             return False
-        return self._measured(t, "charging") if self.source == "hardware" else True
+        if self.source != "hardware":
+            return True
+        return self._measured(t, "charging") and (self._fb["current_a"] or 0.0) >= self.min_current
 
     def _measured(self, t: float, key: str) -> bool:
         return self._fb is not None and 0.0 <= t - self._fb_t <= self.feedback_timeout and self._fb[key]

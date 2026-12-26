@@ -56,6 +56,21 @@ def test_loaded_robot_finishes_or_stops_safely():
     assert loaded_decision(5, 100, 0.1, False) == "hold"
 
 
+def test_loaded_robot_stops_when_energy_is_short_above_critical():
+    # %16 pil, 40 m: gereken 40 * 1.3 * 0.25 * 1.4 + 2 = %20.2
+    assert loaded_decision(16, 40, 0.25, False) == "hold"
+    assert loaded_decision(21, 40, 0.25, False) == "ok"
+
+
+@pytest.mark.parametrize("battery, code", [(16, "ENERGY_INSUFFICIENT"), (26, "ENERGY_INSUFFICIENT"), (28, None)])
+def test_transport_needs_energy_for_pick_drop_and_return(battery, code):
+    # 10 m bos (%3.25) + 40 m yuklu (%18.2) + istasyona donus 10 m bos (%3.25) + yedek (%2) = %26.7
+    task = {**MOVE, "pick_pose": [10.0, 0.0, 0.0], "drop_pose": [50.0, 0.0, 0.0]}
+    home = (60.0, 0.0, 0.0)
+    got = task_admission(task, battery, False, home, 60.0, 0.25, xy=(0.0, 0.0))
+    assert got[0] == code
+
+
 # ---------------------------------------------------------------- sarj dogrulamasi
 def test_arrival_without_docking_is_failure():
     assert charge_outcome(False, False, False, 50)[0] == "DOCK_FAILED"
@@ -87,6 +102,14 @@ def test_hardware_needs_fresh_measurement():
     assert not m.charging(12.5, (0.0, 0.0), 50)            # bayat
     assert not m.charging(9.0, (0.0, 0.0), 50)             # saat geri gitti
     assert m.view(11.0, (0.0, 0.0), 50)["source"] == "hardware"
+
+
+@pytest.mark.parametrize("fb", [{}, {"current_a": None}, {"current_a": 0}, {"current_a": 0.2}, {"current_a": -20.0}])
+def test_hardware_charging_flag_without_current_is_not_charging(fb):
+    m = ChargeMonitor(source="hardware")
+    m.set_docked((0.0, 0.0))
+    m.on_feedback(1.0, parse_feedback(json.dumps({"contact": True, "charging": True, **fb})))
+    assert m.contact(1.0, (0.0, 0.0)) and not m.charging(1.0, (0.0, 0.0), 50)
 
 
 def test_not_docked_never_charges():
