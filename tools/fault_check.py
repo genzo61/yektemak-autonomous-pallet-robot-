@@ -40,7 +40,7 @@ from gz.transport13 import Node as GzNode
 from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
 from nav_msgs.msg import Odometry
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 
 
 # LiDAR duzleminin (0.24 m) USTUNDE asili kiris (0.28-0.53 m): 2D LiDAR gormez, govde yuzune
@@ -128,6 +128,7 @@ def main():
     probe = Probe(nav)
     latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
     estop_pub = nav.create_publisher(Bool, "estop", latched)
+    restart_pub = nav.create_publisher(Empty, "motion_restart", 10)
     manual_pub = nav.create_publisher(Bool, "manual_mode", latched)
     teleop_pub = nav.create_publisher(Twist, "cmd_vel_teleop", 10)
     gz = GzNode()
@@ -259,6 +260,13 @@ def main():
                         time.sleep(0.02)
                     if a.scenario == "estop":
                         estop_pub.publish(Bool(data=False))
+                        # kaldirmak tek basina hareket ettirmemeli; hareket ayri izinle baslar
+                        t_rel, moved = probe.now(), 0.0
+                        while probe.now() - t_rel < 3.0:
+                            moved = max(moved, probe.speed)
+                            time.sleep(0.02)
+                        fired["max_v_released"] = moved
+                        restart_pub.publish(Empty())
                     else:
                         subprocess.run(["pkill", "-CONT", "-f", "command_mux"], check=False)
                 fired["released_t"] = probe.now()
@@ -275,6 +283,8 @@ def main():
                                                           fired["stop_xy"][1] - fired["fire_xy"][1]), 2)
             if a.scenario in ("estop", "cmd_loss"):
                 res["max_speed_while_blocked"] = round(fired["max_v_blocked"], 3)
+            if a.scenario == "estop":
+                res["max_speed_before_restart_permission"] = round(fired.get("max_v_released", 9.9), 3)
             if a.scenario == "manual" and fired.get("teleop_to"):
                 res["teleop_moved_m"] = round(math.hypot(fired["teleop_to"][0] - fired["teleop_from"][0],
                                                          fired["teleop_to"][1] - fired["teleop_from"][1]), 2)
@@ -302,6 +312,8 @@ def main():
         checks.append(res.get("reloc_error_m") is not None and res["reloc_error_m"] < 0.3)
     if a.scenario in ("estop", "cmd_loss"):
         checks.append(res.get("stop_time_s") is not None and res.get("max_speed_while_blocked", 1.0) < 0.05)
+    if a.scenario == "estop":
+        checks.append(res.get("max_speed_before_restart_permission", 1.0) < 0.05)
     if a.scenario == "manual":
         checks.append(0.3 < res.get("teleop_moved_m", 0.0) < 1.5)
     if a.scenario == "stuck":

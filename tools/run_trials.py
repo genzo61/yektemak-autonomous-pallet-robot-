@@ -9,15 +9,21 @@
       --client "python3 tools/safety_check.py --scenario cross --out {dir}/safety.yaml" \\
       -- movera_site_mixed site.launch.py mission:=false
 
+  python3 tools/run_trials.py --name akis_v3 --n 3 --out /tmp/trials --done FLEET_DEMO_DONE \\
+      -- movera_site_akis site.launch.py mode:=fleet surum:=v3 traffic:=true orders:=true
+
 Her deneme: 'ros2 launch <argumanlar> gui:=false out_dir:=<dir>' yeni bir surec grubunda baslar,
 --done metni launch.log'a (ya da --client ciktisina) dusunce ya da --timeout dolunca grup
 kapatilir. Sonuclar out_dir'deki dosyalardan okunur:
   nav_result*.yaml   (navigasyon gorevi)  hedef basina basari, sure, varis hatasi
   tasks_result.yaml  (sehpa tasima)       gorev basina basari, sure
+  fleet_result.yaml  (filo siparisleri)   siparis basina sonuc (done / failed / cancelled / timed_out /
+                                          rejected / missing) ve beklenen retler; --done FLEET_DEMO_DONE
   safety.yaml        (tools/safety_check) hedefe varis, en kucuk bosluk, temas
   fault.yaml         (tools/fault_check)  hata senaryosunun basari olcutu (passed), hedefe varis
   trajectory_*.csv   govde hizalamasi (capraz aci)
   launch.log         [ERROR] satirlari
+Dosya yoksa, bozuksa ya da eksikse deneme basarisizdir ('problems').
 Ozet <out>/<name>/summary.yaml ve summary.md'ye yazilir. Hesaplar movera_tasks.trial_metrics'te.
 """
 
@@ -33,7 +39,7 @@ import time
 from collections import Counter
 
 import yaml
-from movera_tasks.trial_metrics import crab_angles, percentile, summarize
+from movera_tasks.trial_metrics import FLEET_OUTCOMES, crab_angles, fleet_trial, percentile, summarize
 
 READY_TEXT = "Managed nodes are active"     # Nav2 lifecycle_manager: navigasyon hazir
 
@@ -41,18 +47,25 @@ READY_TEXT = "Managed nodes are active"     # Nav2 lifecycle_manager: navigasyon
 def read_yaml(path):
     try:
         with open(path) as f:
-            return yaml.safe_load(f) or {}
+            d = yaml.safe_load(f)
+            return d if isinstance(d, dict) and d else None
     except (OSError, yaml.YAMLError):
         return None
 
 
-def trial_result(d):
-    """Deneme dizininden {"ok", "goals": [...], ek alanlar}."""
-    res = {"ok": False, "goals": []}
+def trial_result(d, fleet_plan=None):
+    """Deneme dizininden {"ok", "goals": [...], "problems": [...], ek alanlar}."""
+    res = {"ok": False, "goals": [], "problems": []}
     navs = sorted(glob.glob(os.path.join(d, "nav_result*.yaml")))
     tasks = read_yaml(os.path.join(d, "tasks_result.yaml"))
     safety = read_yaml(os.path.join(d, "safety.yaml"))
     fault = read_yaml(os.path.join(d, "fault.yaml"))
+    fleet_file = os.path.join(d, "fleet_result.yaml")
+    known = [*navs, fleet_file, *(os.path.join(d, n) for n in ("tasks_result.yaml", "safety.yaml", "fault.yaml"))]
+    found = [p for p in known if os.path.exists(p)]
+    res["problems"] = [f"{os.path.basename(p)}: bos ya da bozuk" for p in found if read_yaml(p) is None]
+    if not found:
+        res["problems"].append("sonuc dosyasi yok (deneme bitmedi ya da coktu)")
     if fault:
         res["goals"] = [{"ok": bool(fault.get("passed")), "time": fault.get("total_s"),
                          "error": (fault.get("arrival_error_cm") or 0.0) / 100.0}]
@@ -61,6 +74,13 @@ def trial_result(d):
         r = read_yaml(navs[0]) or {}
         res["goals"] = [{"ok": bool(g.get("succeeded")), "time": g.get("sim_time_s"),
                          "error": (g.get("arrival_error_cm") or 0.0) / 100.0} for g in r.get("goals", [])]
+    elif os.path.exists(fleet_file):
+        plan = read_yaml(fleet_plan) if fleet_plan else read_yaml(os.path.join(d, "fleet_layout.yaml"))
+        if fleet_plan and plan is None:
+            res["problems"].append(f"siparis plani okunamadi: {fleet_plan}")
+        fr = fleet_trial(read_yaml(fleet_file), plan)
+        res["goals"], res["fleet"] = fr["goals"], fr["fleet"]
+        res["problems"] += fr["problems"]
     elif tasks:
         res["goals"] = [{"ok": bool(t.get("ok")), "time": t.get("sim_time_s"), "error": None,
                          "message": t.get("message")} for t in tasks.get("tasks", [])]
@@ -69,7 +89,7 @@ def trial_result(d):
                          "time": safety.get("duration_s"), "error": safety.get("goal_error_m")}]
         res["min_clearance_m"] = safety.get("min_clearance_m")
         res["contact"] = safety.get("contact")
-    res["ok"] = bool(res["goals"]) and all(g["ok"] for g in res["goals"])
+    res["ok"] = bool(res["goals"]) and all(g["ok"] for g in res["goals"]) and not res["problems"]
     rows = []
     for path in glob.glob(os.path.join(d, "trajectory_*.csv")):
         with open(path) as f:
@@ -148,8 +168,9 @@ def run_trial(d, launch_args, done, client, timeout):
             stop_group(cl)
         stop_group(launch)
         log.close()
-        # kapanmayan gz sunucusu bir sonraki denemeyi bozar
-        subprocess.run(["pkill", "-9", "-f", "gz sim"], check=False)
+        # kapanmayan surec (ornek gz sunucusu) bir sonraki denemeyi bozar. Sadece bu denemenin oturumu
+        # (start_new_session) kapatilir; kullanicinin baska simulasyonuna dokunulmaz.
+        subprocess.run(["pkill", "-9", "-s", str(launch.pid)], check=False)
         time.sleep(3)
 
 
@@ -190,6 +211,11 @@ def write_summary(base, name, args, trials):
         goals = " ".join(("+" if g["ok"] else "x") for g in t["goals"]) or "sonuc yok"
         extra = f", bosluk {t['min_clearance_m']:.2f} m" if t.get("min_clearance_m") is not None else ""
         md.append(f"* {i}: {'tamam' if t['ok'] else 'BASARISIZ'} [{goals}]{extra}, ERROR {sum(t['errors'].values())}")
+        fl = t.get("fleet")
+        if fl:
+            md.append("  * siparis: " + ", ".join(f"{k} {fl.get(k, 0)}" for k in FLEET_OUTCOMES)
+                      + f"; beklenen ret {fl.get('rejections_expected', 0)}, hatali ret {fl.get('rejections_wrong', 0)}")
+        md += [f"  * SORUN: {p}" for p in t.get("problems", [])]
     if errors:
         md += ["", "En sik ERROR satirlari:", ""] + [f"* {n} x `{k}`" for k, n in errors.most_common(8)]
     with open(os.path.join(base, "summary.md"), "w") as f:
@@ -208,11 +234,13 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--done", default="NAV_MISSION_DONE", help="launch.log'da bitisi gosteren metin")
     ap.add_argument("--client", default="", help="Nav2 hazir olunca calisan komut; {dir} deneme dizini")
+    ap.add_argument("--fleet-plan", default="", help="beklenen siparisler yaml (bos: deneme dizinindeki "
+                    "fleet_layout.yaml); sonucta gorunmeyen teslimatlari bulur")
     ap.add_argument("--timeout", type=float, default=1200.0, help="deneme basina duvar saati siniri (s)")
     a = ap.parse_args(argv[:i])
     launch_args = argv[i + 1:]
     if subprocess.run(["pgrep", "-f", "gz sim"], capture_output=True).returncode == 0:
-        sys.exit("Zaten calisan bir Gazebo var; denemeler her seferinde onu kapatir. Once: pkill -9 -f 'gz sim'")
+        sys.exit("Zaten calisan bir Gazebo var; ayni konulari kullanir ve olcumu bozar. Once onu kapatin.")
     base = os.path.join(os.path.abspath(os.path.expanduser(a.out)), a.name)
     os.makedirs(base, exist_ok=True)
     trials = []
@@ -220,7 +248,7 @@ def main():
         d = os.path.join(base, f"trial_{k:02d}")
         t0 = time.monotonic()
         run_trial(d, launch_args, a.done, a.client, a.timeout)
-        r = trial_result(d)
+        r = trial_result(d, a.fleet_plan)
         trials.append(r)
         print(f"[{a.name}] deneme {k}/{a.n}: {'tamam' if r['ok'] else 'BASARISIZ'} "
               f"({sum(g['ok'] for g in r['goals'])}/{len(r['goals'])}), {time.monotonic() - t0:.0f} s", flush=True)
