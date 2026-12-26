@@ -34,8 +34,10 @@ Dal: `fix/autonomy-safety-and-fleet-reliability`. Test sonuçları:
 
 * Yetki, görevin `source` ya da `purpose` alanına değil **hedef pozuna** bakılarak verilir: poz robotun
   kendi `home` ayarıyla aynı değilse `CHARGE_TARGET_UNAUTHORIZED`.
-* Yüklü robotta pil kritikse: enerji teslime yetiyorsa teslim eder ve şarja gider; yetmiyorsa yükle
-  birlikte güvenli durur (`ENERGY_INSUFFICIENT`), operatör çağrılır. Filo yüklü robotu şarja yollamaz.
+* Yük alınmadan önce, alma + teslim + şarj istasyonuna dönüş yolunun enerjisi denetlenir (görev kabulünde ve kaldırmadan hemen
+  önce). Yetmiyorsa pil %15'in üstünde olsa bile yük alınmaz (`ENERGY_INSUFFICIENT`), robot şarja döner.
+* Yüklüyken enerji teslime yetmez hale gelirse, pil seviyesinden bağımsız olarak yükle güvenli durur ve
+  operatör çağrılır. Pil kritik ama teslime yetiyorsa teslim edip şarja gider. Filo yüklü robotu şarja yollamaz.
 * İstasyon doluysa robot yollanmaz: `charger_blocked`. Boşalınca alarm kapanır ve gönderilir.
 * Robot kendiliğinden dönerken filo da "şarja dön" derse yolculuk kesilmez, aynı dönüş tamamlanır.
 * Enerji tahmini: kuş uçuşu mesafe × 1,3 × %/m (yüklüyken × 1,4) + %2 yedek. Katsayılar **ölçüm değil**.
@@ -43,7 +45,9 @@ Dal: `fix/autonomy-safety-and-fleet-reliability`. Test sonuçları:
 ## 2. Güvenceler ve sınırları
 
 * Yazılım acil durdurması bir güvenlik işlevi değildir; donanım devresi zorunludur.
-* Yeniden başlatma izni saklanmaz: robot bağlı değilse `409 ROBOT_OFFLINE`. Filo ya da ajan yeniden
+* Yeniden başlatma izni saklanmaz: robot ya da köprü bağlı değilse `409 ROBOT_OFFLINE`. Filodaki kilit ancak
+  **robot izni onaylayınca** kalkar; o ana kadar veritabanında durur. Köprü koparsa ya da 5 s içinde onay
+  gelmezse izin düşer. Filo ya da ajan yeniden
   başlarsa izin yine istenir. `command_mux` bilerek otomatik yeniden başlatılmaz: çökerse robot durur
   ve sahanın yeniden başlatılması gerekir.
 * Palet robotunun (`small`) zincirinde `command_mux` **yoktur**; Nav2 `cmd_vel`'e doğrudan yazar. NaN ve

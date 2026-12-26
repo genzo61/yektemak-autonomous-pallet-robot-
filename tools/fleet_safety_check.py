@@ -6,11 +6,11 @@
 
   estop    Tasima surerken acil durdurma, izinsiz kaldirma, izin. Beklenen: durma; kaldirinca hareket
            yok; izinle ayni siparis tamamlanir.
-  battery  (launch: battery_start:=31, --pick YUK2_B --drop YUK2_A) Yukluyken pil kritige duser. Beklenen:
+  battery  (launch: battery_start:=35, --pick YUK2_B --drop YUK2_A) Yukluyken pil kritige duser. Beklenen:
            yuk teslim edilir, robot kendi istasyonuna doner ve sarj baslar; tasima kilidi surer.
   energy   (launch: battery_start:=47, --before YUK1_A:YUK1_B --pick YUK3_A --drop SEVK_1) Once bir teslimat
-           pili dusurur, ikinci yukte kritik pil teslime yetmez. Beklenen:
-           yukle guvenli durus, siparis ENERGY_INSUFFICIENT, operator alarmi, kendiliginden hareket yok.
+           pili dusurur, kalan pil ikinci tasimaya yetmez (kritik esigin ustunde olsa da). Beklenen: yuk
+           alinmaz, siparis ENERGY_INSUFFICIENT, robot sarja kendisi doner.
   charger  (launch: charge_feedback:=hardware battery_start:=60) Sarj cihazi olcumu yokken sarj gorevi. Beklenen: gorev
            CHARGE_NOT_CONFIRMED ile basarisiz, operator alarmi; olcum gelince robot 'charging' olur.
 """
@@ -116,6 +116,7 @@ def estop(e):
     e.still("kaldirinca kendiliginden hareket yok", 8)
     e.check("durum: restart_required", e.robot().get("restart_required") is True)
     e.check("izin kabul", e.api("POST", "/restart", {"robot": e.a.robot})[1].get("authorized") == [e.a.robot])
+    e.until("robot izni onayladi, kilit kalkti", lambda: e.robot().get("restart_required") is False, 5)
     e.until("izinden sonra devam", lambda: e.speed > 0.1, 40)
     e.until("siparis tamamlandi", lambda: e.order_state(oid) == "done", e.a.timeout)
 
@@ -129,15 +130,12 @@ def energy(e):
         if not e.until("ilk teslimat", lambda: e.order_state(first) == "done", e.a.timeout):
             return
     oid = e.order()
-    if not e.lock_or_end(oid):
-        return
     e.until("siparis basarisiz bitti", lambda: e.order_state(oid) == "failed", 60)
     o = e.api("GET", f"/orders/{oid}")[1]
     e.check("hata kodu", o.get("failure_code") == "ENERGY_INSUFFICIENT", o.get("failure_code"))
-    e.until("durdu", lambda: e.speed < 0.02, 5)
-    e.check("yuk robotta", e.robot().get("loaded") is True)
-    e.check("operator alarmi", bool(e.alarms()), e.alarms())
-    e.still("kendiliginden hareket yok", 30)
+    e.check("yuk alinmadi", e.robot().get("loaded") is False)
+    e.until("robot kendisi istasyona dondu, sarj oluyor", lambda: e.robot().get("state") == "charging", e.a.timeout)
+    e.check("acik sarj alarmi yok", "charge_failed" not in e.alarms(), e.alarms())
 
 
 def battery(e):
@@ -163,13 +161,21 @@ def charger(e):
     # robot durumu periyodik gelir, sonuc mesajindan bir periyot geride olabilir
     e.until("hata kodu CHARGE_NOT_CONFIRMED", lambda: e.robot()["charge"]["fault"] == "CHARGE_NOT_CONFIRMED", 5)
     stop = threading.Event()
+    amps = [0.0]
 
     def feed():
         while not stop.is_set():
-            e.fb.publish(String(data=json.dumps({"contact": True, "charging": True, "current_a": 20.0})))
+            e.fb.publish(String(data=json.dumps({"contact": True, "charging": True, "current_a": amps[0]})))
             stop.wait(0.5)
     t = threading.Thread(target=feed, daemon=True)
     t.start()
+    end = time.monotonic() + 5
+    seen = set()
+    while time.monotonic() < end:
+        seen.add(e.robot().get("state"))
+        time.sleep(0.3)
+    e.check("charging=true ama 0 A: sarj sayilmadi", "charging" not in seen, seen)
+    amps[0] = 20.0
     e.until("olcum gelince sarj oluyor", lambda: e.robot().get("state") == "charging", 15)
     e.until("alarm kendiliginden kapandi", lambda: "charge_failed" not in e.alarms(), 10)
     stop.set()

@@ -75,7 +75,8 @@ göre yetkili bir uzmanla belirlenmelidir. Bu depo böyle bir uygunluk iddia etm
 
 * **Şarj:** `charge_feedback:=hardware`. Sürücü `charger/feedback` (`std_msgs/String`, JSON) yayınlar:
   `{"contact": true, "charging": true, "current_a": 20.0, "voltage_v": 52.1}`; en az 1 Hz. 2 s'den eski
-  ölçüm yok sayılır, tahmine dönülmez.
+  ölçüm yok sayılır, tahmine dönülmez. **`current_a` zorunludur** (pile giren akım artı işaretli):
+  `charging: true` gelse bile akım yoksa ya da `charge_min_current` (0,5 A) altındaysa şarj sayılmaz.
 * **Pil:** robot_agent pili simüle eder. BMS ölçümü için bir abone eklenmelidir (**henüz yok**).
 * **Yük:** yük sensörü arayüzü yok; `loaded` bilgisi görev adımından gelir.
 

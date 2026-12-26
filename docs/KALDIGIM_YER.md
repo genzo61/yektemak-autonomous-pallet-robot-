@@ -1,6 +1,6 @@
 # Kaldığım yer (26 Aralık 2026)
 
-Dal `fix/autonomy-safety-and-fleet-reliability`. Commit atıldı (8 commit, konu konu); **push ve PR yapılmadı**.
+Dal `fix/autonomy-safety-and-fleet-reliability`. Commit'ler konu konu atıldı; **push ve PR yapılmadı**.
 
 * Ne bulundu, ne değişti, hangi dosyalar: [`AUTONOMY_SAFETY_REPORT.md`](AUTONOMY_SAFETY_REPORT.md)
 * Önce / sonra test sonuçları: [`REGRESSION_TEST_RESULTS.md`](REGRESSION_TEST_RESULTS.md)
@@ -27,6 +27,7 @@ fiziksel acil durdurma doğrulanmadı.
 | Yüksek | Web panelinde "yeniden başlat" düğmesi yok (`POST /api/v2/restart`). Panel ayrı repoda, dokunulmadı |
 | Yüksek | Pil simüle; BMS girişi yok. Donanımsal acil durdurma devresi yok |
 | Yüksek | %15 kritik eşik V3 için düşük olabilir: simülasyon varsayımıyla boş robotu yaklaşık 40 m taşır, uzak rampalar 50 m kadar ötede. Robot orada durup operatör çağırır. Tüketim ölçülünce eşik yeniden seçilmeli |
+| Orta | Pili taşımaya ve dönüşe yetmeyen robota düşen sipariş beklemez, `ENERGY_INSUFFICIENT` ile başarısız olur ve yeniden verilmelidir. Filonun siparişi şarj bitene kadar bekletmesi daha iyi olur |
 | Orta | Filo 3000 kg'a kadar siparişi kabul ediyor; `payload_kg` onaylı çalışma yüküne inmeli |
 | Orta | Palet robotunun (`small`) zincirinde `command_mux` yok |
 | Orta | Ara sıra takılma: karma saha, kapalı depo ve V3'te görüldü, hepsinden kendiliğinden çıktı. Nedeni incelenmedi |
