@@ -9,12 +9,17 @@ battery_decision: robotun filodan bagimsiz pil kurali. Filo dusuk pilde robotu s
 filo baglantisi koparsa ya da filo gec kalirsa robot kendisi korunur:
   * pil kritikse yeni gorev kabul edilmez,
   * yuk henuz alinmadiysa gorev birakilir (filo baska robota verir),
-  * yuk alindiysa teslim edilir (yuk yolda birakilmaz), sonra sarja gidilir.
+  * yuk alindiysa teslim edilir (yuk yolda birakilmaz), sonra sarja gidilir; kalan enerji birakma
+    noktasina yetmiyorsa robot oldugu yerde guvenli durur ve operator cagrilir (loaded_decision).
+
+task_admission: kritik pilde TASIMA reddedilir, robotun KENDI sarj istasyonuna donus ise enerji
+yetiyorsa kabul edilir. Yetki hedef pozuna bakilarak dogrulanir (is_home_charge); mesajdaki
+'source' / 'purpose' alani tek basina hareket izni vermez.
 """
 
 import math
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 
 
 @dataclass
@@ -60,6 +65,9 @@ def target_in_robot(robot: Tuple[float, float, float], target: Tuple[float, floa
 class BatteryConfig:
     critical: float = 15.0       # %: yeni gorev yok, alinmamis gorev birakilir
     resume: float = 40.0         # %: kritikten sonra tekrar gorev almak icin en az bu kadar sarj
+    reserve: float = 2.0         # %: varista kalmasi gereken en az pil
+    path_factor: float = 1.3     # gercek yol / kus ucusu mesafe payi
+    loaded_factor: float = 1.4   # yukluyken metre basina tuketim carpani
 
 
 def battery_decision(battery: float, has_task: bool, picked: bool, charging_lock: bool,
@@ -74,3 +82,57 @@ def battery_decision(battery: float, has_task: bool, picked: bool, charging_lock
     if not has_task:
         return "refuse"
     return "finish" if picked else "abort"
+
+
+def energy_needed(distance: float, per_meter: float, loaded: bool = False,
+                  cfg: BatteryConfig = BatteryConfig()) -> float:
+    """Kus ucusu distance (m) icin tahmini pil (%), yol payi dahil, yedek haric."""
+    return distance * cfg.path_factor * per_meter * (cfg.loaded_factor if loaded else 1.0)
+
+
+def energy_ok(battery: float, distance: float, per_meter: float, loaded: bool = False,
+              cfg: BatteryConfig = BatteryConfig()) -> bool:
+    if not (math.isfinite(battery) and math.isfinite(distance)):
+        return False
+    return battery - energy_needed(distance, per_meter, loaded, cfg) >= cfg.reserve
+
+
+def is_home_charge(task: dict, home, pos_tol: float = 0.10, yaw_tol: float = 0.10) -> bool:
+    """Gorev, robotun kendi yetkili sarj istasyonuna donus mu? Hedef POZU robotun kendi ayarindaki
+    home ile karsilastirilir; gorevi kimin verdigine bakilmaz."""
+    if task.get("kind") != "goto":
+        return False
+    try:
+        x, y, yaw = (float(v) for v in task["pose"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not all(math.isfinite(v) for v in (x, y, yaw)):
+        return False
+    dyaw = math.atan2(math.sin(yaw - home[2]), math.cos(yaw - home[2]))
+    return math.hypot(x - home[0], y - home[1]) <= pos_tol and abs(dyaw) <= yaw_tol
+
+
+def task_admission(task: dict, battery: float, charge_lock: bool, home, distance_home: float,
+                   per_meter: float, loaded: bool = False,
+                   cfg: BatteryConfig = BatteryConfig()) -> Tuple[Optional[str], str]:
+    """Yeni gorev kabul edilsin mi: (None, "") ya da (hata kodu, aciklama)."""
+    if is_home_charge(task, home):
+        if energy_ok(battery, distance_home, per_meter, loaded, cfg):
+            return None, ""
+        need = energy_needed(distance_home, per_meter, loaded, cfg) + cfg.reserve
+        return "ENERGY_INSUFFICIENT", (f"enerji sarj istasyonuna yetmiyor (%{battery:.0f}, gereken "
+                                       f"%{need:.0f}): robot yerinde duruyor, operator gerekli")
+    if task.get("purpose") == "charge":
+        return "CHARGE_TARGET_UNAUTHORIZED", "sarj gorevinin hedefi bu robotun yetkili istasyonu degil"
+    if battery_decision(battery, False, False, charge_lock, cfg) == "refuse":
+        return "BATTERY_CRITICAL", f"pil kritik (%{battery:.0f}), gorev alinmadi"
+    return None, ""
+
+
+def loaded_decision(battery: float, distance_drop: float, per_meter: float, charge_lock: bool,
+                    cfg: BatteryConfig = BatteryConfig()) -> str:
+    """Yuk robottayken: ok | finish (teslim et, sonra sarj) | hold (enerji yetmez: guvenli dur)."""
+    d = battery_decision(battery, True, True, charge_lock, cfg)
+    if d != "ok" and not energy_ok(battery, distance_drop, per_meter, True, cfg):
+        return "hold"
+    return d
