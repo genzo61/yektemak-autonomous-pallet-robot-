@@ -482,6 +482,20 @@ class FleetService:
                 self.after_estop()
             return 200, {"estop": {r.name: r.estop for r in self.core.robots.values()}}, {}
 
+    def restart(self, principal, body):
+        """Acil durdurma kaldirildiktan sonra yeniden baslatma izni (ayri operator eylemi)."""
+        robot = (body or {}).get("robot")
+        if not isinstance(robot, str) or not robot:
+            return error(422, "INVALID_FIELD", "robot (ad ya da 'all') zorunlu", "robot")
+        with self.lock:
+            done, rej = self.core.authorize_restart(robot, by=principal.name)
+            if rej:
+                return rejection(rej)
+            if self.after_estop:
+                self.after_estop()
+            return 200, {"authorized": done, "restart_required": {
+                r.name: r.restart_required for r in self.core.robots.values()}}, {}
+
     # ------------------------------------------------------------------ yonetim
     def set_dispatch(self, principal, body):
         on = (body or {}).get("on")

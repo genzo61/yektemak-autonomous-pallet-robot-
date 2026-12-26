@@ -12,7 +12,9 @@ Sorumluluklar
   (once yuklu olan, sonra gorevi eski olan) devam eder, digeri yol verir.
 * Otomatik uretim modu: mal kabul -> depo -> uretim hatti -> sevkiyat akisini
   kendiliginden gorevlere cevirir; sevk edilen paletler yeni "tir" ile mal kabule doner.
-* Batarya: dusuk bataryali robota gorev verilmez, sarja gonderilir.
+* Batarya: dusuk bataryali robota gorev verilmez, kendi sarj istasyonuna gonderilir. Basarisiz donus
+  sinirli sayida ve aralikli denenir (charge_max_attempts), sonra operator alarmi acik kalir.
+* Acil durdurma: kaldirildiktan sonra robot, operatorun ayri 'yeniden baslatma izni'ni bekler.
 """
 
 import contextlib
@@ -43,6 +45,7 @@ REJECT_STATUS = {
     "PICK_EMPTY": 409, "DROP_OCCUPIED": 409, "STATION_RESERVED": 409, "PALLET_MISMATCH": 409,
     "OVERWEIGHT": 409, "DUPLICATE_EXTERNAL_REF": 409, "MODE_CONFLICT": 409,
     "ORDER_FINISHED": 409, "ROBOT_STILL_LOADED": 409, "ALARM_RESOLVED": 409, "NOT_FOUND": 404,
+    "ESTOP_ACTIVE": 409, "ROBOT_OFFLINE": 409,
     "LOAD_MISMATCH": 422, "LOAD_TYPE_UNSUPPORTED": 422,
 }
 
@@ -53,7 +56,11 @@ DEFAULT_LOAD = "pallet"
 
 # Gorev hata kodlari (serbest metin yerine)
 FAILURE_CODES = ("PICK_FAILED", "DROP_FAILED", "NAV_FAILED", "CANCELLED_BY_OPERATOR",
-                 "CANCELLED_BY_ERP", "ROBOT_LOST", "FLEET_RESTART", "UNKNOWN")
+                 "CANCELLED_BY_ERP", "ROBOT_LOST", "FLEET_RESTART", "UNKNOWN",
+                 "BATTERY_CRITICAL", "ENERGY_INSUFFICIENT", "CHARGE_TARGET_UNAUTHORIZED",
+                 "DOCK_FAILED", "CHARGE_NOT_CONFIRMED")
+# Tekrar denemenin anlami olmayan sarj hatalari: enerji kendiliginden artmaz, hedef ayari yanlis
+CHARGE_FATAL = ("ENERGY_INSUFFICIENT", "CHARGE_TARGET_UNAUTHORIZED")
 
 
 def _uow(fn):
@@ -184,6 +191,11 @@ class Robot:
     autopilot: dict | None = None   # Pixhawk modu / arm / EKF (autopilot:=ardupilot)
     payload_kg: float | None = None  # robot profilinden; None = sinirsiz
     load_types: list = field(default_factory=lambda: [DEFAULT_LOAD])  # tasiyabildigi yuk tipleri
+    restart_required: bool = False   # acil durdurma kalkti, yeniden baslatma izni bekleniyor
+    charge_lock: bool = False        # ajanin kendi pil kilidi (kritik pil -> resume'a kadar gorev yok)
+    charge: dict | None = None       # {docked, contact, charging, source: simulated|hardware, fault}
+    profile: str | None = None       # robot modeli (small, port_large, movera_cart ...)
+    dims: dict | None = None         # {robot_length, robot_width, load_length, load_width} (m)
 
 
 @dataclass
@@ -196,6 +208,10 @@ class FleetConfig:
     traffic_hold_dist: float = 2.4    # bu mesafenin altinda dusuk oncelikli robot durur (m)
     traffic_release_dist: float = 3.2 # bu mesafeyi gecince devam eder (m)
     traffic_max_hold: float = 25.0    # kilitlenmeye karsi en uzun bekletme (s)
+    traffic_margin: float = 0.5       # olculeri bilinen iki robotun dis cemberleri arasi en az pay (m)
+    charge_max_attempts: int = 3      # ust uste basarisiz sarja donus siniri
+    charge_retry_delay: float = 30.0  # basarisiz donusten sonra bekleme (s)
+    charger_clearance: float = 1.5    # baska robot sarj noktasina bu kadar yakinsa istasyon dolu (m)
     traffic_cooldown: float = 15.0    # zaman asimindan sonra ayni cift tekrar bekletilmez (s)
 
 
@@ -206,7 +222,8 @@ class FleetCore:
                  config: FleetConfig = FleetConfig(), clock=time.time, wall_clock=time.time,
                  capacities: dict[str, float] | None = None, mode: str = "manual",
                  store=None, resume_dispatch_on_restore: bool = False, resume_timeout: float = 60.0,
-                 load_types: dict[str, list[str]] | None = None):
+                 load_types: dict[str, list[str]] | None = None,
+                 dims: dict[str, dict] | None = None, profiles: dict[str, str] | None = None):
         # Kalicilik (opsiyonel): store yoksa bugunku gibi bellekte calisir
         self.store = store
         self._depth = 0
@@ -233,7 +250,8 @@ class FleetCore:
                     self.pallets[pallet] = Pallet(pallet)
                     self._put_pallet(pallet, st)
         self.robots = {n: Robot(n, home, payload_kg=(capacities or {}).get(n),
-                                load_types=list((load_types or {}).get(n) or [DEFAULT_LOAD]))
+                                load_types=list((load_types or {}).get(n) or [DEFAULT_LOAD]),
+                                profile=(profiles or {}).get(n), dims=(dims or {}).get(n))
                        for n, home in robots.items()}
         for r in self.robots.values():
             bad = [x for x in r.load_types if x not in LOAD_TYPES]
@@ -264,6 +282,10 @@ class FleetCore:
         self.cooldown: dict[tuple, float] = {}
         self.estop_state: dict[str, bool] = {}   # komut edilen e-stop (kalici, restart kaldirmaz)
         self.estop_changes: list[tuple] = []     # (robot, True/False) ajanlara (latched) gidecek
+        self.restart_pending: dict[str, bool] = {}   # e-stop kalkti, izin verilmedi (kalici)
+        self.restart_changes: list[str] = []     # yeniden baslatma izni gidecek robotlar (saklanmaz)
+        self._relock: set[str] = set()           # kilidini kaybetmis ajana e-stop yeniden gonderildi
+        self.charge_attempts: dict[str, dict] = {}   # robot -> {"n": basarisiz donus, "next": saat}
         self.dispatch_enabled = True
         self.dispatch_paused_reason: str | None = None
         self.restored = False
@@ -321,18 +343,25 @@ class FleetCore:
             return a, Rejection("ALARM_RESOLVED", "alarm zaten cozulmus")
         a.resolved, a.resolution, a.by = self.clock(), resolution or "onaylandi", by
         a.resolved_at = self.wall_clock()
+        if a.kind == "charge_failed" and a.robot:
+            self.charge_attempts.pop(a.robot, None)      # operator bakti: yeniden denenebilir
         self.log(f"Alarm {a.id} cozuldu: {a.resolution}" + (f" ({by})" if by else ""), robot=a.robot)
         self._emit("alarm.resolved", alarm=asdict(a))
         return a, None
 
     @_uow
-    def raise_alarm_once(self, kind, subject, message, level="error"):
+    def raise_alarm_once(self, kind, subject, message, level="error", robot=None, task_id=None):
         """Ayni (tur, konu) icin acik alarm varsa yenisini acma (ornek: webhook kesintisi
         sirasinda her dead olay icin ayri alarm -> alarm olayi -> dead dongusunu onler)."""
         for a in self.open_alarms():
             if a.kind == kind and a.subject == subject:
                 return a
-        return self.raise_alarm(kind, message, level, subject=subject)
+        return self.raise_alarm(kind, message, level, robot=robot, task_id=task_id, subject=subject)
+
+    def _clear_alarms(self, robot, kinds, resolution):
+        for a in self.open_alarms():
+            if a.robot == robot and a.kind in kinds:
+                self.resolve_alarm(a.id, resolution, "sistem")
 
     def open_alarms(self):
         return [a for a in self.alarms.values() if a.resolved is None]
@@ -529,9 +558,55 @@ class FleetCore:
             self.estop_state[r] = on
             self.robots[r].estop = on
             self.estop_changes.append((r, on))
+            if on:
+                self.restart_pending[r] = True
+                if r in self.restart_changes:
+                    self.restart_changes.remove(r)
+            self.robots[r].restart_required = bool(self.restart_pending.get(r))
         self.log(f"ACIL DURDURMA {'AKTIF' if on else 'kaldirildi'}: {', '.join(targets)}"
-                 + (f" ({by})" if by else ""), "error" if on else "info")
+                 + (f" ({by})" if by else "")
+                 + ("" if on else "; hareket icin yeniden baslatma izni gerekli"), "error" if on else "warn")
         return None
+
+    @_uow
+    def authorize_restart(self, robot, by=None):
+        """Acil durdurma kaldirildiktan sonra harekete acik izin: (izin verilen robotlar, ret).
+        'all': acil durdurmasi suren ya da bagli olmayan robotlar atlanir. Izin saklanmaz: robot
+        bagli degilse reddedilir (sonradan baglanip habersizce harekete gecmesin)."""
+        single = robot not in (None, "all")
+        targets = [robot] if single else list(self.robots)
+        if single and robot not in self.robots:
+            return [], Rejection("UNKNOWN_ROBOT", f"bilinmeyen robot: {robot}", "robot")
+        done = []
+        for name in targets:
+            r = self.robots[name]
+            if r.estop or self.estop_state.get(name):
+                if single:
+                    return [], Rejection("ESTOP_ACTIVE", f"{name}: once acil durdurma kaldirilmali", "robot")
+                continue
+            if not r.restart_required and not self.restart_pending.get(name):
+                continue
+            if r.state == "offline":
+                if single:
+                    return [], Rejection("ROBOT_OFFLINE", f"{name} bagli degil, izin iletilemez", "robot")
+                continue
+            self.restart_pending[name] = False
+            r.restart_required = False
+            self.restart_changes.append(name)
+            done.append(name)
+        if done:
+            self.log(f"YENIDEN BASLATMA izni: {', '.join(done)}" + (f" ({by})" if by else ""), "warn")
+        return done, None
+
+    def restart_undelivered(self):
+        """Kopru yokken verilmis izinler iletilemez: kilit geri konur."""
+        while self.restart_changes:
+            name = self.restart_changes.pop()
+            self.restart_pending[name] = self.robots[name].restart_required = True
+
+    @staticmethod
+    def _movable(r: Robot):
+        return not r.estop and not r.restart_required
 
     @_uow
     def set_dispatch(self, on, by=None):
@@ -644,8 +719,8 @@ class FleetCore:
     # ------------------------------------------------------------------ atama
     def robot_available(self, r: Robot):
         """Tasima gorevi alabilir mi? Palet tutan (kurtarma bekleyen) robot alamaz."""
-        return (r.state in ("idle", "charging") and not r.task_id and not r.estop
-                and not r.loaded and not self.robot_pallets(r.name)
+        return (r.state in ("idle", "charging") and not r.task_id and self._movable(r)
+                and not r.charge_lock and not r.loaded and not self.robot_pallets(r.name)
                 and (r.battery >= self.cfg.battery_ok if r.state == "charging"
                      else r.battery >= self.cfg.battery_low))
 
@@ -677,7 +752,7 @@ class FleetCore:
         for t in self.queued_in_dispatch_order():
             if t.kind == "goto":
                 r = self.robots[t.requested_robot]
-                if r.state in ("idle", "charging") and not r.task_id and not r.estop:
+                if r.state in ("idle", "charging") and not r.task_id and self._movable(r):
                     out.append(self._assign(t, r))
                 continue
             weight = self.pallet_weight(t.pallet_id)
@@ -706,6 +781,9 @@ class FleetCore:
         else:
             s = self.stations[t.target]
             msg.update(target=s.name, pose=[s.x, s.y, s.yaw])
+            if self._is_charge(t):
+                # Bilgi amacli: ajan yetkiyi hedef pozunu kendi 'home' ayariyla karsilastirarak dogrular
+                msg["purpose"] = "charge"
         self.outbox.append((r.name, msg))
         self.log(f"{t.id} -> {r.name} atandi", robot=r.name)
         self._order_event("order.assigned", t)
@@ -718,12 +796,19 @@ class FleetCore:
         if not r:
             return
         was_offline = r.state == "offline"
+        old_fault = (r.charge or {}).get("fault")
         for k in ("state", "step", "battery", "x", "y", "yaw", "loaded", "pallet", "estop", "gnss",
-                  "autopilot"):
+                  "autopilot", "restart_required", "charge_lock", "charge"):
             if k in s:
                 setattr(r, k, s[k])
         if self.estop_state.get(r.name):
             r.estop = True     # komut edilen e-stop ajan bildirimiyle kalkmaz
+        self._sync_restart_lock(r, s)
+        fault = r.charge.get("fault") if isinstance(r.charge, dict) else None
+        if fault and fault != old_fault and not r.task_id:
+            # gorev disi sarj hatasi (kendiliginden donus, temas kaybi); gorevdeyken sonuc mesaji gelir
+            self.raise_alarm_once("charge_failed", r.name, f"{r.name}: sarj hatasi [{fault}], operator gerekli",
+                                  robot=r.name)
         r.last_seen = self.clock()
         if was_offline:
             self.log(f"{r.name} baglandi", robot=r.name)
@@ -735,6 +820,23 @@ class FleetCore:
         if (t and t.kind == "transport" and t.state in ("running", "cancelling")
                 and not t.picked and s.get("loaded") is True):
             self._mark_picked(t, s.get("pallet"))
+
+    def _sync_restart_lock(self, r, s):
+        """Filo izin beklerken ajan kilidi bilmiyorsa (yeniden baslamis) e-stop'u yeniden uygula:
+        once True, ajan True bildirince False. Boylece ajan yine izin bekler duruma gelir."""
+        if not self.restart_pending.get(r.name):
+            self._relock.discard(r.name)
+            return
+        r.restart_required = True
+        if self.estop_state.get(r.name) or "restart_required" not in s:
+            return
+        if r.name in self._relock:
+            if s.get("estop"):
+                self._relock.discard(r.name)
+                self.estop_changes.append((r.name, False))
+        elif not s["restart_required"]:
+            self._relock.add(r.name)
+            self.estop_changes.append((r.name, True))
 
     def _mark_picked(self, t, pallet=None):
         t.picked = True
@@ -777,6 +879,9 @@ class FleetCore:
                 self.stats["done"] += 1
                 if r:
                     r.tasks_done += 1
+            elif r and self._is_charge(t):
+                self.charge_attempts.pop(r.name, None)
+                self._clear_alarms(r.name, ("charge_failed", "charger_blocked"), "sarj basladi")
             self._close(t, "done", msg)
             self.log(f"{t.id} tamamlandi", robot=t.robot)
             self._order_event("order.delivered", t)
@@ -792,6 +897,8 @@ class FleetCore:
         self.log(f"{t.id} {'iptal edildi' if cancelled else 'BASARISIZ'} [{t.failure_code}]"
                  + (f": {msg}" if msg else ""), "warn" if cancelled else "error", robot=t.robot)
         self._order_event("order.cancelled" if cancelled else "order.failed", t)
+        if r and self._is_charge(t):
+            self._charge_failed(r, t, cancelled, msg)
         if t.kind == "transport" and t.picked and t.pallet_id:
             # Palet robotta kaldi: operator kurtarmali (relocate) ya da robot bosaltilmali
             self.raise_alarm("pallet_recovery",
@@ -852,15 +959,37 @@ class FleetCore:
             self.hold_changes.append((robot, False))
             self.log(f"Trafik: {robot} yoluna devam ediyor", robot=robot)
 
+    @staticmethod
+    def _radius(r: Robot):
+        """Robotun (yukluyse yuk dahil) donerken supurdugu dis cemberin yaricapi; olcu yoksa None."""
+        d = r.dims
+        if not d:
+            return None
+        length, width = d["robot_length"], d["robot_width"]
+        if r.loaded:
+            length, width = max(length, d["load_length"]), max(width, d["load_width"])
+        return math.hypot(length, width) / 2.0
+
+    def hold_distance(self, a: Robot, b: Robot):
+        """Merkezler arasi bekletme mesafesi. Sabit esik buyuk robotta govdeler degdikten sonra
+        devreye giriyordu; olculer biliniyorsa dis cemberler + pay altina inmez."""
+        ra, rb = self._radius(a), self._radius(b)
+        if ra is None or rb is None:
+            return self.cfg.traffic_hold_dist
+        return max(self.cfg.traffic_hold_dist, ra + rb + self.cfg.traffic_margin)
+
     def _traffic(self):
         now = self.clock()
-        movers = [r for r in self.robots.values() if r.state == "busy" and not r.estop]
+        movers = [r for r in self.robots.values() if r.state == "busy" and self._movable(r)]
         # Birakma kosullari
         for name, h in list(self.holds.items()):
             r, by = self.robots[name], self.robots.get(h["by"])
             d = math.hypot(r.x - by.x, r.y - by.y) if by else 1e9
             timeout = now - h["since"] > self.cfg.traffic_max_hold
-            if (d > self.cfg.traffic_release_dist or not by or by.state != "busy" or by.estop
+            release = self.cfg.traffic_release_dist
+            if by:
+                release += self.hold_distance(r, by) - self.cfg.traffic_hold_dist
+            if (d > release or not by or by.state != "busy" or not self._movable(by)
                     or r.state != "busy" or timeout):
                 if timeout:
                     self.cooldown[tuple(sorted((name, h["by"])))] = now + self.cfg.traffic_cooldown
@@ -873,17 +1002,62 @@ class FleetCore:
                     continue
                 if self.cooldown.get(tuple(sorted((a.name, b.name))), 0) > now:
                     continue
-                if math.hypot(a.x - b.x, a.y - b.y) < self.cfg.traffic_hold_dist:
+                if math.hypot(a.x - b.x, a.y - b.y) < self.hold_distance(a, b):
                     win, lose = (a, b) if self._priority(a) >= self._priority(b) else (b, a)
                     self._set_hold(lose.name, win.name)
 
+    def _is_charge(self, t):
+        """Robotun KENDI sarj istasyonuna donus gorevi mi?"""
+        r = self.robots.get(t.robot or t.requested_robot or "")
+        return t.kind == "goto" and r is not None and t.target == r.home
+
+    def _charge_failed(self, r, t, cancelled, msg):
+        """Basarisiz / iptal edilen sarja donus: say, beklet, gerekiyorsa operatoru cagir."""
+        a = self.charge_attempts.setdefault(r.name, {"n": 0, "next": 0.0})
+        a["n"] = self.cfg.charge_max_attempts if t.failure_code in CHARGE_FATAL else a["n"] + 1
+        a["next"] = self.clock() + self.cfg.charge_retry_delay
+        if cancelled:
+            return
+        if t.failure_code != "NAV_FAILED" or a["n"] >= self.cfg.charge_max_attempts:
+            self.raise_alarm_once("charge_failed", r.name, f"{r.name} sarj olamadi [{t.failure_code}]: {msg}",
+                                  robot=r.name, task_id=t.id)
+
+    def charger_blocker(self, r):
+        """r'nin sarj istasyonunu isgal eden baska robot (yoksa None)."""
+        s = self.stations.get(r.home)
+        return s and next((o.name for o in self.robots.values() if o is not r and o.last_seen > 0
+                           and math.hypot(o.x - s.x, o.y - s.y) < self.cfg.charger_clearance), None)
+
     def _battery_policy(self):
+        now = self.clock()
         for r in self.robots.values():
-            if (r.state == "idle" and not r.task_id and r.battery < self.cfg.battery_low
-                    and not any(t.state in ("queued", "assigned", "running") and t.kind == "goto"
-                                and t.requested_robot == r.name for t in self.tasks.values())):
-                self.log(f"{r.name} bataryasi dusuk (%{r.battery:.0f}), sarja gidiyor", "warn", robot=r.name)
-                self.create_goto(r.name, r.home, source="system")
+            if r.state == "charging":
+                self.charge_attempts.pop(r.name, None)
+                self._clear_alarms(r.name, ("charge_failed", "charger_blocked"), "sarj basladi")
+                continue
+            if r.state != "idle" or r.task_id or not self._movable(r):
+                continue
+            if r.battery >= self.cfg.battery_low and not r.charge_lock:
+                continue
+            if any(t.state in OPEN_STATES and t.kind == "goto" and t.requested_robot == r.name
+                   for t in self.tasks.values()):
+                continue
+            if r.loaded or self.robot_pallets(r.name):
+                # Yuklu robot kendiliginden sarja yollanmaz: yuk once operatorce kurtarilmali
+                self.raise_alarm_once("battery_loaded", r.name, f"{r.name} yuklu ve bataryasi dusuk "
+                                      f"(%{r.battery:.0f}): yuku kurtarin, sonra sarja gonderin", robot=r.name)
+                continue
+            a = self.charge_attempts.get(r.name, {"n": 0, "next": 0.0})
+            if a["n"] >= self.cfg.charge_max_attempts or now < a["next"]:
+                continue         # sinir doldu: alarm acik, operator cozunce sayac sifirlanir
+            other = self.charger_blocker(r)
+            if other:
+                self.raise_alarm_once("charger_blocked", r.name, f"{r.name} sarja gidemiyor: {r.home} istasyonunda "
+                                      f"{other} var", level="warn", robot=r.name)
+                continue
+            self._clear_alarms(r.name, ("charger_blocked",), "istasyon bosaldi")
+            self.log(f"{r.name} bataryasi dusuk (%{r.battery:.0f}), sarja gidiyor", "warn", robot=r.name)
+            self.create_goto(r.name, r.home, source="system")
 
     def _open_tasks(self):
         return [t for t in self.tasks.values() if t.state in OPEN_STATES]
@@ -913,7 +1087,7 @@ class FleetCore:
                 self._move_pallet(pid, f"station:{dst.name}", reason="auto_ship")
                 self.stats["shipped"] += 1
         busy_robots = len(self._open_tasks())
-        usable = sum(1 for r in self.robots.values() if r.state != "offline" and not r.estop)
+        usable = sum(1 for r in self.robots.values() if r.state != "offline" and self._movable(r))
         if busy_robots >= usable:
             return
         # Oncelik: uretimden sevkiyata > depodan uretime > mal kabulden depoya
@@ -934,7 +1108,7 @@ class FleetCore:
     def _meta(self):
         return {"next_task_id": self._next_id, "next_alarm_id": self._next_alarm,
                 "stats": dict(self.stats), "mode": self.mode, "auto": self.auto,
-                "estop": dict(self.estop_state)}
+                "estop": dict(self.estop_state), "restart": dict(self.restart_pending)}
 
     def _changed(self, kind, key, data, ignore=()):
         fp = json.dumps({k: v for k, v in data.items() if k not in ignore}, sort_keys=True, default=str)
@@ -1031,6 +1205,11 @@ class FleetCore:
             for r, on in self.estop_state.items():
                 self.robots[r].estop = on
                 self.estop_changes.append((r, on))
+            # Eski kayitta "restart" yok: etkin e-stop kalkinca izin yine istenir
+            pending = {**self.estop_state, **(m.get("restart") or {})}
+            self.restart_pending = {r: bool(v) for r, v in pending.items() if r in self.robots}
+            for r, on in self.restart_pending.items():
+                self.robots[r].restart_required = on
             # Paletler: tek dogru kaynak defter; istasyonlar ondan kurulur
             for st in self.stations.values():
                 st.pallet = None
@@ -1168,6 +1347,7 @@ class FleetCore:
             "dispatch_enabled": self.dispatch_enabled,
             "dispatch_paused_reason": self.dispatch_paused_reason,
             "estop": {r: bool(self.estop_state.get(r, False)) for r in self.robots},
+            "restart_required": {r.name: bool(r.restart_required) for r in self.robots.values()},
             "alarms": [asdict(a) for a in self.alarms.values()
                        if a.resolved is None or a.id in recent_alarms],
             "pallets": [asdict(p) for p in self.pallets.values()],

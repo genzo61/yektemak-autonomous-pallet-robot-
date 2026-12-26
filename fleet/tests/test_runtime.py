@@ -140,6 +140,37 @@ def test_bridge_roundtrip_order_to_agent(fleet):
         assert r.status_code == 200
         recv_until(br, lambda m: m["type"] == "estop" and m["on"] is True)
 
+        # kaldirma tek basina 'restart' gondermez; izin ayri istekle kopruye gider
+        def post(path, body):
+            return httpx.post(f"http://{base}/api/v2/{path}", headers={"Authorization": f"Bearer {KEY}"}, json=body)
+
+        assert post("restart", {"robot": "robot1"}).status_code == 409
+        assert post("estop", {"robot": "robot1", "on": False}).status_code == 200
+        # filo saati ilerlesin, robot bagli gorunsun
+        status = {"robot": "robot1", "state": "idle", "x": 0.5, "y": 1.5, "battery": 100.0}
+
+        def beat(k):
+            for n in range(5):
+                now = t + k + 0.2 * n
+                br.send(json.dumps({"type": "clock", "t": now}))
+                br.send(json.dumps({"type": "robot_status", "t": now, "data": status}))
+                time.sleep(0.12)
+
+        beat(1.0)
+        after = []
+        recv_until(
+            br, lambda m: after.append(m["type"]) or (m["type"] == "state" and m["data"]["restart_required"]["robot1"])
+        )
+        assert "restart" not in after
+        assert post("restart", {"robot": "robot1"}).status_code == 200
+        assert recv_until(br, lambda m: m["type"] == "restart")["robot"] == "robot1"
+        beat(3.0)
+        state = recv_until(br, lambda m: m["type"] == "state" and not m["data"]["restart_required"]["robot1"])
+        # REST ve canli kanal ayni robot olculerini verir
+        rest = httpx.get(f"http://{base}/api/v2/robots", headers={"Authorization": f"Bearer {KEY}"}).json()["items"][0]
+        live_robot = state["data"]["robots"][0]
+        assert rest["dims"] == live_robot["dims"] == state["data"]["profiles"][rest["profile"]]
+
         # simulasyon komutu kopruye gider
         r = httpx.post(
             f"http://{base}/api/v2/sim/base_station", headers={"Authorization": f"Bearer {KEY}"}, json={"down": True}

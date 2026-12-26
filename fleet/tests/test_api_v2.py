@@ -102,6 +102,7 @@ def test_401_without_or_with_wrong_key(api):
 
 @pytest.mark.parametrize("method,path,body,erp,operator,admin,technician,viewer", [
     ("POST", "/api/v2/estop", {"on": False}, 403, 200, 200, 403, 403),
+    ("POST", "/api/v2/restart", {"robot": "all"}, 403, 200, 200, 403, 403),
     ("POST", "/api/v2/admin/dispatch", {"on": True}, 403, 200, 200, 403, 403),
     ("GET", "/api/v2/alarms", None, 403, 200, 200, 200, 200),
     ("POST", "/api/v2/admin/mode", {"mode": "manual"}, 403, 403, 200, 403, 403),
@@ -264,6 +265,23 @@ def test_stations_pallets_robots(api):
     assert api.req("GET", "/api/v2/pallets/yok")[0] == 404
     s, b, _ = api.req("GET", "/api/v2/robots")
     assert {r["name"] for r in b["items"]} == {"robot1", "robot2"}
+
+
+def test_restart_permission(api):
+    def post(path, body):
+        s, b, _ = api.req("POST", f"/api/v2/{path}", body, role="operator")
+        return s, b
+
+    post("estop", {"robot": "robot1", "on": True})
+    s, b = post("restart", {"robot": "robot1"})
+    assert s == 409 and b["error"]["code"] == "ESTOP_ACTIVE"
+    post("estop", {"robot": "robot1", "on": False})
+    robots = {r["name"]: r for r in api.req("GET", "/api/v2/robots")[1]["items"]}
+    assert robots["robot1"]["restart_required"] is True and robots["robot2"]["restart_required"] is False
+    s, b = post("restart", {"robot": "robot1"})
+    assert s == 200 and b["authorized"] == ["robot1"] and b["restart_required"]["robot1"] is False
+    assert post("restart", {"robot": "robot1"})[1]["authorized"] == []
+    assert post("restart", {})[0] == 422 and post("restart", {"robot": "r9"})[0] == 422
 
 
 def test_estop_relocate_alarms(api):

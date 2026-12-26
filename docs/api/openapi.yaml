@@ -682,7 +682,8 @@ paths:
       tags:
       - operator
       summary: Acil durdurma (robot bazli ya da tum filo)
-      description: Izin `fleet.control`. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.
+      description: 'Izin `fleet.control`. Durum kalicidir; yeniden baslatma e-stop''u kaldirmaz. `on: false` hareketi
+        BASLATMAZ: robot `restart_required` olur ve `POST /restart` bekler.'
       operationId: setEstop
       requestBody:
         content:
@@ -711,6 +712,51 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v2/restart:
+    post:
+      tags:
+      - operator
+      summary: Acil durdurma kaldirildiktan sonra yeniden baslatma izni
+      description: Izin `fleet.control`. Acil durdurma suruyorsa 409 ESTOP_ACTIVE, robot bagli degilse 409 ROBOT_OFFLINE.
+        Izin saklanmaz; robot yarim kalan gorevine bu izinden sonra devam eder.
+      operationId: authorizeRestart
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestartRequest'
+        required: true
+      responses:
+        '200':
+          description: Basarili
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestartState'
+        '401':
+          description: Kimlik yok ya da gecersiz
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Yetki yetersiz ya da CSRF
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Gecersiz alan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Durum cakismasi
           content:
             application/json:
               schema:
@@ -2442,6 +2488,44 @@ components:
       - robots
       - demo
       title: BatteryReport
+    ChargeStatus:
+      properties:
+        docked:
+          type: boolean
+          title: Docked
+          description: Sarj noktasina temas toleransi icinde hizalandi (kestirilen poza gore)
+        contact:
+          type: boolean
+          title: Contact
+          description: Sarj temasi var
+        charging:
+          type: boolean
+          title: Charging
+          description: Sarj akimi var
+        source:
+          type: string
+          enum:
+          - simulated
+          - hardware
+          title: Source
+          description: contact / charging tahmin mi, olcum mu
+        fault:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Fault
+          examples:
+          - DOCK_FAILED
+          - CONTACT_LOST
+          - ENERGY_INSUFFICIENT
+      type: object
+      required:
+      - docked
+      - contact
+      - charging
+      - source
+      - fault
+      title: ChargeStatus
     DemandForecast:
       properties:
         history:
@@ -2561,6 +2645,8 @@ components:
           - MODE_CONFLICT
           - ROBOT_STILL_LOADED
           - ALARM_RESOLVED
+          - ESTOP_ACTIVE
+          - ROBOT_OFFLINE
           - SIM_UNAVAILABLE
           - UNAUTHORIZED
           - INVALID_CREDENTIALS
@@ -3555,6 +3641,11 @@ components:
             - ROBOT_LOST
             - FLEET_RESTART
             - UNKNOWN
+            - BATTERY_CRITICAL
+            - ENERGY_INSUFFICIENT
+            - CHARGE_TARGET_UNAUTHORIZED
+            - DOCK_FAILED
+            - CHARGE_NOT_CONFIRMED
           - type: 'null'
           title: Failure Code
         message:
@@ -3656,6 +3747,11 @@ components:
             - ROBOT_LOST
             - FLEET_RESTART
             - UNKNOWN
+            - BATTERY_CRITICAL
+            - ENERGY_INSUFFICIENT
+            - CHARGE_TARGET_UNAUTHORIZED
+            - DOCK_FAILED
+            - CHARGE_NOT_CONFIRMED
           - type: 'null'
           title: Failure Code
         message:
@@ -4019,6 +4115,24 @@ components:
       - title
       - text
       title: Recommendation
+    RestartState:
+      properties:
+        authorized:
+          items:
+            type: string
+          type: array
+          title: Authorized
+          description: Bu istekle izin verilen robotlar
+        restart_required:
+          additionalProperties:
+            type: boolean
+          type: object
+          title: Restart Required
+      type: object
+      required:
+      - authorized
+      - restart_required
+      title: RestartState
     RetrainForecast:
       properties:
         method:
@@ -4145,6 +4259,34 @@ components:
           type: array
           title: Load Types
           description: 'Tasiyabildigi yuk tipleri: pallet (palet robotu), stand (MOVERA Cart yuk sehpasi)'
+        restart_required:
+          type: boolean
+          title: Restart Required
+          description: Acil durdurma kalkti; hareket icin POST /restart ile izin gerekli
+          default: false
+        charge_lock:
+          type: boolean
+          title: Charge Lock
+          description: 'Kritik pil: robot sarj olana kadar tasima almaz'
+          default: false
+        charge:
+          anyOf:
+          - $ref: '#/components/schemas/ChargeStatus'
+          - type: 'null'
+          description: Eski ajanlarda yok (null)
+        profile:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Profile
+          examples:
+          - small
+          - movera_cart
+        dims:
+          anyOf:
+          - $ref: '#/components/schemas/RobotDims'
+          - type: 'null'
+          description: Robot bazli olculer (karma filo)
       type: object
       required:
       - name
@@ -4220,6 +4362,28 @@ components:
       - km
       - cycles
       title: RobotCountersView
+    RobotDims:
+      properties:
+        robot_length:
+          type: number
+          title: Robot Length
+        robot_width:
+          type: number
+          title: Robot Width
+        load_length:
+          type: number
+          title: Load Length
+        load_width:
+          type: number
+          title: Load Width
+      type: object
+      required:
+      - robot_length
+      - robot_width
+      - load_length
+      - load_width
+      title: RobotDims
+      description: Robot modelinden gelen olculer (m); govde ve tasinan yuk ayri.
     RobotList:
       properties:
         items:

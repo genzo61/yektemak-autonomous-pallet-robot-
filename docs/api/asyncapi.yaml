@@ -47,7 +47,7 @@ channels:
       ROS koprusu <-> filo. Kopru -> filo: clock {t, gz_ready}, robot_status, task_result, zone_request,
       command, log ({type, data, t}) ve canli kanallar (robot.plan, fleet.metrics, fleet.perception,
       fleet.light_status). Filo -> kopru: state, locks, agent_task/agent_cancel {robot, data},
-      estop/hold {robot, on}, sim {cmd}, sim_action {data}. Baglanti acilinca filo latched estop/hold/locks
+      estop/hold {robot, on}, restart {robot} (yeniden baslatma izni, saklanmaz), sim {cmd}, sim_action {data}. Baglanti acilinca filo latched estop/hold/locks
       durumunu gonderir. `t` simulasyon saatidir (clock: bridge modunda filo saati).
     messages:
       bridgeMessage: {$ref: '#/components/messages/BridgeMessage'}

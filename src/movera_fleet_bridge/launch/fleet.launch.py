@@ -19,7 +19,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from movera_fleet_bridge.launch_helpers import fleet_actions
-from movera_tasks.robot_profile import agent_params, load_profile, payload_kg, port_world_name
+from movera_tasks.robot_profile import agent_params, load_profile, payload_kg, port_world_name, profile_dims
 
 
 def setup(context):
@@ -39,9 +39,7 @@ def setup(context):
     layout = "corners" if scenario == "port" else "front_rear"
     # Profil -> ajan parametreleri; senaryo yaml'i sonra gelir ve ezebilir
     robot_params = agent_params(profile, layout)
-    dims = {"robot_length": profile["body"]["length"], "robot_width": profile["body"]["width"],
-            "load_length": profile["load"]["length"], "load_width": profile["load"]["width"],
-            "profile": profile["name"], "payload_kg": payload_kg(profile) or 0.0}
+    dims = {**profile_dims(profile), "profile": profile["name"], "payload_kg": payload_kg(profile) or 0.0}
     arg = lambda n: LaunchConfiguration(n).perform(context)  # noqa: E731
     world = port_world_name(profile_name) if scenario == "port" else "factory"
     db_path = arg("db_path") or os.path.join("~", ".local", "share", "movera", f"fleet_{world}.db")

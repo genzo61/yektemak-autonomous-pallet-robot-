@@ -24,6 +24,11 @@ FailureCode = Literal[
     "ROBOT_LOST",
     "FLEET_RESTART",
     "UNKNOWN",
+    "BATTERY_CRITICAL",
+    "ENERGY_INSUFFICIENT",
+    "CHARGE_TARGET_UNAUTHORIZED",
+    "DOCK_FAILED",
+    "CHARGE_NOT_CONFIRMED",
 ]
 ErrorCode = Literal[
     "UNKNOWN_STATION",
@@ -46,6 +51,8 @@ ErrorCode = Literal[
     "MODE_CONFLICT",
     "ROBOT_STILL_LOADED",
     "ALARM_RESOLVED",
+    "ESTOP_ACTIVE",
+    "ROBOT_OFFLINE",
     "SIM_UNAVAILABLE",
     "UNAUTHORIZED",
     "INVALID_CREDENTIALS",
@@ -182,6 +189,23 @@ class OrderList(BaseModel):
 
 
 # ---------------------------------------------------------------------- filo / envanter
+class RobotDims(BaseModel):
+    """Robot modelinden gelen olculer (m); govde ve tasinan yuk ayri."""
+
+    robot_length: float
+    robot_width: float
+    load_length: float
+    load_width: float
+
+
+class ChargeStatus(BaseModel):
+    docked: bool = Field(description="Sarj noktasina temas toleransi icinde hizalandi (kestirilen poza gore)")
+    contact: bool = Field(description="Sarj temasi var")
+    charging: bool = Field(description="Sarj akimi var")
+    source: Literal["simulated", "hardware"] = Field(description="contact / charging tahmin mi, olcum mu")
+    fault: str | None = Field(examples=["DOCK_FAILED", "CONTACT_LOST", "ENERGY_INSUFFICIENT"])
+
+
 class Robot(BaseModel):
     name: str
     home: str = Field(description="Sarj istasyonu")
@@ -203,6 +227,13 @@ class Robot(BaseModel):
     load_types: list[Literal["pallet", "stand"]] = Field(
         description="Tasiyabildigi yuk tipleri: pallet (palet robotu), stand (MOVERA Cart yuk sehpasi)"
     )
+    restart_required: bool = Field(
+        default=False, description="Acil durdurma kalkti; hareket icin POST /restart ile izin gerekli"
+    )
+    charge_lock: bool = Field(default=False, description="Kritik pil: robot sarj olana kadar tasima almaz")
+    charge: ChargeStatus | None = Field(default=None, description="Eski ajanlarda yok (null)")
+    profile: str | None = Field(default=None, examples=["small", "movera_cart"])
+    dims: RobotDims | None = Field(default=None, description="Robot bazli olculer (karma filo)")
 
 
 class RobotList(BaseModel):
@@ -268,6 +299,15 @@ class EstopRequest(BaseModel):
 
 class EstopState(BaseModel):
     estop: dict[str, bool]
+
+
+class RestartRequest(BaseModel):
+    robot: str = Field(description="Robot adi ya da `all` (acil durdurmasi suren / bagli olmayan robotlar atlanir)")
+
+
+class RestartState(BaseModel):
+    authorized: list[str] = Field(description="Bu istekle izin verilen robotlar")
+    restart_required: dict[str, bool]
 
 
 class OnOff(BaseModel):
