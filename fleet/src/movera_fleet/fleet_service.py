@@ -493,7 +493,10 @@ class FleetService:
                 return rejection(rej)
             if self.after_estop:
                 self.after_estop()
-            return 200, {"authorized": done, "restart_required": {
+            sent = [n for n in done if n in self.core.restart_granted]
+            if done and not sent:
+                return error(409, "ROBOT_OFFLINE", "ROS koprusu bagli degil, izin iletilemedi", "robot")
+            return 200, {"authorized": sent, "restart_required": {
                 r.name: r.restart_required for r in self.core.robots.values()}}, {}
 
     # ------------------------------------------------------------------ yonetim

@@ -228,13 +228,14 @@ class FleetRuntime:
             ]
             msgs += [{"type": "hold", "robot": r, "on": r in self.core.holds} for r in self.core.robots]
             msgs.append({"type": "locks", "data": self.core.locks})
-            self.core.estop_changes.clear()
+            self.core.bridge_reset()
             self.core.log("ROS koprusu baglandi")
         return msgs
 
     def on_bridge_disconnect(self) -> None:
         self.gz_ready = False
         with self.lock:
+            self.core.restart_undelivered()
             self.core.log("ROS koprusu baglantisi koptu", "warn")
 
     def handle_bridge(self, msg: dict[str, Any]) -> None:

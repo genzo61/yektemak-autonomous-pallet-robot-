@@ -4122,12 +4122,13 @@ components:
             type: string
           type: array
           title: Authorized
-          description: Bu istekle izin verilen robotlar
+          description: Bu istekle izin gonderilen robotlar
         restart_required:
           additionalProperties:
             type: boolean
           type: object
           title: Restart Required
+          description: Kilit robot izni onaylayinca kalkar (genelde < 1 s); 5 s icinde onay gelmezse izin duser
       type: object
       required:
       - authorized
@@ -4947,6 +4948,16 @@ components:
       required:
       - 'on'
       title: EstopRequest
+      type: object
+    RestartRequest:
+      properties:
+        robot:
+          description: Robot adi ya da `all` (acil durdurmasi suren / bagli olmayan robotlar atlanir)
+          title: Robot
+          type: string
+      required:
+      - robot
+      title: RestartRequest
       type: object
     OnOff:
       properties:

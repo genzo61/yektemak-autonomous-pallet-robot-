@@ -3,6 +3,7 @@
 import pytest
 
 from movera_fleet.fleet_core import FleetConfig, FleetCore
+from movera_fleet.fleet_store import FleetStore
 from movera_fleet.settings import Dims, FleetSettings
 
 STATIONS = {
@@ -53,6 +54,69 @@ def run(core, clock, seconds, **st):
 
 
 # ---------------------------------------------------------------- yeniden baslatma izni
+def pending_restart(**kw):
+    """r1: acil durdurma basildi ve kaldirildi, ajan kilitli, izin bekleniyor."""
+    core, clock = make(**kw)
+    core.set_estop("r1", True)
+    core.set_estop("r1", False)
+    status(core, restart_required=True)
+    core.estop_changes.clear()
+    return core, clock
+
+
+def reopened(path):
+    return make(store=FleetStore(path))[0]
+
+
+def test_permission_holds_lock_until_robot_confirms():
+    core, _ = pending_restart()
+    assert core.authorize_restart("r1") == (["r1"], None)
+    assert core.robots["r1"].restart_required and not core.robot_available(core.robots["r1"])
+    status(core, restart_required=True)  # izin henuz robota varmadi
+    assert core.robots["r1"].restart_required
+    status(core, restart_required=False)
+    assert not core.robots["r1"].restart_required and core.estop_changes == []
+
+
+@pytest.mark.parametrize("undelivered", [False, True])
+def test_unconfirmed_permission_does_not_survive_fleet_restart(tmp_path, undelivered):
+    db = str(tmp_path / "f.db")
+    core, _ = pending_restart(store=FleetStore(db))
+    core.authorize_restart("r1")
+    if undelivered:
+        core.restart_undelivered()
+    again = reopened(db)
+    assert again.robots["r1"].restart_required and again.restart_changes == []
+
+
+def test_confirmed_permission_survives_fleet_restart(tmp_path):
+    db = str(tmp_path / "f.db")
+    core, _ = pending_restart(store=FleetStore(db))
+    core.authorize_restart("r1")
+    status(core, restart_required=False)
+    assert not reopened(db).robots["r1"].restart_required
+
+
+def test_lost_permission_expires_and_restarted_agent_is_locked():
+    core, clock = pending_restart()
+    core.authorize_restart("r1")
+    clock.t += core.cfg.restart_confirm_timeout + 1.0
+    status(core, restart_required=False)  # izin yolda kayboldu, ajan sonradan yeniden basladi
+    assert core.robots["r1"].restart_required and core.estop_changes == [("r1", True)]
+
+
+def test_bridge_reconnect_drops_permission_and_relocks_agent():
+    core, _ = pending_restart()
+    core.authorize_restart("r1")
+    core.bridge_reset()
+    assert core.restart_changes == []
+    status(core, restart_required=False)
+    assert core.estop_changes == [("r1", True)]
+    core.bridge_reset()  # yeniden kilitleme komutu da yolda kaybolabilir
+    status(core, restart_required=False)
+    assert core.estop_changes == [("r1", True)]
+
+
 def test_estop_release_alone_does_not_allow_dispatch():
     core, _ = make()
     core.set_estop("r1", True)
@@ -62,6 +126,8 @@ def test_estop_release_alone_does_not_allow_dispatch():
     assert core.dispatch() == []
     assert core.authorize_restart("r1") == (["r1"], None)
     assert core.restart_changes == ["r1"]
+    assert core.dispatch() == []
+    status(core, restart_required=False)  # robot izni onayladi
     assert [r for r, _ in core.dispatch()] == ["r1"]
 
 

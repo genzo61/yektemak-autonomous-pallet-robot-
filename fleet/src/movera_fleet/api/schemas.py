@@ -306,8 +306,10 @@ class RestartRequest(BaseModel):
 
 
 class RestartState(BaseModel):
-    authorized: list[str] = Field(description="Bu istekle izin verilen robotlar")
-    restart_required: dict[str, bool]
+    authorized: list[str] = Field(description="Bu istekle izin gonderilen robotlar")
+    restart_required: dict[str, bool] = Field(
+        description="Kilit robot izni onaylayinca kalkar (genelde < 1 s); 5 s icinde onay gelmezse izin duser"
+    )
 
 
 class OnOff(BaseModel):
@@ -874,6 +876,7 @@ REQUEST_MODELS: list[type[BaseModel]] = [
     Relocate,
     AlarmResolve,
     EstopRequest,
+    RestartRequest,
     OnOff,
     ModeRequest,
     GotoRequest,

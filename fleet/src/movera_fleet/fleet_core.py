@@ -209,6 +209,7 @@ class FleetConfig:
     traffic_release_dist: float = 3.2 # bu mesafeyi gecince devam eder (m)
     traffic_max_hold: float = 25.0    # kilitlenmeye karsi en uzun bekletme (s)
     traffic_margin: float = 0.5       # olculeri bilinen iki robotun dis cemberleri arasi en az pay (m)
+    restart_confirm_timeout: float = 5.0   # s: robot izni bu surede onaylamazsa izin duser
     charge_max_attempts: int = 3      # ust uste basarisiz sarja donus siniri
     charge_retry_delay: float = 30.0  # basarisiz donusten sonra bekleme (s)
     charger_clearance: float = 1.5    # baska robot sarj noktasina bu kadar yakinsa istasyon dolu (m)
@@ -284,6 +285,7 @@ class FleetCore:
         self.estop_changes: list[tuple] = []     # (robot, True/False) ajanlara (latched) gidecek
         self.restart_pending: dict[str, bool] = {}   # e-stop kalkti, izin verilmedi (kalici)
         self.restart_changes: list[str] = []     # yeniden baslatma izni gidecek robotlar (saklanmaz)
+        self.restart_granted: dict[str, float] = {}   # izin verildi, robotun onayi bekleniyor (saklanmaz)
         self._relock: set[str] = set()           # kilidini kaybetmis ajana e-stop yeniden gonderildi
         self.charge_attempts: dict[str, dict] = {}   # robot -> {"n": basarisiz donus, "next": saat}
         self.dispatch_enabled = True
@@ -560,8 +562,7 @@ class FleetCore:
             self.estop_changes.append((r, on))
             if on:
                 self.restart_pending[r] = True
-                if r in self.restart_changes:
-                    self.restart_changes.remove(r)
+                self._drop_grant(r)
             self.robots[r].restart_required = bool(self.restart_pending.get(r))
         self.log(f"ACIL DURDURMA {'AKTIF' if on else 'kaldirildi'}: {', '.join(targets)}"
                  + (f" ({by})" if by else "")
@@ -572,7 +573,8 @@ class FleetCore:
     def authorize_restart(self, robot, by=None):
         """Acil durdurma kaldirildiktan sonra harekete acik izin: (izin verilen robotlar, ret).
         'all': acil durdurmasi suren ya da bagli olmayan robotlar atlanir. Izin saklanmaz: robot
-        bagli degilse reddedilir (sonradan baglanip habersizce harekete gecmesin)."""
+        bagli degilse reddedilir (sonradan baglanip habersizce harekete gecmesin). Filo kilidi ancak
+        robot izni aldigini bildirince kalkar (_sync_restart_lock); o ana kadar kalici kayitta durur."""
         single = robot not in (None, "all")
         targets = [robot] if single else list(self.robots)
         if single and robot not in self.robots:
@@ -590,8 +592,10 @@ class FleetCore:
                 if single:
                     return [], Rejection("ROBOT_OFFLINE", f"{name} bagli degil, izin iletilemez", "robot")
                 continue
-            self.restart_pending[name] = False
-            r.restart_required = False
+            if name in self.restart_granted:
+                continue     # izin yolda, robotun onayi bekleniyor
+            self.restart_pending[name] = r.restart_required = True
+            self.restart_granted[name] = self.clock()
             self.restart_changes.append(name)
             done.append(name)
         if done:
@@ -599,10 +603,29 @@ class FleetCore:
         return done, None
 
     def restart_undelivered(self):
-        """Kopru yokken verilmis izinler iletilemez: kilit geri konur."""
-        while self.restart_changes:
-            name = self.restart_changes.pop()
-            self.restart_pending[name] = self.robots[name].restart_required = True
+        """Kopru yok: onaylanmamis izinler duser. Kilit zaten kalkmamisti."""
+        self.restart_changes.clear()
+        self.restart_granted.clear()
+
+    def bridge_reset(self):
+        """Kopru baglantisi yenilendi: yolda kalmis komutlara guvenilmez. Bekleyen izinler duser;
+        kilidini kaybetmis ajan sonraki durum mesajinda yeniden kilitlenir."""
+        self.restart_undelivered()
+        self.estop_changes.clear()
+        self._relock.clear()
+
+    def _drop_grant(self, name):
+        self.restart_granted.pop(name, None)
+        if name in self.restart_changes:
+            self.restart_changes.remove(name)
+
+    def _expire_grants(self):
+        now = self.clock()
+        for name, t in list(self.restart_granted.items()):
+            if now - t > self.cfg.restart_confirm_timeout:
+                self._drop_grant(name)
+                self.log(f"{name}: yeniden baslatma izni robotta onaylanmadi, izin dustu; yeniden verin", "error",
+                         robot=name)
 
     @staticmethod
     def _movable(r: Robot):
@@ -827,8 +850,16 @@ class FleetCore:
         if not self.restart_pending.get(r.name):
             self._relock.discard(r.name)
             return
+        self._expire_grants()
+        if r.name in self.restart_granted and not s.get("estop") and not s.get("restart_required"):
+            # Robot izni aldi (alani bildirmeyen eski ajan icin ilk durum mesaji yeterli)
+            self._drop_grant(r.name)
+            self._relock.discard(r.name)
+            self.restart_pending[r.name] = r.restart_required = False
+            self.log(f"{r.name}: yeniden baslatma izni robotta onaylandi", robot=r.name)
+            return
         r.restart_required = True
-        if self.estop_state.get(r.name) or "restart_required" not in s:
+        if r.name in self.restart_granted or self.estop_state.get(r.name) or "restart_required" not in s:
             return
         if r.name in self._relock:
             if s.get("estop"):
@@ -938,6 +969,7 @@ class FleetCore:
                     if owner == r.name:
                         self.zone_request(r.name, z, "release")
         self._expire_resume(now)
+        self._expire_grants()
         self._battery_policy()
         self._traffic()
         if self.auto and self.mode != "erp" and self.dispatch_enabled:

@@ -3,11 +3,13 @@
 import http.client
 import json
 import os
+import re
 import threading
 
 import pytest
 import yaml
 
+from movera_fleet.api.export import build_schema
 from movera_fleet.api.server import make_server
 from movera_fleet.auth import ApiKeys
 from movera_fleet.fleet_core import FleetConfig, FleetCore
@@ -279,7 +281,8 @@ def test_restart_permission(api):
     robots = {r["name"]: r for r in api.req("GET", "/api/v2/robots")[1]["items"]}
     assert robots["robot1"]["restart_required"] is True and robots["robot2"]["restart_required"] is False
     s, b = post("restart", {"robot": "robot1"})
-    assert s == 200 and b["authorized"] == ["robot1"] and b["restart_required"]["robot1"] is False
+    assert s == 200 and b["authorized"] == ["robot1"]
+    assert b["restart_required"]["robot1"] is True  # robot onaylayana kadar kilit durur
     assert post("restart", {"robot": "robot1"})[1]["authorized"] == []
     assert post("restart", {})[0] == 422 and post("restart", {"robot": "r9"})[0] == 422
 
@@ -351,3 +354,10 @@ def test_idempotency_survives_restart(tmp_path):
         assert b.req("GET", f"/api/v2/orders/{b1['id']}")[1]["external_ref"] == "SO-1"
     finally:
         b.stop()
+
+
+def test_openapi_has_no_dangling_references():
+    """Web ve mobil istemciler sozlesmeden uretilir: karsiligi olmayan $ref uretimi durdurur."""
+    spec = build_schema()
+    refs = set(re.findall(r'"\$ref": "#/components/schemas/([^"]+)"', json.dumps(spec)))
+    assert refs - set(spec["components"]["schemas"]) == set()

@@ -28,7 +28,8 @@ Hepsi **eklemedir**; eski istemciler çalışmaya devam eder. REST (`GET /robots
 **Panelde yapılması gereken iş:** `POST /estop {"on": false}` artık hareketi başlatmaz. Panelde
 `restart_required` olan robot için ayrı, onaylı bir "Yeniden başlat" düğmesi gerekir
 (`POST /restart {"robot": "<ad>" | "all"}`; `409 ESTOP_ACTIVE`, `409 ROBOT_OFFLINE`). Düğme gelene
-kadar izin API'den verilir. Paneldeki "robotlar kaldıkları yerden devam eder" metni de güncellenmelidir.
+kadar izin API'den verilir. Cevapta `restart_required` hâlâ `true` görünür: kilit, robot izni onaylayınca
+(genelde 1 s içinde) kalkar; 5 s içinde onay gelmezse izin düşer ve yeniden verilmelidir. Paneldeki "robotlar kaldıkları yerden devam eder" metni de güncellenmelidir.
 
 Yeni hata kodları (`failure_code`): `BATTERY_CRITICAL`, `ENERGY_INSUFFICIENT`,
 `CHARGE_TARGET_UNAUTHORIZED`, `DOCK_FAILED`, `CHARGE_NOT_CONFIRMED`. Yeni alarm türleri:
