@@ -47,23 +47,30 @@ noktalarının ne kadarı haritadaki bir duvarın 15 cm yakınına düşüyor (`
 
 Tekerleğe tek bir yerden, kurallarla komut gider (çekirdek `command_mux.py`):
 
-1. **Acil durdurma** (`estop`, latched Bool): sıfır komut. Kaldırılana kadar kilitli kalır, öncesinde
-   gelmiş komutlar silinir.
+1. **Acil durdurma** (`estop`, latched Bool): sıfır komut. Etkinken gelen komutlar reddedilir ve
+   saklanmaz. **Kaldırmak hareket başlatmaz:** robot `restart_required` durumunda bekler; hareket için
+   ayrı bir yeniden başlatma izni (`motion_restart`, `std_msgs/Empty`, latched değil; filoda
+   `POST /api/v2/restart`) **ve** izinden sonra gelen yeni bir komut gerekir. Bu yazılım durdurmasıdır;
+   gerçek robotta sürücü gücünü kesen donanımsal acil durdurma zorunludur (bkz.
+   `PROTOTYPE_READINESS.md`).
 2. **Manuel mod** (`manual_mode`): yalnız `cmd_vel_teleop` geçer, 0.4 m/s ve 0.5 rad/s ile sınırlıdır.
    Komut 0.3 s gelmezse durur (ölü adam). Konum kilidi elle sürüşü engellemez, operatör robotu
    kurtarabilir.
 3. **Otonom:** önce görev katmanının göreli manevraları (`cmd_vel_dock`: yanaşma, sehpanın altından
    çıkış), sonra Nav2 (`cmd_vel_auto`). Konum kilidi yalnız Nav2'yi keser; yanaşma LiDAR ve
    odometriyle yapıldığı için harita konumuna dayanmaz.
-4. **Bayat giriş** (0.5 s) yok sayılır. Seçicinin kendisi çökerse tekerlek sürücüsünün bekçisi
+4. **Geçersiz giriş:** NaN / sonsuz hız ya da zaman gelirse robot durur, önceki komuta dönülmez. ROS
+   saati geri giderse (simülasyon sıfırlama) komutlar ve konum sağlığı silinir.
+5. **Bayat giriş** (0.5 s) yok sayılır. Seçicinin kendisi çökerse tekerlek sürücüsünün bekçisi
    (`planar_drive` `cmd_timeout` 0.5 s) robotu durdurur.
 
 `cmd_mux/status` her 0.5 s'de bir otonom sürüşün neden kilitli olduğunu yayınlar.
 `mission_manager`, `robot_agent` ve `nav_mission` bunu dinler: kilitliyken Nav2 hedefini iptal
 eder, kilit kalkınca aynı hedefi yeniden verir.
 
-Filo modunda acil durdurma filodan gelir (`/<robot>/agent/estop`). `site.launch.py mode:=fleet`
-bunu `estop_topic` olarak verir.
+Filo modunda acil durdurma ve izin filodan gelir (`/<robot>/agent/estop`, `/<robot>/agent/restart`).
+`site.launch.py mode:=fleet` bunları `estop_topic` ve `restart_topic` olarak verir. Zincirin tamamı
+(komut → gerçek hız) `tools/safety_chain_check.py`, filo akışı `tools/fleet_safety_check.py` ile ölçülür.
 
 ## 3. Saha bölgeleri (`movera_mapping/zone_server`)
 
@@ -71,7 +78,9 @@ Sahaya özgü `config/<saha>_zones.yaml`:
 
 * **Yasak bölge** (`keepout`): Nav2 `KeepoutFilter` maskesine (iki maliyet haritası) yazılır.
   Filtreler şişirme katmanından sonra uygulandığı ve planlayıcı robot merkezine göre çalıştığı
-  için bölge 0.85 m genişletilir (gövde yarı genişliği 0.7 m + dönerken köşe payı).
+  için bölge, footprint'in dönerken süpürdüğü yarıçap kadar genişletilir (`robot_profile.swept_radius`):
+  araba boşken 1.49 m, yüklüyken (`load_state`) 1.75 m. Karma sahada palet robotu kendi maskesini
+  kullanır (`/robot1/keepout_filter_mask`, 0.59 / 0.75 m).
 * **Hız bölgesi** (`speed`): Robot merkezi hangi bölgedeyse o yüzde geçerlidir, üst üste
   binenlerde en düşüğü. Görev isteğiyle (yüklü %50 vb.) birleşir.
   Hız zinciri: görev (`speed_limit`) → `zone_server` → (hibritte konum hakemi) → `controller_server`.
@@ -159,7 +168,7 @@ verilir. Ölçümler Gazebo'daki gerçek konuma göredir.
 |---|---|---|
 | `kidnap` | Sürerken robot (9.0, 0.5, 69°)'ye ışınlanır (teker odometrisi görmez) | yeniden konumlama hatası < 0.3 m, hedefe varış |
 | `kidnap_idle` | Dururken ışınlanır (kapalıyken yeri değişti), sonra görev verilir | aynı |
-| `estop` | Sürerken 8 s acil durdurma, sonra kaldırma | durma, beklerken hız < 0.05 m/s, varış |
+| `estop` | Sürerken 8 s acil durdurma, kaldırma, 3 s sonra yeniden başlatma izni | durma, beklerken ve izinden önce hız < 0.05 m/s, varış |
 | `manual` | Sürerken manuel mod, 3 s elle ileri 0.3 m/s, sonra otonom | elle 0.3–1.5 m, varış |
 | `cmd_loss` | Sürerken `command_mux` süreci 8 s dondurulur (SIGSTOP) | tekerlek bekçisi durdurur, varış |
 | `stuck` | Avluda (x > 27) robotun 3.5 m önüne LiDAR düzleminin üstünde asılı bir kiriş (0.28–0.53 m) konur | takılma tespiti, varış |
@@ -177,7 +186,8 @@ Karma saha, hibrit konumlama, `gui:=false`. Hatalar gerçek konuma (Gazebo) gör
 | `cmd_loss` | 2/2 | Teker bekçisi 0.64–0.65 s'de, 0.28 m'de durdurdu. |
 | `stuck` (asılı kiriş) | 6/6 (son kod) | Takılma bulundu, robot geri kaçıp dolandı. Olay başına 1–7 tespit, hedefe 5–10 cm, görev 143–256 s. |
 
-Bölgeler (`tools/zone_check.py`, 5 deneme, 25 hedef): yasak bölgeye giriş 0 örnek. Hız p95:
+Bölgeler (`tools/zone_check.py`, 5 deneme, 25 hedef; eski köşe noktası yöntemi, yüksüz ölçü ve 0.85 m
+pay ile): yasak bölgeye giriş 0 örnek. Hız p95:
 depo içi 0.52 m/s (sınır 0.48), kapı 0.35 (sınır 0.32), dışarı 0.80 (sınır 0.80).
 
 Bırakma ve park (`cart_tasks_check`):
