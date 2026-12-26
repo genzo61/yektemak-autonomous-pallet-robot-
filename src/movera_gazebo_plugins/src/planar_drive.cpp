@@ -46,6 +46,7 @@
 #include <thread>
 #include <vector>
 
+#include "drive_core.hpp"
 #include "ros_util.hpp"
 
 namespace movera
@@ -82,6 +83,7 @@ public:
     double rate = sdfGet<double>(sdf, "publish_rate", 50.0);
     publish_period_ = rate > 0.0 ? 1.0 / rate : 0.0;
     cmd_timeout_ = sdfGet<double>(sdf, "cmd_timeout", 0.5);
+    watchdog_ = CommandWatchdog(cmd_timeout_);
     cov_x_ = sdfGet<double>(sdf, "covariance_x", 0.0001);
     cov_y_ = sdfGet<double>(sdf, "covariance_y", 0.0001);
     cov_yaw_ = sdfGet<double>(sdf, "covariance_yaw", 0.001);
@@ -96,9 +98,10 @@ public:
       cmd_topic, rclcpp::QoS(1),
       [this](geometry_msgs::msg::Twist::SharedPtr msg) {
         std::lock_guard<std::mutex> lock(mutex_);
-        cmd_ = *msg;
-        last_cmd_ = sim_time_.load();
-        have_cmd_ = true;
+        if (!watchdog_.set(msg->linear.x, msg->linear.y, msg->angular.z, sim_time_.load())) {
+          RCLCPP_ERROR_THROTTLE(node_->get_logger(), throttle_clock_, 2000,
+            "Gecersiz hiz komutu (NaN / sonsuz): robot durduruluyor");
+        }
       });
     odom_pub_ = node_->create_publisher<nav_msgs::msg::Odometry>(odom_topic, rclcpp::QoS(1));
     if (publish_tf_) {
@@ -118,15 +121,19 @@ public:
     if (info.paused) {
       return;
     }
-    geometry_msgs::msg::Twist cmd;
+    if (now < last_step_) {
+      // Dunya sifirlandi: integral ve yayin zamani eski saatten kalmasin
+      ix_ = iy_ = iw_ = 0.0;
+      last_pub_ = -1e9;
+    }
+    last_step_ = now;
+    DriveCommand cmd;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      bool fresh = have_cmd_ && (cmd_timeout_ <= 0.0 || (now - last_cmd_) <= cmd_timeout_);
-      if (fresh) {
-        cmd = cmd_;
-      }
+      cmd = watchdog_.current(now);
+      const bool fresh = watchdog_.fresh(now);
       if (fresh != fresh_prev_) {
-        if (!fresh && moving(cmd_)) {
+        if (!fresh && moving(watchdog_.last())) {
           RCLCPP_WARN(node_->get_logger(),
             "Komut zaman asimi (%.2f s): robot durduruluyor", cmd_timeout_);
         }
@@ -148,7 +155,7 @@ public:
     const double vx = c * v.X() + s * v.Y();      // govde cercevesi
     const double vy = -s * v.X() + c * v.Y();
     const double dt = std::chrono::duration<double>(info.dt).count();
-    const double ex = cmd.linear.x - vx, ey = cmd.linear.y - vy, ew = cmd.angular.z - w.Z();
+    const double ex = cmd.vx - vx, ey = cmd.vy - vy, ew = cmd.wz - w.Z();
     // Anti-windup: integral terimi tek basina kuvvet sinirini asamaz (lim = sinir / ki).
     // Yoksa engele dayaninca integral sisip kuvveti onlarca saniye tavanda tutuyor; o surtunme
     // donmeyi ve geri gitmeyi de kilitliyordu.
@@ -251,10 +258,9 @@ public:
   }
 
 private:
-  static bool moving(const geometry_msgs::msg::Twist & t)
+  static bool moving(const DriveCommand & c)
   {
-    return std::abs(t.linear.x) > 1e-3 || std::abs(t.linear.y) > 1e-3 ||
-           std::abs(t.angular.z) > 1e-3;
+    return std::abs(c.vx) > 1e-3 || std::abs(c.vy) > 1e-3 || std::abs(c.wz) > 1e-3;
   }
 
   gz::sim::Model model_{gz::sim::kNullEntity};
@@ -265,10 +271,11 @@ private:
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
   std::shared_ptr<tf2_ros::TransformBroadcaster> tf_;
   std::mutex mutex_;
-  geometry_msgs::msg::Twist cmd_;
+  CommandWatchdog watchdog_;
+  rclcpp::Clock throttle_clock_{RCL_STEADY_TIME};
   std::atomic<double> sim_time_{0.0};
-  double last_cmd_{0.0}, last_pub_{-1e9};
-  bool have_cmd_{false}, fresh_prev_{false}, publish_tf_{true};
+  double last_step_{-1e9}, last_pub_{-1e9};
+  bool fresh_prev_{false}, publish_tf_{true};
   std::string odom_frame_, base_frame_;
   double publish_period_{0.02}, cmd_timeout_{0.5}, cov_x_{0}, cov_y_{0}, cov_yaw_{0};
   // Kuvvet kontrolu: zaman sabiti (s) ve integral suresi (s)

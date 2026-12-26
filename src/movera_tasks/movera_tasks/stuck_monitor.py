@@ -93,9 +93,12 @@ class StuckMonitor(Node):
 
     def _on_mux(self, msg):
         try:
-            self.source = json.loads(msg.data).get("source", "none")
-        except ValueError:
-            pass
+            d = json.loads(msg.data)
+            self.source = d.get("source", "none")
+        except (ValueError, AttributeError):
+            return
+        if d.get("estop") or d.get("restart_required"):
+            self.escape = None      # yarim kalan kacis, yeniden baslatma izninden sonra surmesin
 
     def _on_plan(self, msg):
         self.path = [(ps.pose.position.x, ps.pose.position.y) for ps in msg.poses]

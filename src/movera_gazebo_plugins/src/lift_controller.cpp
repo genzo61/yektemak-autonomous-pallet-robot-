@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <thread>
@@ -107,7 +108,7 @@ public:
     sub_ = node_->create_subscription<std_msgs::msg::Float64MultiArray>(
       "lift_controller/commands", rclcpp::QoS(10),
       [this](std_msgs::msg::Float64MultiArray::SharedPtr msg) {
-        if (!msg->data.empty()) {
+        if (!msg->data.empty() && std::isfinite(msg->data[0])) {   // NaN clamp'ten gecer
           target_.store(std::clamp(msg->data[0], lo_, hi_));
         }
       });
@@ -161,7 +162,7 @@ private:
       return;
     }
     const double t = std::chrono::duration<double>(info.simTime).count();
-    if (t - js_last_ < js_period_ - 1e-9) {
+    if (t >= js_last_ && t - js_last_ < js_period_ - 1e-9) {   // t < js_last_: dunya sifirlandi
       return;
     }
     js_last_ = t;
