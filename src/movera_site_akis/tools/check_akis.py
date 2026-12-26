@@ -14,6 +14,7 @@ from pathlib import Path
 from collections import deque
 import json
 import math
+import re
 import sys
 import xml.etree.ElementTree as ET
 import yaml
@@ -325,6 +326,22 @@ def kontrol_v3():
     baglanti(engel,'Kapılar açık, geçişler yol verirken erişilebilir hedef sayısı')
     filo(engel,[],yollar+kapilar)
     planlanabilir(engel)
+    kapi_menzili()
+
+# Otomatik kapi robot yaklasinca acilir. Global harita kapali paneli daha uzaktan isaretlerse planlayici
+# kapiyi hic tetiklemeden dolasma yoluna doner; robot iki yol arasinda gidip gelir ve pili bitirir.
+def kapi_menzili():
+    tetik=float(re.search(r'abs\(u\.x-x\)<([\d.]+)',(ROOT/'src/v3/core.hh').read_text()).group(1))
+    ortak=ROOT.parent/'movera_navigation/config/cart_nav2_overrides.yaml'
+    al=lambda f:yaml.safe_load(f.read_text())['global_costmap']['global_costmap']['ros__parameters'].get(
+        'obstacle_layer',{}).get('scan',{})
+    tarama={**al(ortak),**al(ROOT/'config/akis_v3_nav.yaml')}
+    menzil=tarama['obstacle_max_range']
+    assert menzil<=tetik-1, f'global engel menzili {menzil} m, kapi tetigi {tetik} m: kapali kapi yolu keser'
+    # silme menzili isaretlemeden uzunsa sehpa uzaklasinca haritadan silinir, robot ona geri doner
+    sil=tarama['raytrace_max_range']
+    assert sil<=menzil, f'silme menzili {sil} m > isaretleme {menzil} m: sehpalar haritadan silinir'
+    print(f'Kapılar • {tetik} m kala açılır, global haritaya engel en çok {menzil} m öteden işlenir')
 
 # config/akis_v3_nav.yaml: global haritada ayak izi payi -> NavFn ic yaricapi (yarim genislik 0.77 + pay)
 def planlanabilir(engel):
