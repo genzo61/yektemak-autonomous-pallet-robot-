@@ -54,6 +54,7 @@ BAG_TOPICS = ["/clock", "/scan", "/tf", "/tf_static", "/imu/data", "/wheel/odom"
 
 CART = "cart1"
 WORLD_MODEL = "movera_indoor_warehouse"
+CHECK_MODEL = "warehouse_building"      # filo koprusu dunyayi bu modelle dogrular
 
 
 def stand_spawns(stands):
@@ -71,7 +72,7 @@ def fleet(arg, site, route, out_dir, map_yaml):
     Saha duzeni dunya cercevesinde yazilir, burada 'map' cercevesine cevrilir."""
     from movera_fleet_bridge.launch_helpers import demo_api_key, fleet_actions
     from movera_mapping.route import map_origin, stations_to_frame
-    from movera_tasks.robot_profile import cart_agent_params
+    from movera_tasks.robot_profile import CART_PROFILE, cart_agent_params, cart_dims
     with open(os.path.join(site, "config", "indoor_warehouse_fleet.yaml")) as f:
         cfg = yaml.safe_load(f)
     with open(os.path.join(get_package_share_directory("movera_description"), "config", "cart",
@@ -99,6 +100,7 @@ def fleet(arg, site, route, out_dir, map_yaml):
         "stations_file": layout_file, "homes": [robots[CART]["home"]],
         "load_types": {CART: list(robots[CART]["load_types"])},
         "robot_payload_kg": {CART: float(cart.get("payload_kg") or 0.0)},
+        "robot_dims": {CART: cart_dims(cart)}, "robot_profiles": {CART: CART_PROFILE},
         "wait_points": cfg.get("wait_points") or {}, "mode": "manual", "fresh_db": True,
         "db_path": os.path.join(out_dir, "fleet.db"), "api_keys_file": keys_file,
         "api_port": int(arg("api_port")), "insights": False,
@@ -110,9 +112,9 @@ def fleet(arg, site, route, out_dir, map_yaml):
                      "rtk_required": False, "localizer": "amcl"}],
         # araba namespace'siz calisir; sadece filo konulari /<ad>/agent/... altina baglanir
         remappings=[("odom", "odometry/filtered"), ("cmd_vel", "cmd_vel_dock"),
-                    *[(f"agent/{t}", f"/{CART}/agent/{t}") for t in ("task", "cancel", "estop", "hold")]])
+                    *[(f"agent/{t}", f"/{CART}/agent/{t}") for t in ("task", "cancel", "estop", "restart", "hold")]])
     actions = [TimerAction(period=9.0, actions=stand_spawns(cfg.get("stands") or {})),
-               *fleet_actions(settings, [CART], WORLD_MODEL),
+               *fleet_actions(settings, [CART], CHECK_MODEL),
                TimerAction(period=40.0, actions=[agent])]
     if arg("orders").lower() == "true":
         actions.append(TimerAction(period=45.0, actions=[Node(
@@ -175,8 +177,9 @@ def setup(context):
                 "(--nav ... slam_map_nav.yaml) calistirin, sonra map:=<slam_map_nav.yaml> verin.")
         actions.append(TimerAction(period=12.0, actions=[include(
             "movera_navigation", "cart_navigation.launch.py",
-            # arabanin acil durdurmasi filodan gelir (/<ad>/agent/estop)
-            {"map": map_yaml, "estop_topic": f"/{CART}/agent/estop"})]))
+            # arabanin acil durdurmasi ve yeniden baslatma izni filodan gelir
+            {"map": map_yaml, "estop_topic": f"/{CART}/agent/estop",
+             "restart_topic": f"/{CART}/agent/restart"})]))
         actions += fleet(arg, site, route, out_dir, map_yaml)
     else:
         raise RuntimeError(f"mode: mapping | navigation | fleet, gelen: {mode}")

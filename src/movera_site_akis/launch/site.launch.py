@@ -104,7 +104,7 @@ def fleet(arg, site, route, out_dir, sv):
     Duzen dunya cercevesinde yazilir, burada 'map' cercevesine (orijin = route home) cevrilir."""
     from movera_fleet_bridge.launch_helpers import demo_api_key, fleet_actions
     from movera_mapping.route import map_origin, stations_to_frame
-    from movera_tasks.robot_profile import cart_agent_params
+    from movera_tasks.robot_profile import CART_PROFILE, cart_agent_params, cart_dims
     with open(os.path.join(site, "config", sv["fleet"])) as f:
         cfg = yaml.safe_load(f)
     with open(os.path.join(get_package_share_directory("movera_description"), "config", "cart",
@@ -132,6 +132,7 @@ def fleet(arg, site, route, out_dir, sv):
         "stations_file": layout_file, "homes": [robots[CART]["home"]],
         "load_types": {CART: list(robots[CART]["load_types"])},
         "robot_payload_kg": {CART: float(cart.get("payload_kg") or 0.0)},
+        "robot_dims": {CART: cart_dims(cart)}, "robot_profiles": {CART: CART_PROFILE},
         "wait_points": cfg.get("wait_points") or {}, "mode": "manual", "fresh_db": True,
         "db_path": os.path.join(out_dir, "fleet.db"), "api_keys_file": keys_file,
         "api_port": int(arg("api_port")), "insights": False,
@@ -140,10 +141,11 @@ def fleet(arg, site, route, out_dir, sv):
     agent = Node(
         package="movera_tasks", executable="robot_agent", name="robot_agent", output="screen",
         parameters=[{**sim, **cart_agent_params(cart), "robot_name": CART, "home": home,
-                     "rtk_required": False, "localizer": "amcl"}],
+                     "rtk_required": False, "localizer": "amcl",
+                     "battery_start": float(arg("battery_start")), "charge_feedback": arg("charge_feedback")}],
         # araba namespace'siz calisir; sadece filo konulari /<ad>/agent/... altina baglanir
         remappings=[("odom", "odometry/filtered"), ("cmd_vel", "cmd_vel_dock"),
-                    *[(f"agent/{t}", f"/{CART}/agent/{t}") for t in ("task", "cancel", "estop", "hold")]])
+                    *[(f"agent/{t}", f"/{CART}/agent/{t}") for t in ("task", "cancel", "estop", "restart", "hold")]])
     actions = [TimerAction(period=9.0, actions=stand_spawns(cfg.get("stands") or {}, sv["world_name"])),
                *fleet_actions(settings, [CART], CHECK_MODEL),
                TimerAction(period=40.0, actions=[agent])]
@@ -220,7 +222,9 @@ def setup(context):
         if sv.get("nav"):
             nav["params_extra"] = os.path.join(site, "config", sv["nav"])
         if mode == "fleet":
-            nav["estop_topic"] = f"/{CART}/agent/estop"   # arabanin acil durdurmasi filodan gelir
+            # arabanin acil durdurmasi ve yeniden baslatma izni filodan gelir
+            nav["estop_topic"] = f"/{CART}/agent/estop"
+            nav["restart_topic"] = f"/{CART}/agent/restart"
         actions.append(TimerAction(period=12.0, actions=[include(
             "movera_navigation", "cart_navigation.launch.py", nav)]))
         if mode == "fleet":
@@ -274,6 +278,9 @@ def generate_launch_description():
                               description="navigation/fleet: harita yaml (bos: surumun hazir haritasi)"),
         DeclareLaunchArgument("mission", default_value="true", description="navigation: gorev noktalarini gez"),
         DeclareLaunchArgument("orders", default_value="true", description="fleet: ornek siparisleri API'den ver"),
+        DeclareLaunchArgument("battery_start", default_value="100", description="fleet: baslangic pili (%, simule)"),
+        DeclareLaunchArgument("charge_feedback", default_value="simulated",
+                              description="fleet: simulated | hardware (charger/feedback olcumu gerekir)"),
         DeclareLaunchArgument("api_port", default_value="8091", description="fleet: filo REST API portu"),
         DeclareLaunchArgument("rmw", default_value="cyclonedds", description="cyclonedds | fastrtps"),
         SetEnvironmentVariable("OPENBLAS_NUM_THREADS", "1"),
