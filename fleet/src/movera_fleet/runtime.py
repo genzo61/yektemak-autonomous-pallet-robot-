@@ -4,7 +4,7 @@ Eski fleet_manager ROS dugumunun ROS'tan bagimsiz kismi. ROS ile konusma ROS kop
 (src/.../fleet_bridge) uzerinden `/api/v2/bridge` WebSocket'i ile olur:
 
   kopru -> filo : clock, robot_status, task_result, zone_request, command, live, log, gz
-  filo -> kopru : agent_task, agent_cancel, estop, hold, locks, state, sim, sim_action
+  filo -> kopru : agent_task, agent_cancel, estop, restart, hold, locks, state, sim, sim_action
 
 Butun core erisimi servis kilidi (svc.lock) altindadir.
 """
@@ -101,6 +101,8 @@ class FleetRuntime:
             resume_dispatch_on_restore=s.resume_dispatch_on_restore,
             resume_timeout=s.resume_timeout,
             load_types=s.load_types or None,
+            dims={r: s.dims_of(r).model_dump() for r in robots},
+            profiles={r: s.profile_of(r) for r in robots},
         )
         if s.auto_start:
             self.core.set_auto(True)
@@ -109,6 +111,7 @@ class FleetRuntime:
         self.lock = self.svc.lock
         self.svc.after_estop = self.flush_estop  # type: ignore[assignment]
         self.svc.sim_hook = self.command  # type: ignore[assignment]
+        fleet_dims, fleet_profile = s.fleet_view()
         self.meta: dict[str, Any] = {
             "scenario": data.get("scenario", "factory"),
             "map": data.get("map", "map"),
@@ -116,8 +119,9 @@ class FleetRuntime:
             "base_down": False,
             "has_gnss": bool(data.get("gnss_zones") is not None),
             "environment": {"weather": "clear", "actors": True},
-            "dims": s.dims.model_dump(),
-            "profile": s.profile,
+            "dims": fleet_dims.model_dump(),
+            "profile": fleet_profile,
+            "profiles": {s.profile_of(r): s.dims_of(r).model_dump() for r in robots},
         }
         if self.core.store is not None:
             self._last_seq = self.core.store.last_event_seq()
@@ -224,13 +228,14 @@ class FleetRuntime:
             ]
             msgs += [{"type": "hold", "robot": r, "on": r in self.core.holds} for r in self.core.robots]
             msgs.append({"type": "locks", "data": self.core.locks})
-            self.core.estop_changes.clear()
+            self.core.bridge_reset()
             self.core.log("ROS koprusu baglandi")
         return msgs
 
     def on_bridge_disconnect(self) -> None:
         self.gz_ready = False
         with self.lock:
+            self.core.restart_undelivered()
             self.core.log("ROS koprusu baglantisi koptu", "warn")
 
     def handle_bridge(self, msg: dict[str, Any]) -> None:
@@ -284,6 +289,11 @@ class FleetRuntime:
             if rej:
                 c.log(f"Acil durdurma uygulanamadi: {rej}", "warn")
             self.flush_estop()
+        elif cmd == "restart":
+            _, rej = c.authorize_restart(d.get("robot", "all"), by="panel")
+            if rej:
+                c.log(f"Yeniden baslatma izni verilemedi: {rej}", "warn")
+            self.flush_estop()
         elif cmd == "dispatch":
             c.set_dispatch(bool(d.get("on", True)), by="panel")
         elif cmd == "relocate":
@@ -323,13 +333,17 @@ class FleetRuntime:
                 c.log("Hareketli aktorler " + ("acildi" if d["actors"] else "kapatildi"))
 
     def flush_estop(self) -> None:
-        """E-stop degisikliklerini hemen kopruye ilet (HTTP is parcacigindan da cagrilir)."""
+        """E-stop degisikliklerini ve yeniden baslatma izinlerini hemen kopruye ilet (HTTP is
+        parcacigindan da cagrilir). E-stop her zaman izinden once gider."""
         with self.lock:
             if not self.bridge_connected:
+                self.core.restart_undelivered()
                 return
             while self.core.estop_changes:
                 robot, on = self.core.estop_changes.pop(0)
                 self._to_bridge({"type": "estop", "robot": robot, "on": bool(on)})
+            while self.core.restart_changes:
+                self._to_bridge({"type": "restart", "robot": self.core.restart_changes.pop(0)})
 
     # ------------------------------------------------------------------ periyodik
     def snapshot(self) -> dict[str, Any]:

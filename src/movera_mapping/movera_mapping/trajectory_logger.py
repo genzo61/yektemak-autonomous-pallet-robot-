@@ -4,6 +4,7 @@
   wheel_*  wheel/odom                   kayan mecanum tekerlek odometrisi
   ekf_*    odometry/filtered            teker + IMU EKF (odom cercevesi)
   map_*    TF map -> base_footprint     SLAM (harita cikarma) ya da AMCL (navigasyon)
+  loaded   load_state                   yuk robotta mi (1 / 0, bilinmiyorsa nan)
 
 Her kestirim kendi cercevesinde; tools/plot_slam.py ve map_report baslangic pozuna
 hizalayip karsilastirir. map_* sutunu dunya cercevesine haritanin cizildigi baslangic pozu
@@ -15,6 +16,8 @@ import math
 import rclpy
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformListener
 
 
@@ -30,7 +33,7 @@ def pose_of(m):
 class TrajectoryLogger(Node):
 
     COLS = ["t", "gt_x", "gt_y", "gt_yaw", "wheel_x", "wheel_y", "wheel_yaw",
-            "ekf_x", "ekf_y", "ekf_yaw", "map_x", "map_y", "map_yaw", "vx", "vy", "wz"]
+            "ekf_x", "ekf_y", "ekf_yaw", "map_x", "map_y", "map_yaw", "vx", "vy", "wz", "loaded"]
 
     def __init__(self):
         super().__init__("trajectory_logger")
@@ -50,6 +53,10 @@ class TrajectoryLogger(Node):
         self.create_subscription(Odometry, "ground_truth/odom", self.on_gt, 20)
         self.create_subscription(Odometry, "wheel/odom", lambda m: setattr(self, "wheel", pose_of(m)), 20)
         self.create_subscription(Odometry, "odometry/filtered", lambda m: setattr(self, "ekf", pose_of(m)), 20)
+        self.loaded = math.nan      # load_state hic gelmediyse bilinmiyor
+        self.create_subscription(Bool, "load_state", lambda m: setattr(self, "loaded", float(m.data)),
+                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                            durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_timer(1.0 / float(g("rate")), self.on_timer)
         self.n = 0
 
@@ -70,7 +77,7 @@ class TrajectoryLogger(Node):
             pass
         nan3 = (math.nan,) * 3
         row = ([self.get_clock().now().nanoseconds * 1e-9, *self.gt, *(self.wheel or nan3),
-                *(self.ekf or nan3), *mp, *self.twist])
+                *(self.ekf or nan3), *mp, *self.twist, self.loaded])
         self.f.write(",".join(f"{v:.4f}" for v in row) + "\n")
         self.n += 1
         if self.n % 25 == 0:

@@ -132,11 +132,20 @@ def guard_node(localization, pose_file):
                 remappings=[("odom", "odometry/filtered")])
 
 
-def mux_node(require_localization, estop_topic):
+def cart_config():
+    with open(os.path.join(get_package_share_directory("movera_description"), "config", "cart",
+                           "movera_cart.yaml")) as f:
+        return yaml.safe_load(f)
+
+
+def mux_node(require_localization, estop_topic, restart_topic):
     """Tek cmd_vel: acil durdurma > manuel (teleop) > gorev manevrasi (dock) > Nav2 (auto)."""
+    drive = cart_config()["drive"]
     return Node(package="movera_tasks", executable="command_mux", name="command_mux", output="screen",
                 parameters=[{"use_sim_time": True, "require_localization": require_localization,
-                             "estop_topic": estop_topic}])
+                             "estop_topic": estop_topic, "restart_topic": restart_topic,
+                             "max_linear_x": float(drive["max_vx"]), "max_linear_y": float(drive["max_vy"]),
+                             "max_angular": float(drive["max_wz"])}])
 
 
 def keepout_params_file():
@@ -153,11 +162,15 @@ def keepout_params_file():
 
 
 def zone_nodes(zones_file, speed_out):
+    from movera_tasks.robot_profile import cart_agent_params, swept_radius
     sim = {"use_sim_time": True}
+    cart = cart_agent_params(cart_config())
     return [
         Node(package="movera_mapping", executable="zone_server", name="zone_server", output="screen",
              parameters=[sim, {"zones_file": zones_file, "speed_in_topic": "speed_limit",
-                               "speed_out_topic": speed_out}]),
+                               "speed_out_topic": speed_out,
+                               "keepout_margin": swept_radius(cart["footprint_empty"]),
+                               "keepout_margin_loaded": swept_radius(cart["footprint_loaded"])}]),
         Node(package="movera_tasks", executable="stuck_monitor", name="stuck_monitor", output="screen",
              parameters=[sim]),
     ]
@@ -228,7 +241,7 @@ def setup(context):
              output="screen", parameters=[{"use_sim_time": True, "autostart": True, "node_names": nav_nodes}]),
     ]
     if use_mux:
-        actions.append(mux_node(use_guard, arg("estop_topic")))
+        actions.append(mux_node(use_guard, arg("estop_topic"), arg("restart_topic")))
     if use_guard:
         actions.append(guard_node(localization, os.path.expanduser(arg("pose_file"))))
     if use_zones:
@@ -257,6 +270,8 @@ def generate_launch_description():
         DeclareLaunchArgument("guard", default_value="true",
                               description="konum bekcisi (amcl, hybrid): kayipta dur + yeniden konumla"),
         DeclareLaunchArgument("estop_topic", default_value="estop", description="acil durdurma (Bool, latched)"),
+        DeclareLaunchArgument("restart_topic", default_value="motion_restart",
+                              description="acil durdurma sonrasi yeniden baslatma izni (Empty)"),
         DeclareLaunchArgument("pose_file", default_value="", description="son saglam poz dosyasi (bos = yok)"),
         DeclareLaunchArgument("zones", default_value="true",
                               description="bolge sunucusu (yasak bolge, hiz bolgesi) + takilma izleyici"),

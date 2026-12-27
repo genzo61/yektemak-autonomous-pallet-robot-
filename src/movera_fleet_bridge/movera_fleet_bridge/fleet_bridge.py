@@ -12,6 +12,7 @@ yayinlar. Protokol: docs/api/asyncapi.yaml (bridge kanali). Konular eski fleet_m
   /fleet/zone_request   (abone)         kilit istekleri -> filo (kopukken tamponlanir)
   /fleet/metrics|perception|light_status, /<robot>/plan  (abone) -> panel canli verisi
   /<robot>/agent/task, /<robot>/agent/cancel (yayin), /<robot>/agent/estop|hold (Bool, latched)
+  /<robot>/agent/restart (Empty, latched DEGIL): acil durdurma sonrasi yeniden baslatma izni
   /gnss/base_station_down (Bool, latched), /environment/weather (latched)
 
 Parametreler: fleet_url (ws://127.0.0.1:8091), bridge_token, robots, expected_world_model.
@@ -30,7 +31,7 @@ from nav_msgs.msg import Path
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 
 from movera_fleet_bridge.gz_entities import GzEntities
 
@@ -63,6 +64,7 @@ class FleetBridge(Node):
         self.task_pubs = {r: self.create_publisher(String, f"/{r}/agent/task", 10) for r in self.robots}
         self.cancel_pubs = {r: self.create_publisher(String, f"/{r}/agent/cancel", 10) for r in self.robots}
         self.estop_pubs = {r: self.create_publisher(Bool, f"/{r}/agent/estop", latched) for r in self.robots}
+        self.restart_pubs = {r: self.create_publisher(Empty, f"/{r}/agent/restart", 10) for r in self.robots}
         self.hold_pubs = {r: self.create_publisher(Bool, f"/{r}/agent/hold", latched) for r in self.robots}
         self.base_pub = self.create_publisher(Bool, "/gnss/base_station_down", latched)
         self.environment_pub = self.create_publisher(String, "/environment/weather", latched)
@@ -141,6 +143,8 @@ class FleetBridge(Node):
             self.cancel_pubs[robot].publish(String(data=json.dumps(m["data"])))
         elif kind == "estop" and robot in self.estop_pubs:
             self.estop_pubs[robot].publish(Bool(data=bool(m["on"])))
+        elif kind == "restart" and robot in self.restart_pubs:
+            self.restart_pubs[robot].publish(Empty())
         elif kind == "hold" and robot in self.hold_pubs:
             self.hold_pubs[robot].publish(Bool(data=bool(m["on"])))
         elif kind == "sim":

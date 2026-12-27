@@ -4,6 +4,7 @@ Cekirdek movera_mapping.zones (birim testli).
   map                      OccupancyGrid (latched) maske geometrisi icin
   blocked_zones/add        PointStamped (map): gecici engel (stuck_monitor), point.z > 0 ise yaricap;
                                  blocked_ttl sonra kalkar
+  load_state               Bool (latched): yuklu mu; yasak bolge payi buyur
   <speed_in_topic>         SpeedLimit: gorev katmaninin istegi (yuklu %50 vb.)
   ->
   keepout_filter_info      nav2_msgs/CostmapFilterInfo (latched)
@@ -27,7 +28,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from movera_mapping.zones import Grid, ZoneMap, combine_percent
@@ -45,7 +46,12 @@ class ZoneServer(Node):
         p("speed_out_topic", "speed_limit_effective")
         p("blocked_ttl", 120.0)        # s: engel kaldirilinca yol bu kadar sonra yeniden acilir
         p("blocked_radius", 0.6)
-        p("keepout_margin", 0.85)      # m: govde yari genisligi (0.7) + donerken kose payi; bkz. zones.keepout_mask
+        # m: robot merkezinin bolgeye en az uzakligi; bkz. zones.keepout_mask. Donerken de tasmamak icin
+        # footprint'in dis yaricapi verilir (robot_profile.swept_radius). Yuk govdeden genis: yukluyken
+        # (load_state) buyuk pay gecerli. Yuklu payi 0 ise bos pay kullanilir.
+        p("keepout_margin", 0.85)
+        p("keepout_margin_loaded", 0.0)
+        p("mask_topic", "/keepout_filter_mask")   # maliyet haritalari kendi ad alaninda: mutlak ad
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         d = {}
         if g("zones_file"):
@@ -53,6 +59,8 @@ class ZoneServer(Node):
                 d = yaml.safe_load(f) or {}
         self.zones = ZoneMap.from_dict(d)
         self.map_frame, self.base_frame = g("map_frame"), g("base_frame")
+        self.mask_topic = g("mask_topic")
+        self.loaded = False
         self.grid = None
         self.header_map = None
         self.mission = 0.0
@@ -65,10 +73,11 @@ class ZoneServer(Node):
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
         self.create_subscription(OccupancyGrid, "map", self._on_map, latched)
+        self.create_subscription(Bool, "load_state", self._on_load, latched)
         self.create_subscription(PointStamped, "blocked_zones/add", self._on_blocked, 10)
         self.create_subscription(SpeedLimit, g("speed_in_topic"), self._on_mission, reliable)
         self.info_pub = self.create_publisher(CostmapFilterInfo, "keepout_filter_info", latched)
-        self.mask_pub = self.create_publisher(OccupancyGrid, "keepout_filter_mask", latched)
+        self.mask_pub = self.create_publisher(OccupancyGrid, self.mask_topic, latched)
         self.speed_pub = self.create_publisher(SpeedLimit, g("speed_out_topic"), reliable)
         self.status_pub = self.create_publisher(String, "zones/status", 10)
         self.create_timer(0.5, self._on_tick)
@@ -86,11 +95,20 @@ class ZoneServer(Node):
         info.header.frame_id = self.map_frame
         info.header.stamp = self.get_clock().now().to_msg()
         info.type = 0                    # KEEPOUT
-        info.filter_mask_topic = "/keepout_filter_mask"   # maliyet haritalari kendi ad alaninda: mutlak ad
+        info.filter_mask_topic = self.mask_topic
         info.base = 0.0
         info.multiplier = 1.0
         self.info_pub.publish(info)
         self.publish_mask()
+
+    def margin(self):
+        g = lambda n: float(self.get_parameter(n).value)  # noqa: E731
+        return max(g("keepout_margin"), g("keepout_margin_loaded")) if self.loaded else g("keepout_margin")
+
+    def _on_load(self, msg):
+        if msg.data != self.loaded:
+            self.loaded = msg.data
+            self.publish_mask()
 
     def publish_mask(self):
         if self.grid is None:
@@ -100,7 +118,7 @@ class ZoneServer(Node):
         m.header.frame_id = self.map_frame
         m.header.stamp = self.get_clock().now().to_msg()
         m.info = src.info
-        m.data = self.zones.keepout_mask(self.grid, float(self.get_parameter("keepout_margin").value)).ravel().astype(np.int8).tolist()
+        m.data = self.zones.keepout_mask(self.grid, self.margin()).ravel().astype(np.int8).tolist()
         self.mask_pub.publish(m)
 
     def _on_blocked(self, msg):
@@ -142,6 +160,7 @@ class ZoneServer(Node):
     def _on_status(self):
         self.status_pub.publish(String(data=json.dumps({
             "speed_zone": self.zone_name, "zone_percent": self.zone_pct, "speed_limit": self.last_out,
+            "loaded": self.loaded, "keepout_margin": round(self.margin(), 3),
             "blocked": [[round(b.x, 2), round(b.y, 2), round(b.radius, 2), round(b.expires - self.now(), 0)]
                         for b in self.zones.blocked]})))
 

@@ -3,11 +3,13 @@
 import http.client
 import json
 import os
+import re
 import threading
 
 import pytest
 import yaml
 
+from movera_fleet.api.export import build_schema
 from movera_fleet.api.server import make_server
 from movera_fleet.auth import ApiKeys
 from movera_fleet.fleet_core import FleetConfig, FleetCore
@@ -102,6 +104,7 @@ def test_401_without_or_with_wrong_key(api):
 
 @pytest.mark.parametrize("method,path,body,erp,operator,admin,technician,viewer", [
     ("POST", "/api/v2/estop", {"on": False}, 403, 200, 200, 403, 403),
+    ("POST", "/api/v2/restart", {"robot": "all"}, 403, 200, 200, 403, 403),
     ("POST", "/api/v2/admin/dispatch", {"on": True}, 403, 200, 200, 403, 403),
     ("GET", "/api/v2/alarms", None, 403, 200, 200, 200, 200),
     ("POST", "/api/v2/admin/mode", {"mode": "manual"}, 403, 403, 200, 403, 403),
@@ -266,6 +269,24 @@ def test_stations_pallets_robots(api):
     assert {r["name"] for r in b["items"]} == {"robot1", "robot2"}
 
 
+def test_restart_permission(api):
+    def post(path, body):
+        s, b, _ = api.req("POST", f"/api/v2/{path}", body, role="operator")
+        return s, b
+
+    post("estop", {"robot": "robot1", "on": True})
+    s, b = post("restart", {"robot": "robot1"})
+    assert s == 409 and b["error"]["code"] == "ESTOP_ACTIVE"
+    post("estop", {"robot": "robot1", "on": False})
+    robots = {r["name"]: r for r in api.req("GET", "/api/v2/robots")[1]["items"]}
+    assert robots["robot1"]["restart_required"] is True and robots["robot2"]["restart_required"] is False
+    s, b = post("restart", {"robot": "robot1"})
+    assert s == 200 and b["authorized"] == ["robot1"]
+    assert b["restart_required"]["robot1"] is True  # robot onaylayana kadar kilit durur
+    assert post("restart", {"robot": "robot1"})[1]["authorized"] == []
+    assert post("restart", {})[0] == 422 and post("restart", {"robot": "r9"})[0] == 422
+
+
 def test_estop_relocate_alarms(api):
     s, b, _ = api.req("POST", "/api/v2/estop", {"robot": "robot1", "on": True}, role="operator")
     assert s == 200 and b["estop"] == {"robot1": True, "robot2": False}
@@ -333,3 +354,10 @@ def test_idempotency_survives_restart(tmp_path):
         assert b.req("GET", f"/api/v2/orders/{b1['id']}")[1]["external_ref"] == "SO-1"
     finally:
         b.stop()
+
+
+def test_openapi_has_no_dangling_references():
+    """Web ve mobil istemciler sozlesmeden uretilir: karsiligi olmayan $ref uretimi durdurur."""
+    spec = build_schema()
+    refs = set(re.findall(r'"\$ref": "#/components/schemas/([^"]+)"', json.dumps(spec)))
+    assert refs - set(spec["components"]["schemas"]) == set()

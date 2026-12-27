@@ -9,3 +9,13 @@ global_costmap:
   global_costmap:
     ros__parameters:
       footprint_padding: 0.4
+      # Otomatik kapilar robot merkezi 6.4 m yaklasinca acilir. Ortak ayar (10 m) kapali kapiyi daha once
+      # engel sayiyordu: planlayici bati koridoruna donuyor, orasi iscilerle kapaninca geri geliyor, robot
+      # kapiyi tetiklemeden dakikalarca gidip geliyordu. Yalniz global plan etkilenir; yerel harita, MPPI ve
+      # collision_monitor kapiyi ve araclari eskisi gibi gorur.
+      obstacle_layer:
+        scan:
+          obstacle_max_range: 5.0
+          # Isaretlemeyle ayni: daha uzun olursa 5 m'den uzaktaki sehpa (statik haritada yok) silinir ve
+          # robot yanindan gecemedigi sehpaya tekrar tekrar yonelir.
+          raytrace_max_range: 5.0

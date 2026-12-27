@@ -148,7 +148,8 @@ def demo_api_key(out_dir):
 def fleet(arg, site, stations, map_yaml, out_dir, world_name):
     """Karma filo: robot1 (palet, eski robot) + cart1 (sehpa, MOVERA Cart) + filo backend'i + kopru."""
     from movera_fleet_bridge.launch_helpers import fleet_actions
-    from movera_tasks.robot_profile import agent_params, cart_agent_params, load_profile, payload_kg
+    from movera_tasks.robot_profile import (CART_PROFILE, agent_params, cart_agent_params, cart_dims,
+                                            derive, load_profile, payload_kg, profile_dims, swept_radius)
     fleet_file = os.path.join(site, "config", f"{NAME}_fleet.yaml")
     with open(fleet_file) as f:
         cfg = yaml.safe_load(f)
@@ -168,13 +169,14 @@ def fleet(arg, site, stations, map_yaml, out_dir, world_name):
     actions = [TimerAction(period=9.0, actions=spawns)]
     sim = {"use_sim_time": True}
     loc = arg("localization")
-    capacities, agents = {}, []
+    capacities, dims, profiles, agents = {}, {}, {}, []
     for name, r in robots.items():
         h = st[r["home"]]
         home = [float(h["x"]), float(h["y"]), float(h["yaw"])]
         common = {"robot_name": name, "home": home, "rtk_required": loc == "gnss"}
         if r["kind"] == "movera_cart":
             capacities[name] = float(cart.get("payload_kg") or 0.0)
+            dims[name], profiles[name] = cart_dims(cart), CART_PROFILE
             # Araba namespace'siz calisir; sadece filo konulari /<ad>/agent/... altina baglanir
             agents.append(Node(
                 package="movera_tasks", executable="robot_agent", name="robot_agent", output="screen",
@@ -182,10 +184,24 @@ def fleet(arg, site, stations, map_yaml, out_dir, world_name):
                              "localizer": "amcl" if loc == "amcl" else "robot_localization"}],
                 remappings=[("odom", "odometry/filtered"), ("cmd_vel", "cmd_vel_dock"),
                             *([] if loc == "amcl" else [("amcl_pose", "localization/pose")]),
-                            *[(f"agent/{t}", f"/{name}/agent/{t}") for t in ("task", "cancel", "estop", "hold")]]))
+                            *[(f"agent/{t}", f"/{name}/agent/{t}") for t in ("task", "cancel", "estop", "restart", "hold")]]))
             continue
         prof = load_profile(r.get("profile", "small"))
         capacities[name] = payload_kg(prof) or 0.0
+        dims[name], profiles[name] = profile_dims(prof), prof["name"]
+        fp = derive(prof, "front_rear")
+        if arg("zones") == "true":
+            # yasak bolge palet robotu icin de gecerli: kendi maskesi, kendi (bos / yuklu) payiyla
+            actions.append(TimerAction(period=20.0, actions=[Node(
+                package="movera_mapping", executable="zone_server", name="zone_server", namespace=name,
+                output="screen",
+                parameters=[{**sim, "zones_file": os.path.join(site, "config", f"{NAME}_zones.yaml"),
+                             "base_frame": f"{name}/base_footprint",
+                             "mask_topic": f"/{name}/keepout_filter_mask",
+                             "keepout_margin": swept_radius(fp["footprint_empty"]),
+                             "keepout_margin_loaded": swept_radius(fp["footprint_loaded"]),
+                             # hiz bolgeleri bu robotta uygulanmaz (eski davranis): cikis dinlenmiyor
+                             "speed_in_topic": "zones/speed_in", "speed_out_topic": "zones/speed_out"}])]))
         pose = {"x": str(home[0]), "y": str(home[1]), "yaw": str(home[2])}
         actions += [
             TimerAction(period=6.0, actions=[include(
@@ -196,6 +212,7 @@ def fleet(arg, site, stations, map_yaml, out_dir, world_name):
                 "movera_navigation", "robot_navigation.launch.py",
                 {"ns": name, **pose, "localization": loc, "lidar_layout": "front_rear", "profile": prof["name"],
                  "odom_source": "drift", "map": map_yaml, "stations_file": stations,
+                 "keepout_info_topic": f"/{name}/keepout_filter_info" if arg("zones") == "true" else "",
                  "monitor_csv": os.path.join(out_dir, f"localization_{name}.csv") if loc == "hybrid" else ""})]),
         ]
         agents.append(Node(
@@ -209,6 +226,7 @@ def fleet(arg, site, stations, map_yaml, out_dir, world_name):
         "stations_file": fleet_file, "homes": [robots[n]["home"] for n in robots],
         "load_types": {n: list(r["load_types"]) for n, r in robots.items()},
         "robot_payload_kg": {n: c for n, c in capacities.items() if c > 0},
+        "robot_dims": dims, "robot_profiles": profiles,
         "wait_points": cfg.get("wait_points", {}), "mode": "manual", "fresh_db": True,
         "db_path": os.path.join(out_dir, "fleet.db"), "api_keys_file": keys_file,
         "api_port": int(arg("api_port")), "insights": False,
@@ -249,11 +267,12 @@ def setup(context):
                 "zones_file": os.path.join(site, "config", f"{NAME}_zones.yaml") if arg("zones") == "true" else "",
                 "monitor_csv": os.path.join(out_dir, f"localization_{localization}.csv")}
     if arg("mode") == "fleet":
-        # arabanin acil durdurmasi filodan gelir (/<ad>/agent/estop)
+        # arabanin acil durdurmasi ve yeniden baslatma izni filodan gelir
         with open(os.path.join(site, "config", f"{NAME}_fleet.yaml")) as f:
             fleet_robots = yaml.safe_load(f)["robots"]
         cart = next(n for n, r in fleet_robots.items() if r["kind"] == "movera_cart")
         nav_args["estop_topic"] = f"/{cart}/agent/estop"
+        nav_args["restart_topic"] = f"/{cart}/agent/restart"
     actions = [
         *robot(arg, world, pose),
         TimerAction(period=12.0, actions=[Node(

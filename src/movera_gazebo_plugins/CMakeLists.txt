@@ -46,6 +46,7 @@ install(TARGETS clock_throttle DESTINATION lib/${PROJECT_NAME})
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_clock_throttle test/test_clock_throttle.cpp)
+  ament_add_gtest(test_drive_core test/test_drive_core.cpp)
 endif()
 
 ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/env-hooks/${PROJECT_NAME}.dsv.in")

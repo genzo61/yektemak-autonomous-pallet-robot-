@@ -226,6 +226,7 @@ OPERATION_IDS = {
     "events": "listEvents",
     "alarms": "listAlarms",
     "estop": "setEstop",
+    "restart": "authorizeRestart",
     "operator_order": "createOperatorOrder",
     "analytics": "getAnalytics",
     "goto": "gotoRobot",
@@ -562,10 +563,25 @@ def create_app(ctx: ApiContext, panel_dir: str | None = None) -> FastAPI:
         model=S.EstopState,
         body=S.EstopRequest,
         errors={**E, **E422},
-        description="Izin `fleet.control`. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz.",
+        description="Izin `fleet.control`. Durum kalicidir; yeniden baslatma e-stop'u kaldirmaz. "
+        "`on: false` hareketi BASLATMAZ: robot `restart_required` olur ve `POST /restart` bekler.",
     )
     async def estop(request: Request) -> Response:
         return await call(request, "fleet.control", lambda p, b: svc.estop(p, b), essential=True, audit="estop")
+
+    @route(
+        "POST",
+        "/restart",
+        tags=["operator"],
+        summary="Acil durdurma kaldirildiktan sonra yeniden baslatma izni",
+        model=S.RestartState,
+        body=S.RestartRequest,
+        errors={**E, **E422, **E409},
+        description="Izin `fleet.control`. Acil durdurma suruyorsa 409 ESTOP_ACTIVE, robot bagli degilse 409 "
+        "ROBOT_OFFLINE. Izin saklanmaz; robot yarim kalan gorevine bu izinden sonra devam eder.",
+    )
+    async def restart(request: Request) -> Response:
+        return await call(request, "fleet.control", lambda p, b: svc.restart(p, b), essential=True, audit="restart")
 
     @route(
         "POST",

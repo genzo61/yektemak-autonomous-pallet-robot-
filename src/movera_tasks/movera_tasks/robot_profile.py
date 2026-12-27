@@ -179,6 +179,28 @@ def cart_stand_half(c):
     return (b["length"] / 2 + st["gap_x"] + st["leg_size"], b["width"] / 2 + st["gap_y"] + st["leg_size"])
 
 
+CART_PROFILE = "movera_cart"      # filo / panel icin model adi (config/cart/movera_cart.yaml)
+
+
+def profile_dims(p):
+    """Filo backend'ine giden olculer (m): govde ve tasinan yuk ayri."""
+    return {"robot_length": float(p["body"]["length"]), "robot_width": float(p["body"]["width"]),
+            "load_length": float(p["load"]["length"]), "load_width": float(p["load"]["width"])}
+
+
+def cart_dims(c):
+    """MOVERA Cart icin ayni sozluk: yuk, sehpanin dis olculeridir (govdeden genis)."""
+    sx, sy = cart_stand_half(c)
+    return {"robot_length": float(c["body"]["length"]), "robot_width": float(c["body"]["width"]),
+            "load_length": round(2 * sx, 3), "load_width": round(2 * sy, 3)}
+
+
+def swept_radius(footprint):
+    """[xmax, ymax, xmin, ymin] footprint'in base_link etrafinda donerken supurdugu yaricap (m)."""
+    x1, y1, x0, y0 = footprint
+    return round(math.hypot(max(abs(x1), abs(x0)), max(abs(y1), abs(y0))), 3)
+
+
 def cart_agent_params(c, footprint_half=(1.27, 0.77), margin=0.02):
     """MOVERA Cart (load_type=stand) icin mission_manager / robot_agent parametreleri.
 

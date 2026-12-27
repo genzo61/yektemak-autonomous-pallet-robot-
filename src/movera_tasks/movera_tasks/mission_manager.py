@@ -48,12 +48,17 @@ from movera_tasks.approach import approach_step, target_in_robot
 from movera_tasks.geometry import (
     clamp, normalize_angle, quaternion_from_yaw, to_local, transform_point,
     yaw_from_quaternion)
+from movera_tasks.motion_gate import HARD_LOCKS
 from movera_tasks.pallet_detection import PalletGeometry, average_detections, detect_pallet
 from movera_tasks.stand_detection import DetectorParams, StandGeometry, detect_stand, scan_to_points
 
 
 class MissionError(Exception):
-    pass
+    """code: filoya giden makine okunur hata kodu (fleet_core.FAILURE_CODES); None = filo kendisi secer."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
 
 
 class MissionManager(BasicNavigator):
@@ -189,10 +194,11 @@ class MissionManager(BasicNavigator):
             pass
 
     def manual_or_estop(self):
-        return self.autonomy_blocked in ("manuel mod", "acil durdurma")
+        return self.autonomy_blocked in HARD_LOCKS
 
     def wait_autonomy(self, only_manual=False):
-        """command_mux kilidi kalkana kadar dur. only_manual: sadece manuel mod / acil durdurma
+        """command_mux kilidi kalkana kadar dur. only_manual: sadece manuel mod / acil durdurma /
+        yeniden baslatma izni
         (goreli manevralar konum kaybindan etkilenmez). Beklenen sim suresini dondurur."""
         t0 = self.sim_now()
         prev, said = getattr(self, "step", None), None

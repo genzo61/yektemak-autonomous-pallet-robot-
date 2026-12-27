@@ -74,3 +74,17 @@ def test_cart_agent_params_from_cart_config():
     # sehpa kilitliyken tabla clearance'in altina inemez: birakma hedefi ona yakin
     assert 0.0 < p["lift_release"] < c["stand"]["clearance"]
     assert p["dock_gate_lateral"] <= c["stand"]["gap_y"] / 2
+
+
+def test_dims_come_from_model_config():
+    import os
+    import yaml
+    from movera_tasks.robot_profile import cart_dims, profile_dims, swept_radius
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "..", "..", "movera_description", "config", "cart", "movera_cart.yaml")) as f:
+        c = yaml.safe_load(f)
+    assert cart_dims(c) == {"robot_length": 2.4, "robot_width": 1.4, "load_length": 2.8, "load_width": 2.0}
+    assert profile_dims(load_profile("small")) == {"robot_length": 0.8, "robot_width": 0.38,
+                                                   "load_length": 1.2, "load_width": 0.8}
+    assert swept_radius([1.42, 1.02, -1.42, -1.02]) == pytest.approx(1.748, abs=0.001)
+    assert swept_radius([0.53, 0.25, -0.42, -0.25]) == pytest.approx(0.586, abs=0.001)

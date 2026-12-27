@@ -19,10 +19,12 @@ DEFAULT_EVENTS = os.path.join("~", ".config", "movera", "webhooks.yaml")
 
 
 class Dims(BaseModel):
-    robot_length: float = 0.80
-    robot_width: float = 0.38
-    load_length: float = 1.20
-    load_width: float = 0.80
+    """Govde (robot_*) ve tasinan yuk (load_*) olculeri, m. Varsayilan: config/profiles/small.yaml."""
+
+    robot_length: float = Field(default=0.80, gt=0, allow_inf_nan=False)
+    robot_width: float = Field(default=0.38, gt=0, allow_inf_nan=False)
+    load_length: float = Field(default=1.20, gt=0, allow_inf_nan=False)
+    load_width: float = Field(default=0.80, gt=0, allow_inf_nan=False)
 
 
 class FleetSettings(BaseSettings):
@@ -44,6 +46,10 @@ class FleetSettings(BaseSettings):
     robot_payload_kg: dict[str, float] = Field(default_factory=dict)
     dims: Dims = Field(default_factory=Dims)
     profile: str = "small"
+    # Robot basina olcu ve model adi (robot profili / movera_cart.yaml'dan, launch verir). Verilmeyen
+    # robot filo geneli dims / profile degerini alir.
+    robot_dims: dict[str, Dims] = Field(default_factory=dict)
+    robot_profiles: dict[str, str] = Field(default_factory=dict)
 
     # Kalicilik ve mod
     db_path: str = DEFAULT_DB  # "" = bellek modu (kalicilik yok)
@@ -76,6 +82,24 @@ class FleetSettings(BaseSettings):
     clock: Literal["bridge", "wall"] = "wall"  # bridge: filo saati = kopruden gelen simulasyon saati
     bridge_token: str = ""  # bos: kopru ucu kapali
     tick_period: float = 0.5
+
+    def dims_of(self, robot: str) -> Dims:
+        return self.robot_dims.get(robot, self.dims)
+
+    def profile_of(self, robot: str) -> str:
+        return self.robot_profiles.get(robot, self.profile)
+
+    def fleet_view(self) -> tuple[Dims, str]:
+        """Tek olcu bekleyen eski istemciler icin filo geneli (dims, profile). `dims` acikca verildiyse
+        odur; verilmediyse robotlarin en buyugu (zarf), farkli modeller varsa profile = "mixed"."""
+        if "dims" in self.model_fields_set or not self.robot_dims:
+            return self.dims, self.profile
+        all_dims = [self.dims_of(r) for r in self.robots]
+        keys = list(Dims.model_fields)
+        names = {self.profile_of(r) for r in self.robots}
+        return Dims(**{k: max(getattr(d, k) for d in all_dims) for k in keys}), (
+            names.pop() if len(names) == 1 else "mixed"
+        )
 
     @classmethod
     def load(cls, path: str | None = None, **overrides: Any) -> FleetSettings:

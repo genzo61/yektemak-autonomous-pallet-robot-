@@ -219,6 +219,19 @@
               ]
             }
           }
+        },
+        "restart_required": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "profiles": {
+          "type": "object",
+          "description": "profil adi -> olculer",
+          "additionalProperties": {
+            "$ref": "#/$defs/Dims"
+          }
         }
       }
     },
@@ -314,6 +327,61 @@
             ]
           },
           "description": "Tasiyabildigi yuk tipleri (pallet: palet robotu, stand: MOVERA Cart)"
+        },
+        "restart_required": {
+          "type": "boolean",
+          "description": "Acil durdurma kalkti, POST /restart bekleniyor"
+        },
+        "charge_lock": {
+          "type": "boolean",
+          "description": "Kritik pil: sarj olana kadar tasima yok"
+        },
+        "charge": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Sarj durumu; source=simulated tahmin, hardware olcum",
+          "properties": {
+            "docked": {
+              "type": "boolean"
+            },
+            "contact": {
+              "type": "boolean"
+            },
+            "charging": {
+              "type": "boolean"
+            },
+            "source": {
+              "enum": [
+                "simulated",
+                "hardware"
+              ]
+            },
+            "fault": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "profile": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Robot modeli (small, port_large, movera_cart)"
+        },
+        "dims": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dims"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -750,6 +818,30 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "Dims": {
+      "type": "object",
+      "description": "Olculer (m): govde (robot_*) ve tasinan yuk (load_*) ayri",
+      "required": [
+        "robot_length",
+        "robot_width",
+        "load_length",
+        "load_width"
+      ],
+      "properties": {
+        "robot_length": {
+          "type": "number"
+        },
+        "robot_width": {
+          "type": "number"
+        },
+        "load_length": {
+          "type": "number"
+        },
+        "load_width": {
+          "type": "number"
         }
       }
     }

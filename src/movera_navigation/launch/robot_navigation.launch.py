@@ -204,6 +204,13 @@ def setup(context):
             lp = params["local_costmap"]["local_costmap"]["ros__parameters"]
             lp["filters"] = ["keepout_filter"]
             lp["keepout_filter"] = copy.deepcopy(gfilters["keepout_filter"])
+    keepout = LaunchConfiguration("keepout_info_topic").perform(context)
+    if keepout:
+        for cm in ("local_costmap", "global_costmap"):
+            cp = params[cm][cm]["ros__parameters"]
+            cp["filters"] = [*(cp.get("filters") or []), "keepout_filter"]
+            cp["keepout_filter"] = {"plugin": "nav2_costmap_2d::KeepoutFilter", "enabled": True,
+                                    "filter_info_topic": keepout}
     params.pop("map_saver", None)
     params = prefix_frames(params, ns)
     if extensions:
@@ -454,6 +461,8 @@ def generate_launch_description():
         DeclareLaunchArgument("lidar_layout", default_value="front_rear", description="front_rear | corners"),
         DeclareLaunchArgument("stations_file", default_value=os.path.join(
             get_package_share_directory("movera_fleet_bridge"), "config", "port_stations.yaml")),
+        DeclareLaunchArgument("keepout_info_topic", default_value="",
+                              description="zone_server yasak bolge bilgisi (bos = yok)"),
         DeclareLaunchArgument("extensions", default_value="false",
                               description="Faz 5 hava filtresi ve LiDAR odometrisi"),
         OpaqueFunction(function=setup),

@@ -14,6 +14,7 @@ Gecici engeller (blocked): takilma tespitinde (stuck_monitor) robotun onune kona
 ttl dolunca kendiliginden kalkar; boylece engel kaldirilinca yol yeniden acilir.
 """
 
+import math
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
 
@@ -43,6 +44,54 @@ def points_in_polygon(xs, ys, poly: Sequence[Point]):
             xc = (x2 - x1) * (ys - y1) / (y2 - y1) + x1
         inside ^= cond & (xs < xc)
     return inside
+
+
+def oriented_rect(x: float, y: float, yaw: float, half: Point, offset: Point = (0.0, 0.0)) -> List[Point]:
+    """Yonlu dikdortgenin koseleri. half: yari boy / en; offset: merkezin robot cercevesindeki kaymasi."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    pts = [(offset[0] + sx * half[0], offset[1] + sy * half[1]) for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+    return [(x + c * px - s * py, y + s * px + c * py) for px, py in pts]
+
+
+def _segments_cross(p, q, a, b) -> bool:
+    def side(u, v, w):
+        return (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])
+    return side(p, q, a) * side(p, q, b) < 0 and side(a, b, p) * side(a, b, q) < 0
+
+
+def polygons_overlap(a: Sequence[Point], b: Sequence[Point]) -> bool:
+    """Iki cokgenin alanlari kesisiyor mu (icbukey olabilir): kenarlar kesisir ya da biri digerinin
+    icindedir. Kose noktalarina bakmak yetmez: ince bir bolge iki kose arasindan gecebilir."""
+    n, m = len(a), len(b)
+    if any(_segments_cross(a[i], a[(i + 1) % n], b[j], b[(j + 1) % m]) for i in range(n) for j in range(m)):
+        return True
+    ca = [(sum(p[0] for p in a) / n, sum(p[1] for p in a) / n), *a]       # merkez: cakisik cokgenler
+    return bool(points_in_polygon([p[0] for p in ca], [p[1] for p in ca], b).any()
+                or points_in_polygon([p[0] for p in b], [p[1] for p in b], a).any())
+
+
+def swept_poses(p0, p1, step: float = 0.05, yaw_step: float = 0.035, max_jump: float = 1.0):
+    """p0'dan p1'e (x, y, yaw) ara pozlar (p1 dahil, p0 haric): iki kayit arasinda, donerken supurulen
+    alan da denetlensin. max_jump'tan (m) uzun sicrama (robot isinlandi) ara deger almaz."""
+    d = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    dyaw = math.atan2(math.sin(p1[2] - p0[2]), math.cos(p1[2] - p0[2]))
+    n = 1 if d > max_jump else max(1, math.ceil(d / step), math.ceil(abs(dyaw) / yaw_step))
+    return [(p0[0] + (p1[0] - p0[0]) * k / n, p0[1] + (p1[1] - p0[1]) * k / n, p0[2] + dyaw * k / n)
+            for k in range(1, n)] + [tuple(p1)]
+
+
+@dataclass
+class Shape:
+    """Robotun izdusumu: govde + (yukluyse) yuk. Yari olculer ve yukun merkez kaymasi, m."""
+    body: Point
+    load: Point
+    load_offset: Point = (0.0, 0.0)
+
+    def polygons(self, pose, loaded: bool) -> List[List[Point]]:
+        out = [oriented_rect(*pose, self.body)]
+        if loaded:
+            out.append(oriented_rect(*pose, self.load, self.load_offset))
+        return out
 
 
 @dataclass
@@ -130,6 +179,11 @@ class ZoneMap:
             if points_in_polygon([x], [y], poly)[0] and p < best:
                 best, name = p, n
         return best, name
+
+    def intrusion(self, pose, shape: Shape, loaded: bool) -> Optional[str]:
+        """Izdusumu (govde / yuk) pose'dayken kesisen ilk yasak bolgenin adi."""
+        polys = shape.polygons(pose, loaded)
+        return next((n for n, z in self.keepout if any(polygons_overlap(p, z) for p in polys)), None)
 
     def in_keepout(self, x: float, y: float) -> Optional[str]:
         for n, poly in self.keepout:

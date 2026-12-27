@@ -34,7 +34,7 @@ from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import Imu, NavSatFix
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Empty, String
 from tf2_ros import TransformBroadcaster
 
 from movera_autopilot.gnss_degrader import GnssDegrader
@@ -110,6 +110,7 @@ class AutopilotNode(Node):
         self.err_hist = []
         self.odom_lag = []
         self.estop = False
+        self.restart_required = False   # estop kalkinca GUIDED'a donmek icin ayri izin gerekir
         self.estop_applied = None
         self.guided_once = False
         # EKF failsafe -> ArduPilot HOLD. Failsafe temizlenip EKF bu kadar sure
@@ -138,6 +139,7 @@ class AutopilotNode(Node):
         self.create_subscription(Odometry, "odom", self.on_odom, fresh)
         self.create_subscription(Imu, "imu/data", self.on_imu, fresh)
         self.create_subscription(Bool, "agent/estop", self.on_estop, latched)
+        self.create_subscription(Empty, "agent/restart", self.on_restart, 10)
         self.create_subscription(String, "gnss/quality", self.on_gnss, 10)
         self.create_subscription(State, "mavros/state", self.on_state, 10)
         # MAVROS statustext BEST_EFFORT yayinlar; RELIABLE abone hic mesaj almaz
@@ -261,6 +263,9 @@ class AutopilotNode(Node):
 
     # ------------------------------------------------------------------ hiz komutlari
     def on_cmd(self, msg):
+        if not all(map(math.isfinite, (msg.linear.x, msg.linear.y, msg.angular.z))):
+            self.get_logger().error("Gecersiz hiz komutu (NaN / sonsuz): durduruluyor", throttle_duration_sec=2.0)
+            msg = Twist()
         self.cmd = msg
         self.cmd_t = self.now()
 
@@ -401,6 +406,14 @@ class AutopilotNode(Node):
 
     def on_estop(self, msg):
         self.estop = bool(msg.data)
+        if self.estop:
+            self.restart_required = True
+
+    def on_restart(self, _msg):
+        if self.estop:
+            self.get_logger().error("Yeniden baslatma izni gecersiz: acil durdurma etkin")
+            return
+        self.restart_required = False
 
     def on_gnss(self, msg):
         try:
@@ -517,7 +530,7 @@ class AutopilotNode(Node):
                 self.origin_sent += 1
             if not self.fence_ok:
                 self.push_fence()
-            if self.estop:
+            if self.estop or self.restart_required:
                 if self.mav.mode != "HOLD" and now - self.last_mode_try > 1.0:
                     self.set_mode("HOLD")
                     self.last_mode_try = now
@@ -557,6 +570,7 @@ class AutopilotNode(Node):
             "pos_err": None if err is None else round(err, 3),
             "gps_acc": (self.degrader.last_sent.get("SIM_GPS1_ACC") if self.degrader else None),
             "frames": self.servo_frames, "estop": self.estop,
+            "restart_required": self.restart_required,
             "odom_lag_ms": (round(1000 * sorted(self.odom_lag)[len(self.odom_lag) // 2])
                             if self.odom_lag else None),
             "rates_ok": self.rate_configured})))
